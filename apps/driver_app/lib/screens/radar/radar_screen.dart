@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -54,6 +55,28 @@ class RadarMockOrder {
     required this.customerIcon,
     required this.transactionId,
     required this.transactionFare,
+  });
+}
+
+/// Opsi Periode Grafik Pendapatan Driver
+enum IncomePeriod { harian, mingguan, bulanan, tahunan }
+
+/// Model Titik Data Grafik Pendapatan
+class IncomeChartItem {
+  final String label;
+  final String fullLabel;
+  final String dateText;
+  final int amount;
+  final int trips;
+  final bool isCurrent;
+
+  const IncomeChartItem({
+    required this.label,
+    required this.fullLabel,
+    required this.dateText,
+    required this.amount,
+    required this.trips,
+    this.isCurrent = false,
   });
 }
 
@@ -182,6 +205,282 @@ class _RadarScreenState extends State<RadarScreen>
 
   // Modal Kas Talangan State Sesuai Figma dasboard driver 1.png & dasboard driver.png
   String _cashLimit = 'Rp 200.000';
+
+  // State Grafik Pendapatan Driver (Harian, Mingguan, Bulanan, Tahunan)
+  IncomePeriod _selectedIncomePeriod = IncomePeriod.mingguan;
+  int _selectedIncomeItemIndex = 6; // Default: Hari Ini (Minggu, 5 Okt 2026)
+  bool _isLineChartMode = false;
+
+  // 1. Data Pendapatan Harian (Jam Hari Ini - 5 Okt 2026)
+  static const List<IncomeChartItem> _hourlyIncomeData = [
+    IncomeChartItem(
+      label: '06:00',
+      fullLabel: 'Pukul 06:00 - 09:00',
+      dateText: '5 Okt 2026',
+      amount: 0,
+      trips: 0,
+    ),
+    IncomeChartItem(
+      label: '09:00',
+      fullLabel: 'Pukul 09:00 - 12:00',
+      dateText: '5 Okt 2026',
+      amount: 25000,
+      trips: 1,
+    ),
+    IncomeChartItem(
+      label: '12:00',
+      fullLabel: 'Pukul 12:00 - 15:00',
+      dateText: '5 Okt 2026',
+      amount: 40000,
+      trips: 1,
+    ),
+    IncomeChartItem(
+      label: '15:00',
+      fullLabel: 'Pukul 15:00 - 18:00',
+      dateText: '5 Okt 2026',
+      amount: 0,
+      trips: 0,
+      isCurrent: true,
+    ),
+    IncomeChartItem(
+      label: '18:00',
+      fullLabel: 'Pukul 18:00 - 21:00',
+      dateText: '5 Okt 2026',
+      amount: 0,
+      trips: 0,
+    ),
+    IncomeChartItem(
+      label: '21:00',
+      fullLabel: 'Pukul 21:00 - 24:00',
+      dateText: '5 Okt 2026',
+      amount: 0,
+      trips: 0,
+    ),
+  ];
+
+  // 2. Data Pendapatan Mingguan (Senin s/d Minggu)
+  static const List<IncomeChartItem> _weeklyIncomeData = [
+    IncomeChartItem(
+      label: 'Sen',
+      fullLabel: 'Senin',
+      dateText: '29 Sep 2026',
+      amount: 140000,
+      trips: 4,
+    ),
+    IncomeChartItem(
+      label: 'Sel',
+      fullLabel: 'Selasa',
+      dateText: '30 Sep 2026',
+      amount: 210000,
+      trips: 6,
+    ),
+    IncomeChartItem(
+      label: 'Rab',
+      fullLabel: 'Rabu',
+      dateText: '1 Okt 2026',
+      amount: 95000,
+      trips: 3,
+    ),
+    IncomeChartItem(
+      label: 'Kam',
+      fullLabel: 'Kamis',
+      dateText: '2 Okt 2026',
+      amount: 180000,
+      trips: 5,
+    ),
+    IncomeChartItem(
+      label: 'Jum',
+      fullLabel: 'Jumat',
+      dateText: '3 Okt 2026',
+      amount: 165000,
+      trips: 4,
+    ),
+    IncomeChartItem(
+      label: 'Sab',
+      fullLabel: 'Sabtu',
+      dateText: '4 Okt 2026',
+      amount: 250000,
+      trips: 7,
+    ),
+    IncomeChartItem(
+      label: 'Min',
+      fullLabel: 'Minggu',
+      dateText: '5 Okt 2026',
+      amount: 65000,
+      trips: 2,
+      isCurrent: true,
+    ),
+  ];
+
+  // 3. Data Pendapatan Bulanan (Bulan Okt 2026 per Minggu)
+  static const List<IncomeChartItem> _monthlyIncomeData = [
+    IncomeChartItem(
+      label: 'Mgg 1',
+      fullLabel: 'Minggu ke-1 (1-7 Okt)',
+      dateText: '1 - 7 Okt 2026',
+      amount: 1105000,
+      trips: 31,
+      isCurrent: true,
+    ),
+    IncomeChartItem(
+      label: 'Mgg 2',
+      fullLabel: 'Minggu ke-2 (8-14 Okt)',
+      dateText: '8 - 14 Okt 2026',
+      amount: 1250000,
+      trips: 34,
+    ),
+    IncomeChartItem(
+      label: 'Mgg 3',
+      fullLabel: 'Minggu ke-3 (15-21 Okt)',
+      dateText: '15 - 21 Okt 2026',
+      amount: 980000,
+      trips: 26,
+    ),
+    IncomeChartItem(
+      label: 'Mgg 4',
+      fullLabel: 'Minggu ke-4 (22-28 Okt)',
+      dateText: '22 - 28 Okt 2026',
+      amount: 1420000,
+      trips: 38,
+    ),
+  ];
+
+  // 4. Data Pendapatan Tahunan (12 Bulan Tahun 2026)
+  static const List<IncomeChartItem> _yearlyIncomeData = [
+    IncomeChartItem(
+      label: 'Jan',
+      fullLabel: 'Januari 2026',
+      dateText: 'Januari 2026',
+      amount: 4200000,
+      trips: 115,
+    ),
+    IncomeChartItem(
+      label: 'Feb',
+      fullLabel: 'Februari 2026',
+      dateText: 'Februari 2026',
+      amount: 3800000,
+      trips: 102,
+    ),
+    IncomeChartItem(
+      label: 'Mar',
+      fullLabel: 'Maret 2026',
+      dateText: 'Maret 2026',
+      amount: 4500000,
+      trips: 120,
+    ),
+    IncomeChartItem(
+      label: 'Apr',
+      fullLabel: 'April 2026',
+      dateText: 'April 2026',
+      amount: 5100000,
+      trips: 138,
+    ),
+    IncomeChartItem(
+      label: 'Mei',
+      fullLabel: 'Mei 2026',
+      dateText: 'Mei 2026',
+      amount: 4900000,
+      trips: 130,
+    ),
+    IncomeChartItem(
+      label: 'Jun',
+      fullLabel: 'Juni 2026',
+      dateText: 'Juni 2026',
+      amount: 5400000,
+      trips: 145,
+    ),
+    IncomeChartItem(
+      label: 'Jul',
+      fullLabel: 'Juli 2026',
+      dateText: 'Juli 2026',
+      amount: 5800000,
+      trips: 155,
+    ),
+    IncomeChartItem(
+      label: 'Agu',
+      fullLabel: 'Agustus 2026',
+      dateText: 'Agustus 2026',
+      amount: 6100000,
+      trips: 162,
+    ),
+    IncomeChartItem(
+      label: 'Sep',
+      fullLabel: 'September 2026',
+      dateText: 'September 2026',
+      amount: 5900000,
+      trips: 158,
+    ),
+    IncomeChartItem(
+      label: 'Okt',
+      fullLabel: 'Oktober 2026',
+      dateText: 'Oktober 2026',
+      amount: 4755000,
+      trips: 129,
+      isCurrent: true,
+    ),
+    IncomeChartItem(
+      label: 'Nov',
+      fullLabel: 'November 2026',
+      dateText: 'November 2026',
+      amount: 0,
+      trips: 0,
+    ),
+    IncomeChartItem(
+      label: 'Des',
+      fullLabel: 'Desember 2026',
+      dateText: 'Desember 2026',
+      amount: 0,
+      trips: 0,
+    ),
+  ];
+
+  List<IncomeChartItem> get _currentPeriodData {
+    switch (_selectedIncomePeriod) {
+      case IncomePeriod.harian:
+        return _hourlyIncomeData;
+      case IncomePeriod.mingguan:
+        return _weeklyIncomeData;
+      case IncomePeriod.bulanan:
+        return _monthlyIncomeData;
+      case IncomePeriod.tahunan:
+        return _yearlyIncomeData;
+    }
+  }
+
+  void _onPeriodChanged(IncomePeriod period) {
+    setState(() {
+      _selectedIncomePeriod = period;
+      switch (period) {
+        case IncomePeriod.harian:
+          _selectedIncomeItemIndex = 3;
+          break;
+        case IncomePeriod.mingguan:
+          _selectedIncomeItemIndex = 6;
+          break;
+        case IncomePeriod.bulanan:
+          _selectedIncomeItemIndex = 0;
+          break;
+        case IncomePeriod.tahunan:
+          _selectedIncomeItemIndex = 9;
+          break;
+      }
+    });
+  }
+
+  String _formatRupiah(int value) {
+    if (value == 0) return 'Rp 0';
+    final str = value.toString();
+    final buffer = StringBuffer();
+    int count = 0;
+    for (int i = str.length - 1; i >= 0; i--) {
+      buffer.write(str[i]);
+      count++;
+      if (count % 3 == 0 && i != 0) {
+        buffer.write('.');
+      }
+    }
+    return 'Rp ${buffer.toString().split('').reversed.join('')}';
+  }
 
   @override
   void initState() {
@@ -1187,11 +1486,21 @@ class _RadarScreenState extends State<RadarScreen>
     );
   }
 
-  /// Card Pendapatan Bersih Hari Ini (Figma: dasboard driver 1.png & dasboard driver.png)
+  /// Card Grafik Pendapatan Bersih (Figma: dasboard driver 1.png & dasboard driver.png)
   Widget _buildDailyIncomeCard() {
+    final dataList = _currentPeriodData;
+    final safeIndex = _selectedIncomeItemIndex.clamp(0, dataList.length - 1);
+    final activeData = dataList[safeIndex];
+    final isTodayOrCurrent = activeData.isCurrent;
+    final int activeAmount = activeData.amount;
+    final int activeTrips = activeData.trips;
+    final String activeDate = activeData.dateText;
+
+    final String cardTitle = _getCardTitle(activeData);
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
@@ -1206,23 +1515,25 @@ class _RadarScreenState extends State<RadarScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          // Header Row: Judul & Tanggal
+          Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
                 child: Text(
-                  'Pendapatan Bersih Hari Ini',
-                  style: TextStyle(
+                  cardTitle,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
                     color: Color(0xFF6B48FC),
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-              SizedBox(width: 8),
+              const SizedBox(width: 8),
               Text(
-                '5 Okt 2026',
-                style: TextStyle(
+                activeDate,
+                style: const TextStyle(
                   color: Color(0xFF888888),
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
@@ -1230,40 +1541,489 @@ class _RadarScreenState extends State<RadarScreen>
               ),
             ],
           ),
+          const SizedBox(height: 6),
+
+          // Pilihan Periode: Per Hari, Per Minggu, Per Bulan, Per Tahun
+          _buildPeriodChipBar(),
+          const SizedBox(height: 6),
+
+          // Nilai Pendapatan & Toggle Tipe Grafik
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _formatRupiah(activeAmount),
+                      style: const TextStyle(
+                        color: Color(0xFF17152B),
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      isTodayOrCurrent && activeTrips == 0
+                          ? 'Belum ada trip hari ini'
+                          : activeTrips == 0
+                              ? 'Tidak ada trip'
+                              : '$activeTrips trip selesai',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF777777),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              // Segmented Toggle: Batang (Bar) & Garis (Line)
+              Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF3F1FD),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                padding: const EdgeInsets.all(2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildChartTypeTab(
+                      icon: Icons.bar_chart_rounded,
+                      isActive: !_isLineChartMode,
+                      tooltip: 'Batang',
+                      onTap: () {
+                        setState(() {
+                          _isLineChartMode = false;
+                        });
+                      },
+                    ),
+                    _buildChartTypeTab(
+                      icon: Icons.show_chart_rounded,
+                      isActive: _isLineChartMode,
+                      tooltip: 'Garis',
+                      onTap: () {
+                        setState(() {
+                          _isLineChartMode = true;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 8),
 
-          const Text(
-            'Rp 0',
-            style: TextStyle(
-              color: Color(0xFF17152B),
-              fontSize: 26,
-              fontWeight: FontWeight.w900,
-            ),
+          // Sub-header Info Grafik
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  _getPeriodSubheader(),
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF8E8BA7),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                _getPeriodTotalText(),
+                style: const TextStyle(
+                  color: Color(0xFF6B48FC),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
 
-          const Text(
-            'Belum ada trip hari ini',
-            style: TextStyle(
-              color: Color(0xFF777777),
-              fontSize: 12,
-            ),
+          // Area Visual Grafik (Batang / Garis)
+          SizedBox(
+            height: 74,
+            child: _isLineChartMode
+                ? _buildLineChartView()
+                : _buildBarChartView(),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
 
           Divider(color: Colors.grey.shade200, height: 1),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
 
-          const Text(
-            'Trip Selesai: 0 Order',
-            style: TextStyle(
-              color: Color(0xFF555555),
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-            ),
+          // Footer Row
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  'Trip Selesai: $activeTrips Order',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF555555),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                _getPeriodFooterSummary(activeData),
+                style: const TextStyle(
+                  color: Color(0xFF6B48FC),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
         ],
       ),
+    );
+  }
+
+  String _getCardTitle(IncomeChartItem item) {
+    if (_selectedIncomePeriod == IncomePeriod.mingguan && item.isCurrent) {
+      return 'Pendapatan Bersih Hari Ini';
+    }
+    if (_selectedIncomePeriod == IncomePeriod.harian) {
+      return 'Pendapatan Bersih Hari Ini';
+    }
+    switch (_selectedIncomePeriod) {
+      case IncomePeriod.harian:
+        return 'Pendapatan Bersih Hari Ini';
+      case IncomePeriod.mingguan:
+        return 'Pendapatan Bersih ${item.fullLabel}';
+      case IncomePeriod.bulanan:
+        return 'Pendapatan Bersih Bulan Oktober';
+      case IncomePeriod.tahunan:
+        return 'Pendapatan Bersih Tahun 2026';
+    }
+  }
+
+  String _getPeriodSubheader() {
+    switch (_selectedIncomePeriod) {
+      case IncomePeriod.harian:
+        return 'Harian (Hari Ini)';
+      case IncomePeriod.mingguan:
+        return 'Mingguan (7 Hari)';
+      case IncomePeriod.bulanan:
+        return 'Bulanan (Okt 2026)';
+      case IncomePeriod.tahunan:
+        return 'Tahunan (2026)';
+    }
+  }
+
+  String _getPeriodTotalText() {
+    switch (_selectedIncomePeriod) {
+      case IncomePeriod.harian:
+        return 'Total: Rp 65.000';
+      case IncomePeriod.mingguan:
+        return 'Total: Rp 1.105.000';
+      case IncomePeriod.bulanan:
+        return 'Total: Rp 4.755.000';
+      case IncomePeriod.tahunan:
+        return 'Total: Rp 49.855.000';
+    }
+  }
+
+  String _getPeriodFooterSummary(IncomeChartItem activeData) {
+    switch (_selectedIncomePeriod) {
+      case IncomePeriod.harian:
+        return 'Hari Ini: 2 Order';
+      case IncomePeriod.mingguan:
+        return activeData.isCurrent
+            ? 'Mingguan: 31 Order'
+            : '${activeData.fullLabel}: ${activeData.trips} Order';
+      case IncomePeriod.bulanan:
+        return 'Bulanan: 129 Order';
+      case IncomePeriod.tahunan:
+        return 'Tahunan: 1.346 Order';
+    }
+  }
+
+  Widget _buildPeriodChipBar() {
+    return Row(
+      children: [
+        _buildPeriodChip(IncomePeriod.harian, 'Per Hari'),
+        const SizedBox(width: 4),
+        _buildPeriodChip(IncomePeriod.mingguan, 'Per Minggu'),
+        const SizedBox(width: 4),
+        _buildPeriodChip(IncomePeriod.bulanan, 'Per Bulan'),
+        const SizedBox(width: 4),
+        _buildPeriodChip(IncomePeriod.tahunan, 'Per Tahun'),
+      ],
+    );
+  }
+
+  Widget _buildPeriodChip(IncomePeriod period, String label) {
+    final isSelected = _selectedIncomePeriod == period;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => _onPeriodChanged(period),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          decoration: BoxDecoration(
+            color:
+                isSelected ? const Color(0xFF6B48FC) : const Color(0xFFF3F1FD),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color:
+                  isSelected ? const Color(0xFF6B48FC) : const Color(0xFFE5DEFF),
+              width: 1,
+            ),
+          ),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                  color: isSelected ? Colors.white : const Color(0xFF6E6A8A),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChartTypeTab({
+    required IconData icon,
+    required bool isActive,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(
+            color: isActive ? const Color(0xFF6B48FC) : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Icon(
+            icon,
+            size: 15,
+            color: isActive ? Colors.white : const Color(0xFF8E8BA7),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBarChartView() {
+    final dataList = _currentPeriodData;
+    int maxAmount = dataList.map((e) => e.amount).reduce(math.max);
+    if (maxAmount <= 0) maxAmount = 100000;
+
+    final double barWidth = dataList.length > 8
+        ? 12.0
+        : dataList.length > 5
+            ? 18.0
+            : 28.0;
+    final double labelFontSize = dataList.length > 8 ? 9.0 : 10.0;
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: List.generate(dataList.length, (index) {
+        final item = dataList[index];
+        final isSelected = index == _selectedIncomeItemIndex;
+        final int amount = item.amount;
+        final bool isCurrent = item.isCurrent;
+        final double barRatio = amount > 0 ? (amount / maxAmount) : 0.0;
+        final double fillHeight = amount == 0 ? 4.0 : (barRatio * 32.0 + 6.0);
+
+        return Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              setState(() {
+                _selectedIncomeItemIndex = index;
+              });
+            },
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                // Batang Grafik
+                Container(
+                  width: barWidth,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF2F0FD),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  alignment: Alignment.bottomCenter,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeOutQuad,
+                    width: barWidth,
+                    height: fillHeight,
+                    decoration: BoxDecoration(
+                      gradient: isSelected
+                          ? const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0xFF8B68FC), Color(0xFF6B48FC)],
+                            )
+                          : null,
+                      color: isSelected ? null : const Color(0xFFC6BCFF),
+                      borderRadius: BorderRadius.circular(5),
+                      boxShadow: isSelected
+                          ? [
+                              BoxShadow(
+                                color: const Color(0xFF6B48FC)
+                                    .withValues(alpha: 0.35),
+                                blurRadius: 4,
+                                offset: const Offset(0, 2),
+                              ),
+                            ]
+                          : null,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+
+                // Label Hari / Bulan / Jam
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    item.label,
+                    style: TextStyle(
+                      fontSize: labelFontSize,
+                      fontWeight:
+                          isSelected ? FontWeight.w800 : FontWeight.w600,
+                      color: isSelected
+                          ? const Color(0xFF6B48FC)
+                          : const Color(0xFF888888),
+                    ),
+                  ),
+                ),
+
+                // Indikator Titik Periode Berjalan
+                Container(
+                  margin: const EdgeInsets.only(top: 2),
+                  width: 3,
+                  height: 3,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isCurrent
+                        ? const Color(0xFF6B48FC)
+                        : Colors.transparent,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _buildLineChartView() {
+    final dataList = _currentPeriodData;
+    final values = dataList.map((e) => e.amount).toList();
+    int maxVal = values.reduce(math.max);
+    if (maxVal <= 0) maxVal = 100000;
+    final double labelFontSize = dataList.length > 8 ? 9.0 : 10.0;
+
+    return Column(
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (details) {
+                  final step =
+                      constraints.maxWidth / (dataList.length - 1);
+                  final touchedIndex =
+                      (details.localPosition.dx / step).round().clamp(
+                            0,
+                            dataList.length - 1,
+                          );
+                  setState(() {
+                    _selectedIncomeItemIndex = touchedIndex;
+                  });
+                },
+                child: CustomPaint(
+                  size: Size(constraints.maxWidth, constraints.maxHeight),
+                  painter: _IncomeLineChartPainter(
+                    values: values,
+                    selectedIndex: _selectedIncomeItemIndex.clamp(
+                        0, dataList.length - 1),
+                    maxValue: maxVal,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 2),
+        // Day labels under line chart
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: List.generate(dataList.length, (index) {
+            final item = dataList[index];
+            final isSelected = index == _selectedIncomeItemIndex;
+            final isCurrent = item.isCurrent;
+            return GestureDetector(
+              onTap: () {
+                setState(() {
+                  _selectedIncomeItemIndex = index;
+                });
+              },
+              child: SizedBox(
+                width: dataList.length > 8 ? 16 : 24,
+                child: Column(
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        item.label,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: labelFontSize,
+                          fontWeight:
+                              isSelected ? FontWeight.w800 : FontWeight.w600,
+                          color: isSelected
+                              ? const Color(0xFF6B48FC)
+                              : const Color(0xFF888888),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      margin: const EdgeInsets.only(top: 1),
+                      width: 3,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isCurrent
+                            ? const Color(0xFF6B48FC)
+                            : Colors.transparent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ),
+      ],
     );
   }
 
@@ -3482,5 +4242,146 @@ class _RupiahInputFormatter extends TextInputFormatter {
       text: formatted,
       selection: TextSelection.collapsed(offset: formatted.length),
     );
+  }
+}
+
+/// Painter untuk Grafik Garis Pendapatan Mingguan Driver
+class _IncomeLineChartPainter extends CustomPainter {
+  final List<int> values;
+  final int selectedIndex;
+  final int maxValue;
+
+  const _IncomeLineChartPainter({
+    required this.values,
+    required this.selectedIndex,
+    required this.maxValue,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.isEmpty) return;
+
+    final double width = size.width;
+    final double height = size.height;
+    final double stepX = width / (values.length - 1);
+    final double maxVal = maxValue > 0 ? maxValue.toDouble() : 1.0;
+
+    // Garis bantu horizontal putus-putus (grid line)
+    final gridPaint = Paint()
+      ..color = const Color(0xFFE8E5FB)
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke;
+
+    for (int i = 1; i <= 2; i++) {
+      final y = height * (i / 3);
+      _drawDashedLine(canvas, Offset(0, y), Offset(width, y), gridPaint);
+    }
+
+    // Hitung koordinat titik tiap hari
+    final points = <Offset>[];
+    for (int i = 0; i < values.length; i++) {
+      final x = i * stepX;
+      final yRatio = values[i] / maxVal;
+      final y = height - 10 - (yRatio * (height - 24));
+      points.add(Offset(x, y));
+    }
+
+    // Bangun jalur kurva halus (spline)
+    final path = Path();
+    path.moveTo(points[0].dx, points[0].dy);
+
+    for (int i = 0; i < points.length - 1; i++) {
+      final p0 = points[i];
+      final p1 = points[i + 1];
+      final controlPoint1 = Offset(p0.dx + (p1.dx - p0.dx) / 2, p0.dy);
+      final controlPoint2 = Offset(p0.dx + (p1.dx - p0.dx) / 2, p1.dy);
+      path.cubicTo(controlPoint1.dx, controlPoint1.dy, controlPoint2.dx,
+          controlPoint2.dy, p1.dx, p1.dy);
+    }
+
+    // Area bayangan gradien ungu di bawah garis
+    final fillPath = Path.from(path);
+    fillPath.lineTo(points.last.dx, height);
+    fillPath.lineTo(points.first.dx, height);
+    fillPath.close();
+
+    final fillPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Color(0x556B48FC),
+          Color(0x006B48FC),
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, width, height))
+      ..style = PaintingStyle.fill;
+
+    canvas.drawPath(fillPath, fillPaint);
+
+    // Garis grafik utama
+    final linePaint = Paint()
+      ..color = const Color(0xFF6B48FC)
+      ..strokeWidth = 3
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawPath(path, linePaint);
+
+    // Titik-titik hari
+    for (int i = 0; i < points.length; i++) {
+      final pt = points[i];
+      final isSel = i == selectedIndex;
+
+      if (isSel) {
+        // Lingkaran luar bercahaya saat aktif
+        final glowPaint = Paint()
+          ..color = const Color(0xFF6B48FC).withValues(alpha: 0.25)
+          ..style = PaintingStyle.fill;
+        canvas.drawCircle(pt, 10, glowPaint);
+
+        final selDotPaint = Paint()
+          ..color = const Color(0xFF6B48FC)
+          ..style = PaintingStyle.fill;
+        canvas.drawCircle(pt, 5, selDotPaint);
+
+        final innerWhite = Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.fill;
+        canvas.drawCircle(pt, 2, innerWhite);
+      } else {
+        final dotBg = Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.fill;
+        canvas.drawCircle(pt, 3.5, dotBg);
+
+        final dotBorder = Paint()
+          ..color = const Color(0xFF8B68FC)
+          ..strokeWidth = 1.8
+          ..style = PaintingStyle.stroke;
+        canvas.drawCircle(pt, 3.5, dotBorder);
+      }
+    }
+  }
+
+  void _drawDashedLine(Canvas canvas, Offset p1, Offset p2, Paint paint) {
+    const dashWidth = 4.0;
+    const dashSpace = 4.0;
+    double currentX = p1.dx;
+    while (currentX < p2.dx) {
+      canvas.drawLine(
+        Offset(currentX, p1.dy),
+        Offset(math.min(currentX + dashWidth, p2.dx), p1.dy),
+        paint,
+      );
+      currentX += dashWidth + dashSpace;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _IncomeLineChartPainter oldDelegate) {
+    return oldDelegate.selectedIndex != selectedIndex ||
+        oldDelegate.values != values ||
+        oldDelegate.maxValue != maxValue;
   }
 }

@@ -670,5 +670,78 @@ void main() {
       expect(find.text('ATUR MODAL KAS'), findsNothing);
       expect(find.text('Rp 150.000'), findsOneWidget);
     });
+
+    testWidgets(
+        'Grafik Pendapatan supports switching periods (Per Hari, Per Minggu, Per Bulan, Per Tahun) and chart styles',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: RadarScreen(
+            enableRadarAnimation: false,
+            initialIsOnline: false, // Langsung ke Dashboard mode
+          ),
+        ),
+      );
+
+      // Verifikasi awal: default Per Minggu
+      expect(find.text('Pendapatan Bersih Hari Ini'), findsOneWidget);
+      expect(find.text('Per Hari'), findsOneWidget);
+      expect(find.text('Per Minggu'), findsOneWidget);
+      expect(find.text('Per Bulan'), findsOneWidget);
+      expect(find.text('Per Tahun'), findsOneWidget);
+      expect(find.text('Mingguan (7 Hari)'), findsOneWidget);
+      expect(find.text('Total: Rp 1.105.000'), findsOneWidget);
+
+      // Switch ke Per Hari
+      await tester.tap(find.text('Per Hari'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Harian (Hari Ini)'), findsOneWidget);
+      expect(find.text('Total: Rp 65.000'), findsOneWidget);
+      expect(find.text('06:00'), findsOneWidget);
+      expect(find.text('12:00'), findsOneWidget);
+
+      // Switch ke Per Bulan
+      await tester.tap(find.text('Per Bulan'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bulanan (Okt 2026)'), findsOneWidget);
+      expect(find.text('Total: Rp 4.755.000'), findsOneWidget);
+      expect(find.text('Mgg 1'), findsOneWidget);
+      expect(find.text('Mgg 4'), findsOneWidget);
+
+      // Switch ke Per Tahun
+      await tester.tap(find.text('Per Tahun'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tahunan (2026)'), findsOneWidget);
+      expect(find.text('Total: Rp 49.855.000'), findsOneWidget);
+      expect(find.text('Jan'), findsOneWidget);
+      expect(find.text('Okt'), findsOneWidget);
+
+      // Toggle ke Grafik Garis
+      final lineChartIconFinder = find.byIcon(Icons.show_chart_rounded);
+      expect(lineChartIconFinder, findsOneWidget);
+      await tester.tap(lineChartIconFinder);
+      await tester.pumpAndSettle();
+
+      // Kembali ke Grafik Batang
+      final barChartIconFinder = find.byIcon(Icons.bar_chart_rounded);
+      expect(barChartIconFinder, findsOneWidget);
+      await tester.tap(barChartIconFinder);
+      await tester.pumpAndSettle();
+
+      // Kembali ke Per Minggu
+      await tester.tap(find.text('Per Minggu'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Mingguan (7 Hari)'), findsOneWidget);
+      expect(find.text('Sen'), findsOneWidget);
+      expect(find.text('Min'), findsOneWidget);
+    });
   });
 }
