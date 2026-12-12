@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RideOn — Gerak Lebih Cepat, Ke Mana Saja</title>
+  <meta name="description" content="RideOn adalah ekosistem mobilitas harian, kuliner lokal, dan pengantaran paket instan dengan tarif transparan sejak awal dan mitra terverifikasi." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Spectral:ital,wght@0,300;1,300&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=sentient@300,301,400,401&display=swap" />
+  <link rel="stylesheet" href="style.css?v=13" />
+</head>
+<body>
+
+  <!-- (1) Minimalist Smart Auto-Hide Navbar -->
+  <header class="navbar-shell is-top is-dark-nav" id="navbar">
+    <div class="navbar-inner">
+      <a href="#beranda" class="nav-brand" aria-label="RideOn Beranda">
+        <span class="nav-logo-wrap" aria-hidden="true">
+          <img class="nav-logo nav-logo-white" src="assets/logo-rideon-white.png?v=2" alt="" />
+          <img class="nav-logo nav-logo-dark" src="assets/logo-rideon.png?v=2" alt="" />
+        </span>
+        <span class="nav-wordmark">RideOn</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Navigasi Utama">
+        <a href="#layanan" class="nav-link">Layanan</a>
+        <a href="#simulasi" class="nav-link">Simulasi</a>
+        <a href="#ekosistem" class="nav-link">Ekosistem</a>
+        <a href="#tim" class="nav-link">Tim</a>
+        <a href="#faq" class="nav-link">FAQ</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a href="#ekosistem" class="btn-pill btn-lavender btn-nav">Unduh RideOn</a>
+        <button
+          class="mobile-toggle"
+          id="mobileToggle"
+          type="button"
+          aria-label="Buka menu navigasi"
+          aria-expanded="false"
+          aria-controls="mobileDrawer"
+        >
+          <span></span>
+          <span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-drawer" id="mobileDrawer" aria-hidden="true">
+      <div class="mobile-drawer-inner">
+        <a href="#layanan" class="mobile-link">Layanan</a>
+        <a href="#simulasi" class="mobile-link">Simulasi</a>
+        <a href="#ekosistem" class="mobile-link">Ekosistem</a>
+        <a href="#tim" class="mobile-link">Tim</a>
+        <a href="#faq" class="mobile-link">FAQ</a>
+        <a href="#ekosistem" class="btn-pill btn-lavender mobile-cta">Unduh RideOn</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="mainContent">
+
+    <!-- (2) Full-Bleed Crossfading Hero Section -->
+    <section class="hero-section" id="beranda" data-nav-theme="dark">
+      <div class="hero-slides" aria-hidden="true">
+        <img class="hero-slide is-active" src="assets/hero-1.jpg.jpeg?v=3" alt="" decoding="async" fetchpriority="high" />
+        <img class="hero-slide" src="assets/hero-2.jpg.jpeg?v=3" alt="" decoding="async" />
+        <img class="hero-slide" src="assets/hero-3.jpg.jpeg?v=3" alt="" decoding="async" />
+      </div>
+      <div class="hero-scrim" aria-hidden="true"></div>
+
+      <div class="hero-content">
+        <h1 class="hero-title">
+          <span class="hero-title-line">Gerak lebih cepat,</span>
+          <span class="hero-title-line hero-title-italic">ke mana saja</span>
+        </h1>
+        <p class="hero-subtitle">
+          Satu aplikasi tenang untuk perjalanan harian, pesan kuliner lokal, dan kirim paket instan
+          dengan tarif transparan sejak awal.
+        </p>
+        <div class="hero-actions">
+          <a href="#ekosistem" class="btn-pill btn-lavender btn-hero">Unduh Aplikasi</a>
+          <a href="#simulasi" class="btn-pill btn-glass btn-hero">Cek Estimasi Tarif</a>
+        </div>
+      </div>
+
+      <div class="hero-ecosystem-strip">
+        <p class="hero-ecosystem-label">Ekosistem</p>
+        <div class="hero-ecosystem-items">
+          <span class="hero-ecosystem-item">FlexRide</span>
+          <span class="hero-ecosystem-item">FlexFood</span>
+          <span class="hero-ecosystem-item">FlexSend</span>
+          <span class="hero-ecosystem-item">RideOn Safe</span>
+          <span class="hero-ecosystem-item">Mitra Lokal</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- (3) Dark Split Feature & Dual Phone Mockup Section -->
+    <section class="split-mockup-section" id="layanan" data-nav-theme="dark">
+      <div class="container">
+        <div class="split-mockup-grid">
+          <div class="split-left">
+            <h2 class="split-title reveal-down">
+              <span class="split-title-line">Untuk mobilitas harian</span>
+              <span class="split-title-line">tanpa batas</span>
+            </h2>
+
+            <div class="split-stats reveal-down reveal-d1">
+              <div class="stat-item">
+                <span class="stat-value">3</span>
+                <span class="stat-label">Layanan Inti</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-value">3</span>
+                <span class="stat-label">Aplikasi Terpadu</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-value">100%</span>
+                <span class="stat-label">Mitra Lokal</span>
+              </div>
+            </div>
+
+            <div class="split-divider" aria-hidden="true"></div>
+
+            <div class="platform-badges reveal-down reveal-d2">
+              <span class="platform-badge">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <path d="M5 10v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+                  <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                  <path d="M9 4l-1.5-2M15 4l1.5-2" />
+                </svg>
+                Android
+              </span>
+              <span class="platform-badge">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <path d="M12 3c-2.5 0-4.5 2-4.5 4.5 0 1.4.6 2.6 1.5 3.5-1.5 1.2-2.5 3-2.5 5 0 2.8 2.2 5 5.5 5s5.5-2.2 5.5-5c0-2-1-3.8-2.5-5 .9-.9 1.5-2.1 1.5-3.5C16.5 5 14.5 3 12 3z" />
+                </svg>
+                iOS
+              </span>
+            </div>
+
+            <div class="split-cta reveal-down reveal-d3">
+              <a href="#ekosistem" class="btn-pill btn-lavender split-cta-btn">Mulai Pakai RideOn</a>
+            </div>
+          </div>
+
+          <div class="split-right" data-reveal>
+            <div class="dual-phone-stage">
+              <div class="dual-phone-mask">
+                <div class="phone-layer phone-back">
+                  <img
+                    src="assets/hp2-clean.png?v=4"
+                    alt="Tampilan pilih tujuan pada aplikasi RideOn"
+                    loading="lazy"
+                  />
+                </div>
+                <div class="phone-layer phone-front">
+                  <img
+                    src="assets/hp1-clean.png?v=4"
+                    alt="Tampilan beranda utama aplikasi RideOn"
+                    loading="lazy"
+                  />
+                </div>
+              </div>
+              <div class="phone-bottom-fade" aria-hidden="true"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- (4) Interactive 360° 3D Earth Globe -->
+    <section class="globe-section" id="jangkauan" data-nav-theme="dark">
+      <div class="globe-stars" aria-hidden="true"></div>
+      <div class="globe-canvas-box" id="globeContainer" aria-label="Bola bumi 3D interaktif rute RideOn">
+        <canvas id="globeCanvas"></canvas>
+      </div>
+      <div class="globe-bottom-fade" aria-hidden="true"></div>
+
+      <div class="globe-overlay-content" data-reveal>
+        <div class="globe-copy">
+          <h2 class="globe-title">
+            <span class="globe-title-line">Perjalananmu,</span>
+            <span class="globe-title-line">di setiap sudut kota</span>
+          </h2>
+          <p class="globe-subtitle">
+            Satu aplikasi untuk setiap rute harianmu. Dari jemput tepat di depan pintu, tarif pasti, hingga pengantaran instan.
+          </p>
+        </div>
+
+        <div class="pillars-grid">
+          <div class="pillar-item">
+            <svg class="pillar-svg" width="36" height="36" viewBox="4 1.5 16 21" fill="currentColor" aria-hidden="true">
+              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+            </svg>
+            <p class="pillar-text">Titik jemput akurat<br />hingga depan pintu</p>
+          </div>
+
+          <div class="pillar-item">
+            <svg class="pillar-svg" width="36" height="36" viewBox="1.5 1.5 21 21" fill="currentColor" aria-hidden="true">
+              <path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58s1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41s-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z" />
+            </svg>
+            <p class="pillar-text">Tarif transparan<br />sejak awal</p>
+          </div>
+
+          <div class="pillar-item">
+            <svg class="pillar-svg" width="36" height="36" viewBox="4 1.5 16 21" fill="currentColor" aria-hidden="true">
+              <path d="M13 2L4.5 13.5H11l-1 8.5 8.5-11.5H12L13 2z" />
+            </svg>
+            <p class="pillar-text">Pengantaran instan<br />tepat waktu</p>
+          </div>
+
+          <div class="pillar-item">
+            <svg class="pillar-svg" width="36" height="36" viewBox="3.5 1.5 17 21" fill="currentColor" aria-hidden="true">
+              <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1.06 13.54L7.4 12l1.41-1.41 2.12 2.12 4.24-4.24 1.41 1.41-5.64 5.66z" />
+            </svg>
+            <p class="pillar-text">Mitra lokal<br />terverifikasi</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- (5) Seamless Dark-to-White Transition dengan Live Activity Counter & Stacked Glass Pill -->
+    <section class="transition-counter-section" id="aktivitas" data-nav-theme="light">
+      <div class="container counter-inner" data-reveal>
+        <div class="counter-status-pill">
+          <span class="counter-status-icon" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+              <path d="M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5L13 2Z" fill="#FFFFFF" />
+            </svg>
+          </span>
+          <span class="counter-status-text">Aktivitas Live</span>
+        </div>
+
+        <div class="counter-number" id="liveCounter" aria-live="polite">149,412</div>
+
+        <div
+          class="activity-stack"
+          id="activityStack"
+          role="button"
+          tabindex="0"
+          aria-expanded="false"
+          aria-label="Aktivitas ekosistem RideOn, klik untuk melihat 3 layanan"
+        >
+          <!-- Baris 1: FlexRide -->
+          <div class="activity-row activity-row--1">
+            <div class="activity-avatar" aria-hidden="true">
+              <img src="assets/icon-flexride.jpg.jpg" alt="" />
+            </div>
+            <div class="activity-info">
+              <div class="activity-title">FlexRide</div>
+              <div class="activity-subtitle">Stasiun ke Kampus · Baru saja</div>
+            </div>
+            <div class="activity-meta">
+              <div class="activity-price">Rp 12.000</div>
+              <div class="activity-status">
+                <span class="activity-dot" aria-hidden="true">
+                  <svg width="8" height="8" viewBox="0 0 12 12" fill="none">
+                    <path d="M3 9L9 3M9 3H4.5M9 3V7.5" stroke="#17152B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </span>
+                <span>4 mnt</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Baris 2: FlexFood -->
+          <div class="activity-row activity-row--2">
+            <div class="activity-avatar" aria-hidden="true">
+              <img src="assets/icon-flexfood.jpg.jpg" alt="" />
+            </div>
+            <div class="activity-info">
+              <div class="activity-title">FlexFood</div>
+              <div class="activity-subtitle">Bakso Urat &amp; Kebab Lokal · 14 mnt lalu</div>
+            </div>
+            <div class="activity-meta">
+              <div class="activity-price">Rp 28.500</div>
+              <div class="activity-status">
+                <span class="activity-dot" aria-hidden="true">
+                  <svg width="8" height="8" viewBox="0 0 12 12" fill="none">
+                    <path d="M3 9L9 3M9 3H4.5M9 3V7.5" stroke="#17152B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </span>
+                <span>14 mnt</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Baris 3: FlexSend -->
+          <div class="activity-row activity-row--3">
+            <div class="activity-avatar" aria-hidden="true">
+              <img src="assets/icon-flexsend.jpg.jpg" alt="" />
+            </div>
+            <div class="activity-info">
+              <div class="activity-title">FlexSend</div>
+              <div class="activity-subtitle">Dokumen Instan · 22 mnt lalu</div>
+            </div>
+            <div class="activity-meta">
+              <div class="activity-price">Rp 15.000</div>
+              <div class="activity-status">
+                <span class="activity-dot" aria-hidden="true">
+                  <svg width="8" height="8" viewBox="0 0 12 12" fill="none">
+                    <path d="M2.5 6.3L4.8 8.6L9.5 3.6" stroke="#17152B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </span>
+                <span>Terkirim</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <h2 class="counter-heading">
+          Lebih praktis,<br />di setiap langkah
+        </h2>
+        <p class="counter-subtitle">
+          Pesan perjalanan, kuliner favorit, hingga kirim paket instan dalam satu ekosistem yang cepat dan transparan.
+        </p>
+        <div class="counter-cta">
+          <a href="#simulasi" class="btn-counter-cta">Hitung Estimasi Tarif</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- (6) Rounded Dark Interactive Fare Simulator Card -->
+    <section class="simulator-section" id="simulasi" data-nav-theme="light">
+      <div class="simulator-card" data-reveal>
+        <div class="sim-top-row">
+          <div>
+            <h2 class="sim-heading">
+              Tarif transparan<br />
+              <span class="tarif-title-grad">sejak awal</span>
+            </h2>
+            <p class="sim-subtitle">
+              Simulasi tarif transparan untuk setiap rute. Geser jarak untuk melihat estimasi biaya instan.
+            </p>
+          </div>
+          <div class="sim-price-block">
+            <span class="sim-price-label">Estimasi Total</span>
+            <div class="sim-price-value" id="simPrice">Rp 14.500</div>
+          </div>
+        </div>
+
+          <div class="sim-controls-row">
+            <div class="sim-tabs" role="tablist" aria-label="Pilih layanan">
+              <button type="button" class="sim-tab is-active" role="tab" aria-selected="true" data-service="motor">
+                FlexRide Motor
+              </button>
+              <button type="button" class="sim-tab" role="tab" aria-selected="false" data-service="mobil">
+                FlexRide Mobil
+              </button>
+              <button type="button" class="sim-tab" role="tab" aria-selected="false" data-service="send">
+                FlexSend
+              </button>
+            </div>
+
+            <div class="sim-slider-box">
+              <div class="sim-slider-meta">
+                <span>Jarak Tempuh: <strong id="simDistanceLabel">5 km</strong></span>
+                <span>Estimasi Durasi: <strong id="simDurationLabel">12 mnt</strong></span>
+              </div>
+              <input
+                type="range"
+                id="simSlider"
+                class="sim-slider"
+                min="1"
+                max="20"
+                value="5"
+                aria-label="Jarak tempuh dalam kilometer"
+              />
+              <div class="sim-range-ticks" aria-hidden="true">
+                <span>1 km</span>
+                <span>10 km</span>
+                <span>20 km</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sim-chart-wrap" aria-hidden="true">
+            <div class="sim-bars" id="simBars">
+              <div class="sim-bar"><span></span></div>
+              <div class="sim-bar"><span></span></div>
+              <div class="sim-bar"><span></span></div>
+              <div class="sim-bar"><span></span></div>
+              <div class="sim-bar"><span></span></div>
+              <div class="sim-bar"><span></span></div>
+              <div class="sim-bar"><span></span></div>
+              <div class="sim-bar"><span></span></div>
+              <div class="sim-bar"><span></span></div>
+              <div class="sim-bar"><span></span></div>
+            </div>
+          </div>
+      </div>
+    </section>
+
+    <!-- (7) Live Support Chat Reveal Section -->
+    <section class="support-section" id="bantuan" data-nav-theme="light">
+      <div class="container support-grid">
+        <div class="support-left">
+          <h2 class="support-heading reveal-down">
+            Bantuan nyata,<br>kapan pun butuh
+          </h2>
+          <p class="support-desc reveal-down reveal-d1">
+            Tim dukungan operasional siap merespons langsung dari dalam aplikasi tanpa bot berputar-putar.
+          </p>
+
+          <div class="support-socials reveal-down reveal-d2">
+            <a href="https://wa.me/628110000000" target="_blank" rel="noopener noreferrer" class="support-social-btn support-social-btn--whatsapp" aria-label="WhatsApp RideOn" title="WhatsApp RideOn">
+              <svg class="support-social-icon support-social-icon--whatsapp" viewBox="6 6 20 20" fill="none" aria-hidden="true">
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M16.03 6.5C10.8 6.5 6.55 10.74 6.55 15.97c0 1.79.5 3.53 1.44 5.04L6.5 25.5l4.64-1.45a9.44 9.44 0 0 0 4.89 1.36c5.23 0 9.48-4.24 9.48-9.44 0-5.23-4.25-9.47-9.48-9.47zm0 17.28a7.77 7.77 0 0 1-4.18-1.22l-.3-.18-2.99.94.96-2.9-.2-.31a7.77 7.77 0 0 1-1.21-4.14c0-4.32 3.52-7.84 7.92-7.84 4.35 0 7.86 3.52 7.86 7.84 0 4.32-3.51 7.81-7.86 7.81zm4.3-5.86c-.24-.12-1.4-.69-1.61-.77-.22-.08-.38-.12-.53.12-.16.23-.61.77-.75.93-.14.16-.28.18-.51.06-.24-.12-1-.37-1.91-1.18-.7-.63-1.18-1.41-1.32-1.64-.14-.24-.01-.37.1-.49.11-.1.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.53-1.29-.73-1.76-.19-.46-.39-.4-.53-.41h-.45c-.16 0-.42.06-.63.3-.22.24-.83.81-.83 1.98 0 1.16.85 2.29.97 2.45.12.16 1.67 2.55 4.05 3.57.56.25 1 .39 1.35.5.57.18 1.09.16 1.5.1.46-.07 1.4-.57 1.6-1.12.2-.55.2-1.03.14-1.12-.06-.1-.22-.16-.46-.28z" fill="#FFFFFF"/>
+              </svg>
+            </a>
+            <a href="https://instagram.com/rideon.id" target="_blank" rel="noopener noreferrer" class="support-social-btn support-social-btn--instagram" aria-label="Instagram RideOn" title="Instagram RideOn">
+              <svg class="support-social-icon support-social-icon--instagram" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="2" y="2" width="20" height="20" rx="6" stroke="#FFFFFF" stroke-width="2.1"/>
+                <circle cx="12" cy="12" r="4.6" stroke="#FFFFFF" stroke-width="2.1"/>
+                <circle cx="17.5" cy="6.5" r="1.35" fill="#FFFFFF"/>
+              </svg>
+            </a>
+            <a href="https://www.google.com/search?q=RideOn" target="_blank" rel="noopener noreferrer" class="support-social-btn support-social-btn--google" aria-label="Google RideOn" title="Google RideOn">
+              <svg class="support-social-icon support-social-icon--google" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+                <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+                <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+              </svg>
+            </a>
+          </div>
+        </div>
+
+        <div class="support-right" id="chatRevealContainer">
+          <div class="chat-thread" id="chatThread">
+            <div class="chat-row chat-row-user" data-chat-step="1">
+              <div class="chat-bubble chat-user">
+                <p>Halo tim RideOn, saya salah memasukkan titik jemput di Stasiun Timur. Bisa bantu ubah ke pintu selatan?</p>
+              </div>
+              <span class="chat-time chat-time-user">Dibaca 09.14</span>
+            </div>
+
+            <div class="chat-row chat-row-agent chat-typing-row" data-typing-step="1" aria-hidden="true">
+              <div class="typing-pill">
+                <span></span><span></span><span></span>
+              </div>
+            </div>
+
+            <div class="chat-row chat-row-agent" data-chat-step="2">
+              <div class="chat-bubble chat-agent">
+                <p>Halo! Tentu, titik jemput sudah kami perbarui ke Pintu Selatan dan driver sudah menerima notifikasinya.</p>
+              </div>
+            </div>
+
+            <div class="chat-row chat-row-agent chat-typing-row" data-typing-step="2" aria-hidden="true">
+              <div class="typing-pill">
+                <span></span><span></span><span></span>
+              </div>
+            </div>
+
+            <div class="chat-row chat-row-agent" data-chat-step="3">
+              <div class="chat-bubble chat-agent chat-agent-tail">
+                <p>Driver atas nama Pak Dimas akan tiba dalam 2 menit. Tarif perjalanan tetap sama ya.</p>
+              </div>
+              <span class="chat-time chat-time-agent">RideOn Care · 09.15</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- (8) 3-Column Ecosystem & Download Center -->
+    <section class="ecosystem-section" id="ekosistem" data-nav-theme="light">
+      <div class="container">
+        <div class="ecosystem-header">
+          <h2 class="section-heading-dark center reveal-down">
+            Tiga aplikasi, <em class="heading-italic-dark">satu ekosistem rapi</em>
+          </h2>
+          <p class="section-desc-dark center reveal-down reveal-d1">
+            Unduh aplikasi sesuai peran Anda. Seluruh sistem terhubung real-time untuk pengalaman yang konsisten.
+          </p>
+        </div>
+
+        <div class="ecosystem-grid">
+          <!-- Card 1: Customer -->
+          <article class="eco-card eco-card-customer reveal-down reveal-d1">
+            <div class="eco-card-top">
+              <h3>RideOn Customer</h3>
+              <p>Pesan ojek, mobil, kuliner lokal, dan kirim paket dari satu aplikasi.</p>
+            </div>
+            <ul class="eco-features">
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Estimasi tarif pasti sebelum memesan</span>
+              </li>
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Pelacakan GPS pengemudi real-time</span>
+              </li>
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Riwayat transaksi &amp; struk digital</span>
+              </li>
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Dukungan chat langsung dalam aplikasi</span>
+              </li>
+            </ul>
+            <div class="eco-card-bottom">
+              <div class="eco-version-row">
+                <span class="eco-version-num">v2.4.1</span>
+                <span class="eco-version-platform"> / Android</span>
+              </div>
+              <button type="button" class="eco-download-btn eco-download-tonal js-download-apk" data-app="RideOn Customer" data-version="v2.4.1" data-size="34.2 MB">
+                Download APK
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 2: Driver -->
+          <article class="eco-card eco-card-driver reveal-down reveal-d2">
+            <div class="eco-card-top">
+              <h3>RideOn Driver</h3>
+              <p>Terima order pengantaran penumpang dan paket dengan navigasi ringan.</p>
+            </div>
+            <ul class="eco-features">
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Notifikasi order cepat di radius terdekat</span>
+              </li>
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Ringkasan pendapatan harian transparan</span>
+              </li>
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Peta rute hemat baterai &amp; kuota</span>
+              </li>
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Pencairan saldo mitra fleksibel</span>
+              </li>
+            </ul>
+            <div class="eco-card-bottom">
+              <div class="eco-version-row">
+                <span class="eco-version-num">v2.4.0</span>
+                <span class="eco-version-platform"> / Android</span>
+              </div>
+              <button type="button" class="eco-download-btn eco-download-tonal js-download-apk" data-app="RideOn Driver" data-version="v2.4.0" data-size="29.8 MB">
+                Download APK
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 3: Toko -->
+          <article class="eco-card eco-card-toko reveal-down reveal-d3">
+            <div class="eco-card-top">
+              <h3>RideOn Toko</h3>
+              <p>Kelola menu kuliner, stok harian, dan pesanan masuk secara instan.</p>
+            </div>
+            <ul class="eco-features">
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Terima &amp; siapkan pesanan satu ketukan</span>
+              </li>
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Atur harga dan ketersediaan menu real-time</span>
+              </li>
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Laporan penjualan harian otomatis</span>
+              </li>
+              <li>
+                <svg class="eco-check-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" />
+                  <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Terhubung langsung ke kurir FlexFood</span>
+              </li>
+            </ul>
+            <div class="eco-card-bottom">
+              <div class="eco-version-row">
+                <span class="eco-version-num">v2.3.8</span>
+                <span class="eco-version-platform"> / Android</span>
+              </div>
+              <button type="button" class="eco-download-btn eco-download-solid js-download-apk" data-app="RideOn Toko" data-version="v2.3.8" data-size="27.4 MB">
+                Download APK
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <div class="ecosystem-footer-link reveal-down reveal-d4">
+          <button type="button" class="eco-partner-link js-open-partner" data-tab="driver">
+            Lihat syarat gabung mitra
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- (9) RideOn Developers Showcase Section -->
+    <section class="developers-section" id="tim" data-nav-theme="light">
+      <div class="developers-card" id="developersCard">
+        <div class="dev-photos-stage" data-dev-reveal="0">
+          <figure class="dev-photo-card dev-photo-left">
+            <img src="assets/tim1.jpg.jpeg" alt="Tim pengembang RideOn" />
+          </figure>
+          <figure class="dev-photo-card dev-photo-right">
+            <img src="assets/tim2.jpg.jpeg" alt="Pengembang aplikasi RideOn" />
+          </figure>
+        </div>
+
+        <span class="dev-pill" data-dev-reveal="1">RideOn Developers</span>
+
+        <h2 class="dev-heading" data-dev-reveal="2">
+          Dibangun dari nol,<br />oleh pengembangnya sendiri.
+        </h2>
+
+        <p class="dev-desc" data-dev-reveal="3">
+          Seluruh ekosistem Customer, Driver, hingga Toko dirancang<br />dan diuji langsung tim kami untuk mobilitas harian yang andal.
+        </p>
+
+        <div class="dev-roles" data-dev-reveal="4">
+          <span>UI/UX Design</span>
+          <span class="strip-dot" aria-hidden="true">·</span>
+          <span>Mobile Flutter</span>
+          <span class="strip-dot" aria-hidden="true">·</span>
+          <span>Backend &amp; Database</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- (10) Reviews Section (Static Manual Scroll + Mouse Drag) -->
+    <section class="reviews-section" id="ulasan" data-nav-theme="light">
+      <div class="reviews-header" data-reveal>
+        <h2 class="reviews-heading">
+          Dipercaya pengguna<br>setiap hari
+        </h2>
+        <div class="rating-laurel-badge" aria-label="Rating rata-rata 4.9 dari 5 berdasarkan 1.240 ulasan di Play Store">
+          <div class="laurel-wreath">
+            <svg class="laurel-branch laurel-left" viewBox="0 0 64 116" fill="none" aria-hidden="true">
+              <path d="M46 106C22 92 12 66 15 38C17 22 24 10 32 4" stroke="#B0A3FA" stroke-width="1.6" stroke-linecap="round"/>
+              <path d="M42 103C34 103 28 99 25 93C32 93 38 97 42 103Z" fill="#C6BCFF"/>
+              <path d="M31 94C22 92 17 86 16 79C23 81 28 87 31 94Z" fill="#B0A3FA"/>
+              <path d="M23 82C14 78 10 71 10 64C17 67 22 74 23 82Z" fill="#C6BCFF"/>
+              <path d="M18 68C10 63 7 55 8 48C14 52 18 60 18 68Z" fill="#B0A3FA"/>
+              <path d="M16 53C9 47 7 39 9 32C15 37 17 45 16 53Z" fill="#C6BCFF"/>
+              <path d="M18 39C12 32 12 24 15 17C19 23 20 31 18 39Z" fill="#B0A3FA"/>
+              <path d="M23 26C19 19 20 12 24 6C26 12 26 19 23 26Z" fill="#C6BCFF"/>
+              <path d="M39 94C42 87 40 80 35 75C34 82 35 89 39 94Z" fill="#C6BCFF"/>
+              <path d="M29 81C32 74 31 67 26 62C24 69 26 76 29 81Z" fill="#B0A3FA"/>
+              <path d="M23 66C27 59 26 52 22 47C19 54 20 61 23 66Z" fill="#C6BCFF"/>
+              <path d="M21 51C25 45 26 38 22 33C19 39 19 46 21 51Z" fill="#B0A3FA"/>
+              <path d="M23 36C28 31 29 24 27 19C23 24 22 30 23 36Z" fill="#C6BCFF"/>
+              <path d="M28 22C33 18 35 12 33 7C29 11 27 17 28 22Z" fill="#B0A3FA"/>
+            </svg>
+            <div class="laurel-center">
+              <span class="rating-score">4.9</span>
+              <div class="laurel-stars" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="#A89AF8"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="#A89AF8"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="#A89AF8"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="#A89AF8"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="#A89AF8"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              </div>
+              <span class="rating-count">1.240 ulasan</span>
+            </div>
+            <svg class="laurel-branch laurel-right" viewBox="0 0 64 116" fill="none" aria-hidden="true">
+              <path d="M46 106C22 92 12 66 15 38C17 22 24 10 32 4" stroke="#B0A3FA" stroke-width="1.6" stroke-linecap="round"/>
+              <path d="M42 103C34 103 28 99 25 93C32 93 38 97 42 103Z" fill="#C6BCFF"/>
+              <path d="M31 94C22 92 17 86 16 79C23 81 28 87 31 94Z" fill="#B0A3FA"/>
+              <path d="M23 82C14 78 10 71 10 64C17 67 22 74 23 82Z" fill="#C6BCFF"/>
+              <path d="M18 68C10 63 7 55 8 48C14 52 18 60 18 68Z" fill="#B0A3FA"/>
+              <path d="M16 53C9 47 7 39 9 32C15 37 17 45 16 53Z" fill="#C6BCFF"/>
+              <path d="M18 39C12 32 12 24 15 17C19 23 20 31 18 39Z" fill="#B0A3FA"/>
+              <path d="M23 26C19 19 20 12 24 6C26 12 26 19 23 26Z" fill="#C6BCFF"/>
+              <path d="M39 94C42 87 40 80 35 75C34 82 35 89 39 94Z" fill="#C6BCFF"/>
+              <path d="M29 81C32 74 31 67 26 62C24 69 26 76 29 81Z" fill="#B0A3FA"/>
+              <path d="M23 66C27 59 26 52 22 47C19 54 20 61 23 66Z" fill="#C6BCFF"/>
+              <path d="M21 51C25 45 26 38 22 33C19 39 19 46 21 51Z" fill="#B0A3FA"/>
+              <path d="M23 36C28 31 29 24 27 19C23 24 22 30 23 36Z" fill="#C6BCFF"/>
+              <path d="M28 22C33 18 35 12 33 7C29 11 27 17 28 22Z" fill="#B0A3FA"/>
+            </svg>
+          </div>
+          <span class="rating-source">Play Store · RideOn App</span>
+        </div>
+      </div>
+
+      <div class="reviews-stage" id="reviewsStage">
+        <div class="reviews-fade reviews-fade-left" aria-hidden="true"></div>
+        <div class="reviews-track" id="reviewsTrack" aria-label="Ulasan pengguna RideOn">
+          <article class="review-card">
+            <div class="review-stars" aria-label="5 bintang">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+            </div>
+            <p class="review-quote">“Tarifnya jujur dari awal. Setiap pagi ke stasiun tinggal buka aplikasi, driver langsung ketemu.”</p>
+            <div class="review-author">Nadia Pratama · Mahasiswa</div>
+          </article>
+          <article class="review-card">
+            <div class="review-stars" aria-label="5 bintang">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+            </div>
+            <p class="review-quote">“Pesan FlexFood dari warung dekat rumah cepat banget sampainya, tampilannya juga bersih dan ringan.”</p>
+            <div class="review-author">Raka Wijaya · Karyawan Swasta</div>
+          </article>
+          <article class="review-card">
+            <div class="review-stars" aria-label="5 bintang">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+            </div>
+            <p class="review-quote">“Kirim dokumen kantor pakai FlexSend selalu aman dan bisa dipantau titik kurirnya secara langsung.”</p>
+            <div class="review-author">Sinta Maharani · Admin Operasional</div>
+          </article>
+          <article class="review-card">
+            <div class="review-stars" aria-label="5 bintang">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+            </div>
+            <p class="review-quote">“Sebagai mitra driver, aplikasinya enteng di HP dan rincian pendapatan harian gampang dibaca.”</p>
+            <div class="review-author">Budi Santoso · Mitra Driver</div>
+          </article>
+          <article class="review-card">
+            <div class="review-stars" aria-label="5 bintang">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+            </div>
+            <p class="review-quote">“Menu di RideOn Toko gampang diatur saat stok habis. Pesanan masuk langsung bunyi jelas.”</p>
+            <div class="review-author">Dewi Lestari · Pemilik Kedai</div>
+          </article>
+          <article class="review-card">
+            <div class="review-stars" aria-label="5 bintang">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#A89AF8" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+            </div>
+            <p class="review-quote">“CS-nya beneran tanggap waktu saya salah pin lokasi. Berasa dibantu manusia sungguhan.”</p>
+            <div class="review-author">Fajar Nugroho · Desainer Produk</div>
+          </article>
+        </div>
+        <div class="reviews-fade reviews-fade-right" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- (11) Minimalist 2-Column FAQ Accordion -->
+    <section class="faq-section" id="faq" data-nav-theme="light">
+      <div class="faq-grid">
+        <div class="faq-left" data-reveal>
+          <h2 class="faq-heading">
+            Pertanyaan yang<br>sering diajukan
+          </h2>
+          <p class="faq-subtitle">
+            Informasi ringkas seputar penggunaan aplikasi, perhitungan tarif, dan pendaftaran mitra lokal.
+          </p>
+        </div>
+
+        <div class="faq-list" id="faqList" data-reveal>
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span class="faq-question">Bagaimana cara menghitung estimasi tarif di RideOn?</span>
+              <span class="faq-icon" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  <path d="M7 2.25V11.75M2.25 7H11.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+              </span>
+            </button>
+            <div class="faq-panel">
+              <div class="faq-panel-inner">
+                <p>Tarif dihitung berdasarkan jarak tempuh rute terdekat dan jenis layanan (FlexRide Motor, Mobil, atau FlexSend), lalu ditampilkan secara pasti sebelum Anda menekan tombol pesan.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span class="faq-question">Apakah tersedia di Android dan iOS?</span>
+              <span class="faq-icon" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  <path d="M7 2.25V11.75M2.25 7H11.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+              </span>
+            </button>
+            <div class="faq-panel">
+              <div class="faq-panel-inner">
+                <p>Saat ini aplikasi Android untuk Customer, Driver, dan Toko sudah tersedia melalui unduhan langsung APK versi terbaru, sementara versi iOS sedang dalam tahap pengujian akhir.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span class="faq-question">Apa saja syarat bergabung menjadi mitra Driver RideOn?</span>
+              <span class="faq-icon" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  <path d="M7 2.25V11.75M2.25 7H11.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+              </span>
+            </button>
+            <div class="faq-panel">
+              <div class="faq-panel-inner">
+                <p>Calon mitra cukup menyiapkan KTP aktif, SIM C/A yang masih berlaku, STNK kendaraan, serta SKCK terbaru. Seluruh proses verifikasi dilakukan secara daring.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span class="faq-question">Bagaimana cara mendaftarkan usaha kuliner ke FlexFood?</span>
+              <span class="faq-icon" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  <path d="M7 2.25V11.75M2.25 7H11.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+              </span>
+            </button>
+            <div class="faq-panel">
+              <div class="faq-panel-inner">
+                <p>Unduh aplikasi RideOn Toko, lengkapi profil usaha dan daftar menu beserta foto hidangan, lalu tim verifikasi akan mengaktifkan toko Anda dalam 1x24 jam.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span class="faq-question">Apakah pengiriman barang lewat FlexSend diasuransikan?</span>
+              <span class="faq-icon" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  <path d="M7 2.25V11.75M2.25 7H11.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+              </span>
+            </button>
+            <div class="faq-panel">
+              <div class="faq-panel-inner">
+                <p>Ya, setiap pengiriman FlexSend dilengkapi kode serah terima, pelacakan rute langsung, serta perlindungan dasar barang selama berada dalam pengantaran mitra.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span class="faq-question">Bagaimana jika mengalami kendala saat perjalanan berlangsung?</span>
+              <span class="faq-icon" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  <path d="M7 2.25V11.75M2.25 7H11.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+              </span>
+            </button>
+            <div class="faq-panel">
+              <div class="faq-panel-inner">
+                <p>Anda dapat langsung menekan tombol Bantuan di layar perjalanan untuk terhubung dengan tim RideOn Care melalui chat in-app maupun saluran darurat 24 jam.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- (12) Dark Closing CTA dengan 3 Rising Service Cards Opsi B -->
+    <section class="closing-cta-section" id="mulai" data-nav-theme="dark">
+      <div class="container closing-inner">
+        <div class="closing-copy">
+          <h2 class="section-heading-light center closing-title reveal-down">
+            Mulai perjalanan <span class="cta-grad">dalam hitungan menit</span>
+          </h2>
+          <p class="closing-sub reveal-down reveal-d1">
+            Satu aplikasi ringan untuk bergerak, memesan makanan, dan mengirim paket setiap hari.
+          </p>
+          <div class="closing-btn-wrap reveal-down reveal-d2">
+            <a href="#ekosistem" class="btn-pill btn-lavender btn-hero">Unduh RideOn</a>
+          </div>
+        </div>
+
+        <div class="rising-cards-stage" id="risingCardsStage">
+          <!-- Card 1: Back-Left Matte White (FLEXSEND) -->
+          <div class="service-card-fan card-fan-left">
+            <div class="fan-card-top">
+              <div class="fan-brand">
+                <img src="assets/logo-rideon.png?v=2" alt="RideOn" />
+                <span>RideOn</span>
+              </div>
+              <span class="fan-label">FLEXSEND</span>
+            </div>
+            <div class="fan-card-bottom">
+              <span class="fan-chip">Kurir Instan</span>
+              <span class="fan-meta">Lacak Langsung</span>
+            </div>
+          </div>
+
+          <!-- Card 2: Middle Matte Black (FLEXFOOD) -->
+          <div class="service-card-fan card-fan-mid">
+            <div class="fan-card-top">
+              <div class="fan-brand">
+                <img src="assets/logo-rideon-white.png?v=2" alt="RideOn" />
+                <span>RideOn</span>
+              </div>
+              <span class="fan-label">FLEXFOOD</span>
+            </div>
+            <div class="fan-card-bottom">
+              <span class="fan-chip">Kuliner Lokal</span>
+              <span class="fan-meta">Antar Cepat</span>
+            </div>
+          </div>
+
+          <!-- Card 3: Front-Right Metallic Satin Lavender (FLEXRIDE) -->
+          <div class="service-card-fan card-fan-front">
+            <svg class="fan-route-bg" viewBox="0 0 320 200" fill="none" aria-hidden="true">
+              <path d="M-10 155 C 70 140, 120 75, 200 88 C 255 97, 290 48, 335 32" stroke="rgba(23,21,43,0.14)" stroke-width="1.2" stroke-dasharray="4 4" />
+              <circle cx="200" cy="88" r="3.5" fill="rgba(23,21,43,0.22)" />
+            </svg>
+            <div class="fan-card-top">
+              <div class="fan-brand">
+                <img src="assets/logo-rideon.png?v=2" alt="RideOn" />
+                <span>RideOn</span>
+              </div>
+              <span class="fan-label">FLEXRIDE</span>
+            </div>
+            <div class="fan-card-bottom">
+              <span class="fan-chip">Mobilitas Harian</span>
+              <span class="fan-meta">Tarif Pasti</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- (13) Clean White Footer ala plasma.org -->
+  <footer class="site-footer" data-nav-theme="light">
+    <div class="footer-container">
+      <div class="footer-top">
+        <div class="footer-qr-col">
+          <div class="footer-qr-box" id="footerQrBox" aria-label="QR Code Unduh RideOn"></div>
+
+          <div class="store-badges-col">
+            <a href="#ekosistem" class="store-badge-btn" aria-label="Download on the App Store">
+              <svg class="store-icon" width="18" height="18" viewBox="0 0 24 24" fill="#17152B" aria-hidden="true">
+                <path d="M18.7 19.5c-.8 1.2-1.7 2.4-3 2.4-1.3 0-1.7-.8-3.2-.8s-2 .8-3.2.8c-1.3 0-2.3-1.3-3.1-2.5-1.7-2.4-3-6.8-1.2-9.8.9-1.5 2.4-2.4 4.1-2.4 1.3 0 2.5.9 3.2.9.8 0 2.2-1.1 3.7-.9.6 0 2.4.3 3.6 2-.1.1-2.1 1.2-2.1 3.7 0 2.9 2.5 3.9 2.6 3.9 0 .1-.4 1.4-1.6 2.7zM15.6 5.8c.6-.8 1.1-1.9.9-3-1 0-2.1.7-2.8 1.5-.6.7-1.1 1.8-1 2.9 1.1.1 2.2-.6 2.9-1.4z" />
+              </svg>
+              <span class="store-badge-text">
+                <span class="store-badge-sub">Download on the</span>
+                <span class="store-badge-main">App Store</span>
+              </span>
+            </a>
+            <a href="#ekosistem" class="store-badge-btn" aria-label="GET IT ON Google Play">
+              <svg class="store-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M3.61 1.814L13.793 12 3.61 22.186a1.75 1.75 0 0 1-.61-1.335V3.15c0-.517.224-.995.61-1.336z" />
+                <path fill="#34A853" d="M17.235 8.558L13.793 12 3.61 1.814a1.77 1.77 0 0 1 1.428-.03l12.197 6.774z" />
+                <path fill="#FBBC05" d="M21.02 10.66c.96.533.96 2.147 0 2.68l-3.785 2.102L13.793 12l3.442-3.442 3.785 2.102z" />
+                <path fill="#EA4335" d="M17.235 15.442L5.038 22.216a1.77 1.77 0 0 1-1.428-.03L13.793 12l3.442 3.442z" />
+              </svg>
+              <span class="store-badge-text">
+                <span class="store-badge-sub">GET IT ON</span>
+                <span class="store-badge-main">Google Play</span>
+              </span>
+            </a>
+          </div>
+        </div>
+
+        <div class="footer-nav-cols">
+          <div class="footer-col">
+            <h4>Layanan</h4>
+            <div class="footer-col-links">
+              <a href="#layanan">FlexRide</a>
+              <a href="#layanan">FlexFood</a>
+              <a href="#layanan">FlexSend</a>
+            </div>
+          </div>
+          <div class="footer-col">
+            <h4>Ekosistem</h4>
+            <div class="footer-col-links">
+              <a href="#ekosistem">RideOn Customer</a>
+              <a href="#ekosistem">RideOn Driver</a>
+              <a href="#ekosistem">RideOn Toko</a>
+            </div>
+          </div>
+          <div class="footer-col">
+            <h4>Informasi</h4>
+            <div class="footer-col-links">
+              <a href="#simulasi">Simulasi Tarif</a>
+              <a href="#jangkauan">Jangkauan Kota</a>
+              <a href="#faq">FAQ</a>
+            </div>
+          </div>
+          <div class="footer-col">
+            <h4>Pengembang</h4>
+            <div class="footer-col-links">
+              <a href="#tim">Tim RideOn</a>
+              <a href="#bantuan">Pusat Bantuan</a>
+              <a href="#mulai">Unduh Aplikasi</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <div class="footer-bottom-inner">
+          <div class="footer-brand-row">
+            <img src="assets/logo-rideon.png?v=2" alt="RideOn" />
+            <span class="footer-wordmark">RideOn</span>
+            <span class="footer-copy">© 2026</span>
+          </div>
+          <div class="footer-socials">
+            <a href="#beranda" aria-label="Instagram RideOn">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" />
+                <circle cx="12" cy="12" r="4.2" />
+                <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+              </svg>
+            </a>
+            <a href="#beranda" aria-label="X RideOn">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+              </svg>
+            </a>
+            <a href="#beranda" aria-label="GitHub RideOn">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+              </svg>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Modal Download APK Simulation -->
+  <div class="modal-backdrop" id="downloadModal" role="dialog" aria-modal="true" aria-labelledby="downloadModalTitle" hidden>
+    <div class="modal-card">
+      <button type="button" class="modal-close" id="closeDownloadModal" aria-label="Tutup modal">&times;</button>
+      <span class="modal-kicker" id="downloadModalVersion">v2.4.1 · Android APK</span>
+      <h3 id="downloadModalTitle">Mengunduh RideOn Customer</h3>
+      <p class="modal-desc" id="downloadModalDesc">Menyiapkan paket instalasi resmi berukuran 34.2 MB...</p>
+      <div class="progress-track">
+        <div class="progress-fill" id="downloadProgressBar"></div>
+      </div>
+      <div class="progress-status-row">
+        <span id="downloadProgressText">0%</span>
+        <span id="downloadSizeText">34.2 MB</span>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-pill btn-dark" id="doneDownloadBtn" disabled>Selesai</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Syarat Gabung Mitra (Driver & Toko) -->
+  <div class="modal-backdrop" id="partnerModal" role="dialog" aria-modal="true" aria-labelledby="partnerModalTitle" hidden>
+    <div class="modal-card modal-card-wide" id="partnerModalCard">
+      <button type="button" class="modal-close" id="closePartnerModal" aria-label="Tutup modal">&times;</button>
+      <span class="modal-kicker">Kemitraan Lokal RideOn</span>
+      <h3 id="partnerModalTitle">Syarat Bergabung Menjadi Mitra</h3>
+
+      <div class="partner-tabs" role="tablist">
+        <button type="button" class="partner-tab is-active" data-partner-tab="driver" role="tab" aria-selected="true">Mitra Driver</button>
+        <button type="button" class="partner-tab" data-partner-tab="toko" role="tab" aria-selected="false">Mitra Toko</button>
+      </div>
+
+      <div class="partner-panel is-active" id="partnerPanelDriver">
+        <ul>
+          <li>
+            <svg class="partner-check-icon" viewBox="0 0 16 16" width="17" height="17" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" />
+              <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>KTP asli dan masih berlaku (usia minimal 18 tahun).</span>
+          </li>
+          <li>
+            <svg class="partner-check-icon" viewBox="0 0 16 16" width="17" height="17" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" />
+              <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>SIM C atau SIM A aktif sesuai jenis kendaraan.</span>
+          </li>
+          <li>
+            <svg class="partner-check-icon" viewBox="0 0 16 16" width="17" height="17" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" />
+              <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>STNK kendaraan aktif dan layak jalan.</span>
+          </li>
+          <li>
+            <svg class="partner-check-icon" viewBox="0 0 16 16" width="17" height="17" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" />
+              <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>SKCK terbaru serta ponsel Android minimal RAM 3 GB.</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="partner-panel" id="partnerPanelToko">
+        <ul>
+          <li>
+            <svg class="partner-check-icon" viewBox="0 0 16 16" width="17" height="17" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" />
+              <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Identitas pemilik usaha (KTP aktif).</span>
+          </li>
+          <li>
+            <svg class="partner-check-icon" viewBox="0 0 16 16" width="17" height="17" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" />
+              <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Alamat lokasi dapur/toko yang jelas untuk titik jemput kurir.</span>
+          </li>
+          <li>
+            <svg class="partner-check-icon" viewBox="0 0 16 16" width="17" height="17" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" />
+              <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Daftar menu makanan/minuman beserta foto produk.</span>
+          </li>
+          <li>
+            <svg class="partner-check-icon" viewBox="0 0 16 16" width="17" height="17" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.75" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" />
+              <path d="M5.2 8.2L7.1 10.1L10.9 6.1" stroke="#17152B" stroke-opacity="0.78" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Nomor rekening atau dompet digital aktif untuk pencairan dana.</span>
+          </li>
+        </ul>
+      </div>
+
+      <button type="button" class="partner-action-btn" id="partnerActionBtn">Download APK RideOn Driver</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js" defer></script>
+  <script src="script.js?v=7" defer></script>
+</body>
+</html>
