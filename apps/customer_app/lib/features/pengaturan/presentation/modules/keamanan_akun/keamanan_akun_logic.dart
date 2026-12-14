@@ -1,5 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/auth/data/auth_service.dart';
 
 /// Business logic for Keamanan Akun password update
@@ -30,10 +30,15 @@ class KeamananAkunLogic {
 
   Future<void> updatePassword({
     required FirebaseAuth auth,
-    required FirebaseFirestore firestore,
     required String oldPass,
     required String newPass,
   }) async {
+    final api = CustomerApiService();
+    if (api.hasSession) {
+      await api.changePassword(currentPassword: oldPass, newPassword: newPass);
+      return;
+    }
+
     final user = auth.currentUser;
     if (user == null) {
       throw 'Sesi login tidak aktif. Silakan masuk kembali.';
@@ -41,29 +46,10 @@ class KeamananAkunLogic {
 
     String authEmail = (user.email ?? '').trim().toLowerCase();
     if (authEmail.isEmpty) {
-      try {
-        final doc = await firestore.collection('users').doc(user.uid).get();
-        final data = doc.data();
-        final storedAuth = (data?['authEmail'] as String?)?.trim();
-        final regEmail = (data?['email'] as String?)?.trim();
-        final phoneInDoc = (data?['phoneNumber'] as String?)?.trim();
-
-        if (storedAuth != null && storedAuth.isNotEmpty) {
-          authEmail = storedAuth.toLowerCase();
-        } else if (regEmail != null && regEmail.isNotEmpty) {
-          authEmail = regEmail.toLowerCase();
-        } else {
-          final userPhone = phoneInDoc ?? user.phoneNumber ?? '';
-          final registeredPhone = authService.normalizePhoneNumber(userPhone);
-          final cleanDigits = registeredPhone.replaceAll('+', '');
-          authEmail = '$cleanDigits@rideon.id';
-        }
-      } catch (_) {
-        final userPhone = user.phoneNumber ?? '';
-        final registeredPhone = authService.normalizePhoneNumber(userPhone);
-        final cleanDigits = registeredPhone.replaceAll('+', '');
-        authEmail = '$cleanDigits@rideon.id';
-      }
+      final userPhone = user.phoneNumber ?? '';
+      final registeredPhone = authService.normalizePhoneNumber(userPhone);
+      final cleanDigits = registeredPhone.replaceAll('+', '');
+      authEmail = '$cleanDigits@rideon.id';
     }
 
     final credential = EmailAuthProvider.credential(
@@ -94,11 +80,5 @@ class KeamananAkunLogic {
         throw e.message ?? 'Gagal memperbarui kata sandi.';
       }
     }
-
-    try {
-      await firestore.collection('users').doc(user.uid).update({
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {}
   }
 }

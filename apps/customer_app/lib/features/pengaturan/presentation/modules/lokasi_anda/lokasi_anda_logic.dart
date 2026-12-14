@@ -1,32 +1,28 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:convert';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 
 /// Business logic for Lokasi Anda GPS & Saved Places
 class LokasiAndaLogic {
-  final FirebaseAuth? auth;
-  final FirebaseFirestore? firestore;
-
-  LokasiAndaLogic({
-    this.auth,
-    this.firestore,
-  });
-
-  FirebaseAuth get resolvedAuth => auth ?? FirebaseAuth.instance;
-  FirebaseFirestore get resolvedFirestore => firestore ?? FirebaseFirestore.instance;
+  LokasiAndaLogic();
 
   Future<Map<String, dynamic>?> loadSavedLocation() async {
     try {
-      final user = resolvedAuth.currentUser;
-      if (user == null) return null;
-
-      final doc = await resolvedFirestore.collection('users').doc(user.uid).get();
-      if (!doc.exists) return null;
-
-      final data = doc.data();
-      return data?['savedAddress'] as Map<String, dynamic>?;
+      final api = CustomerApiService();
+      if (api.hasSession) {
+        final list = await api.getAddresses();
+        if (list.isNotEmpty) return list.first;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('rideon_local_saved_address');
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+      return null;
     } catch (_) {
       return null;
     }
@@ -100,18 +96,27 @@ class LokasiAndaLogic {
     required String label,
     required String note,
   }) async {
-    final user = resolvedAuth.currentUser;
-    if (user != null) {
-      await resolvedFirestore.collection('users').doc(user.uid).set({
-        'savedAddress': {
-          'latitude': position.latitude,
-          'longitude': position.longitude,
-          'address': address,
-          'label': label,
-          'note': note,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-      }, SetOptions(merge: true));
+    final api = CustomerApiService();
+    if (api.hasSession) {
+      await api.saveAddress(
+        label: label,
+        address: address,
+        lat: position.latitude,
+        lng: position.longitude,
+        note: note,
+      );
+      return;
     }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'rideon_local_saved_address',
+      jsonEncode({
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+        'address': address,
+        'label': label,
+        'note': note,
+      }),
+    );
   }
 }

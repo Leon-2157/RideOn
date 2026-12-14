@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../../../core/services/customer_api_service.dart';
 import '../../../auth/data/auth_service.dart';
 import '../../../auth/data/wa_gateway_service.dart';
 import '../widgets/country_code_selector.dart';
@@ -270,43 +270,36 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
     });
 
     try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) {
-        throw 'Sesi login tidak aktif. Silakan masuk kembali.';
-      }
+      final api = CustomerApiService();
+      if (!api.hasSession) {
+        final user = FirebaseAuth.instance.currentUser;
+        if (user == null) {
+          throw 'Sesi login tidak aktif. Silakan masuk kembali.';
+        }
 
-      // 3. Verifikasi kecocokan kata sandi akun ke Firebase Authentication
-      String authEmail = user.email ?? '';
-      if (authEmail.isEmpty) {
-        final doc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
-        final data = doc.data();
-        final regEmail = (data?['email'] as String?)?.trim();
-        final storedAuth = (data?['authEmail'] as String?)?.trim();
-        if (storedAuth != null && storedAuth.isNotEmpty) {
-          authEmail = storedAuth;
-        } else if (regEmail != null && regEmail.isNotEmpty) {
-          authEmail = regEmail;
-        } else {
+        // Verifikasi kecocokan kata sandi akun ke Firebase Authentication
+        String authEmail = user.email ?? '';
+        if (authEmail.isEmpty) {
           final registeredPhone = _authService.normalizePhoneNumber(widget.currentPhone);
           final cleanDigits = registeredPhone.replaceAll('+', '');
           authEmail = '$cleanDigits@rideon.id';
         }
-      }
 
-      final credential = EmailAuthProvider.credential(
-        email: authEmail,
-        password: password,
-      );
+        final credential = EmailAuthProvider.credential(
+          email: authEmail,
+          password: password,
+        );
 
-      try {
-        await user.reauthenticateWithCredential(credential);
-      } on FirebaseAuthException catch (e) {
-        if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-          throw 'Kata sandi akun yang Anda masukkan salah.';
-        } else if (e.code == 'too-many-requests') {
-          throw 'Terlalu banyak percobaan. Silakan coba lagi beberapa saat.';
-        } else {
-          throw e.message ?? 'Verifikasi kata sandi gagal.';
+        try {
+          await user.reauthenticateWithCredential(credential);
+        } on FirebaseAuthException catch (e) {
+          if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+            throw 'Kata sandi akun yang Anda masukkan salah.';
+          } else if (e.code == 'too-many-requests') {
+            throw 'Terlalu banyak percobaan. Silakan coba lagi beberapa saat.';
+          } else {
+            throw e.message ?? 'Verifikasi kata sandi gagal.';
+          }
         }
       }
 
@@ -426,21 +419,9 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
         throw 'Kode OTP WhatsApp salah atau telah kedaluwarsa.';
       }
 
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        // 1. Simpan perubahan nomor ke Cloud Firestore
-        await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-          'phoneNumber': _targetNormalizedPhone,
-          'phoneVerified': true,
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-
-        // 2. Simpan referensi authEmail di Firestore agar Smart Login tetap mengenali akun
-        if (user.email != null && user.email!.isNotEmpty) {
-          await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-            'authEmail': user.email,
-          });
-        }
+      final api = CustomerApiService();
+      if (api.hasSession) {
+        await api.updateProfile(phone: _targetNormalizedPhone);
       }
 
       if (!mounted) return;

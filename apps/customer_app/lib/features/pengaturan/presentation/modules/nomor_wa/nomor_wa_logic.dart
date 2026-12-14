@@ -1,5 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/auth/data/auth_service.dart';
 import 'package:rideon/features/auth/data/wa_gateway_service.dart';
 
@@ -60,43 +60,36 @@ class NomorWaLogic {
       throw 'Nomor WhatsApp baru tidak valid (minimal 8 digit setelah kode negara).';
     }
 
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      throw 'Sesi login tidak aktif. Silakan masuk kembali.';
-    }
+    final api = CustomerApiService();
+    if (!api.hasSession) {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        throw 'Sesi login tidak aktif. Silakan masuk kembali.';
+      }
 
-    // Verifikasi kecocokan kata sandi akun ke Firebase Authentication
-    String authEmail = user.email ?? '';
-    if (authEmail.isEmpty) {
-      final doc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
-      final data = doc.data();
-      final regEmail = (data?['email'] as String?)?.trim();
-      final storedAuth = (data?['authEmail'] as String?)?.trim();
-      if (storedAuth != null && storedAuth.isNotEmpty) {
-        authEmail = storedAuth;
-      } else if (regEmail != null && regEmail.isNotEmpty) {
-        authEmail = regEmail;
-      } else {
+      // Verifikasi kecocokan kata sandi akun ke Firebase Authentication
+      String authEmail = user.email ?? '';
+      if (authEmail.isEmpty) {
         final registeredPhone = authService.normalizePhoneNumber(currentPhone);
         final cleanDigits = registeredPhone.replaceAll('+', '');
         authEmail = '$cleanDigits@rideon.id';
       }
-    }
 
-    final credential = EmailAuthProvider.credential(
-      email: authEmail,
-      password: password,
-    );
+      final credential = EmailAuthProvider.credential(
+        email: authEmail,
+        password: password,
+      );
 
-    try {
-      await user.reauthenticateWithCredential(credential);
-    } on FirebaseAuthException catch (e) {
-      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-        throw 'Kata sandi akun yang Anda masukkan salah.';
-      } else if (e.code == 'too-many-requests') {
-        throw 'Terlalu banyak percobaan. Silakan coba lagi beberapa saat.';
-      } else {
-        throw e.message ?? 'Verifikasi kata sandi gagal.';
+      try {
+        await user.reauthenticateWithCredential(credential);
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+          throw 'Kata sandi akun yang Anda masukkan salah.';
+        } else if (e.code == 'too-many-requests') {
+          throw 'Terlalu banyak percobaan. Silakan coba lagi beberapa saat.';
+        } else {
+          throw e.message ?? 'Verifikasi kata sandi gagal.';
+        }
       }
     }
 
@@ -126,19 +119,9 @@ class NomorWaLogic {
       throw 'Kode OTP WhatsApp salah atau telah kedaluwarsa.';
     }
 
-    final user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-        'phoneNumber': targetPhone,
-        'phoneVerified': true,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-
-      if (user.email != null && user.email!.isNotEmpty) {
-        await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-          'authEmail': user.email,
-        });
-      }
+    final api = CustomerApiService();
+    if (api.hasSession) {
+      await api.updateProfile(phone: targetPhone);
     }
   }
 }

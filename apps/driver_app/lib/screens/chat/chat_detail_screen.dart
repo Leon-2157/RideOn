@@ -1,9 +1,15 @@
 import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
+import '../../services/driver_api_service.dart';
+import '../../services/webrtc_call_service.dart';
+import 'call_screen.dart';
 
-/// Model pesan chat lokal untuk slicing UI
+/// Model pesan chat untuk ruang obrolan Driver & Pelanggan
 class ChatMessage {
+  final String? id;
   final String text;
   final String time;
   final bool isFromDriver;
@@ -11,6 +17,7 @@ class ChatMessage {
   final String? callStatusText;
 
   const ChatMessage({
+    this.id,
     required this.text,
     required this.time,
     this.isFromDriver = false,
@@ -30,6 +37,7 @@ class ChatDetailScreen extends StatefulWidget {
   final String avatarInitials;
   final bool isOnline;
   final List<ChatMessage>? initialMessages;
+  final String? orderId;
 
   const ChatDetailScreen({
     super.key,
@@ -37,6 +45,7 @@ class ChatDetailScreen extends StatefulWidget {
     this.avatarInitials = 'MT',
     this.isOnline = true,
     this.initialMessages,
+    this.orderId,
   });
 
   @override
@@ -47,6 +56,12 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   late List<ChatMessage> _messages;
+  final Set<String> _seenMessageIds = {};
+
+  StreamSubscription<DatabaseEvent>? _rtdbChatSub;
+  WebRtcCallService? _incomingCallWatcher;
+  WebRtcCallService? _activeCallService;
+  bool _hasIncomingCall = false;
 
   // State untuk overlay panggilan telepon
   bool _isInCall = false;
@@ -116,10 +131,93 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         ),
       ];
     }
+
+    if (widget.orderId != null && widget.orderId!.isNotEmpty) {
+      unawaited(_initLiveChatAndCalls(widget.orderId!));
+    }
+  }
+
+  Future<void> _initLiveChatAndCalls(String orderId) async {
+    if (DriverApiService().hasSession) {
+      try {
+        final serverMsgs = await DriverApiService().getOrderMessages(orderId);
+        if (mounted && serverMsgs.isNotEmpty) {
+          setState(() {
+            _messages = [];
+            for (final raw in serverMsgs) {
+              _appendRemoteMessage(raw);
+            }
+          });
+        }
+      } catch (_) {}
+    }
+
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        _rtdbChatSub = FirebaseDatabase.instance
+            .ref('order_chats/$orderId')
+            .onChildAdded
+            .listen((event) {
+          final val = event.snapshot.value;
+          if (val is Map && mounted) {
+            setState(() {
+              _appendRemoteMessage(Map<String, dynamic>.from(val));
+            });
+          }
+        });
+      } catch (_) {}
+
+      _incomingCallWatcher = WebRtcCallService();
+      _incomingCallWatcher!.listenIncomingCalls(
+        orderId: orderId,
+        selfRole: 'DRIVER',
+        onIncomingCall: (_) {
+          if (mounted) {
+            setState(() => _hasIncomingCall = true);
+          }
+        },
+        onCallEnded: () {
+          if (mounted) {
+            setState(() => _hasIncomingCall = false);
+          }
+        },
+      );
+    }
+  }
+
+  void _appendRemoteMessage(Map<String, dynamic> raw) {
+    final msgId = (raw['id'] ?? '').toString();
+    if (msgId.isNotEmpty && _seenMessageIds.contains(msgId)) return;
+    if (msgId.isNotEmpty) _seenMessageIds.add(msgId);
+
+    final text = (raw['message'] ?? raw['message_text'] ?? '').toString();
+    if (text.isEmpty) return;
+
+    final role = (raw['sender_role'] ?? '').toString().toUpperCase();
+    final createdAt = (raw['created_at'] ?? '').toString();
+    final timeStr = _formatIsoTime(createdAt);
+
+    _messages.add(
+      ChatMessage(
+        id: msgId.isNotEmpty ? msgId : null,
+        text: text,
+        time: timeStr,
+        isFromDriver: role == 'DRIVER',
+      ),
+    );
+  }
+
+  String _formatIsoTime(String iso) {
+    final parsed = DateTime.tryParse(iso)?.toLocal();
+    final dt = parsed ?? DateTime.now();
+    return '${dt.hour.toString().padLeft(2, '0')}.${dt.minute.toString().padLeft(2, '0')}';
   }
 
   @override
   void dispose() {
+    _rtdbChatSub?.cancel();
+    unawaited(_incomingCallWatcher?.endCall());
+    unawaited(_activeCallService?.endCall());
     _messageController.dispose();
     _scrollController.dispose();
     _callTimer?.cancel();
@@ -145,6 +243,16 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       _messageController.clear();
     });
 
+    final orderId = widget.orderId;
+    if (orderId != null && orderId.isNotEmpty && DriverApiService().hasSession) {
+      unawaited(
+        DriverApiService().sendOrderMessage(orderId, text).then((saved) {
+          final id = (saved['id'] ?? '').toString();
+          if (id.isNotEmpty) _seenMessageIds.add(id);
+        }).catchError((_) {}),
+      );
+    }
+
     // Auto-scroll ke pesan terbaru
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -158,9 +266,19 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   }
 
   void _startCall() {
+    final orderId = widget.orderId;
+    if (orderId != null && orderId.isNotEmpty) {
+      _activeCallService = WebRtcCallService();
+      unawaited(
+        _activeCallService!.startCall(
+          orderId: orderId,
+          callerRole: 'DRIVER',
+        ),
+      );
+    }
     setState(() {
       _isInCall = true;
-      _callDurationSeconds = 83; // 01:23
+      _callDurationSeconds = 0;
     });
     _callTimer?.cancel();
     _callTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -174,12 +292,14 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
 
   void _endCall() {
     _callTimer?.cancel();
+    unawaited(_activeCallService?.endCall());
+    _activeCallService = null;
     setState(() {
       _isInCall = false;
       _messages.add(
-        const ChatMessage(
+        ChatMessage(
           text: '',
-          time: '10.20',
+          time: _formatIsoTime(''),
           isCallStatus: true,
           callStatusText: 'Panggilan berakhir',
         ),
@@ -203,6 +323,51 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
           Column(
             children: [
               _buildHeader(context),
+              if (_hasIncomingCall && widget.orderId != null)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF17152B),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.call_received_rounded, color: Color(0xFF00D26A)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Panggilan suara masuk dari ${widget.customerName}',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          setState(() => _hasIncomingCall = false);
+                          await WebRtcCallService().rejectCall(orderId: widget.orderId!);
+                        },
+                        child: const Text('Tolak', style: TextStyle(color: Colors.redAccent)),
+                      ),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00A859)),
+                        onPressed: () {
+                          setState(() => _hasIncomingCall = false);
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => CallScreen(
+                                customerName: widget.customerName,
+                                avatarInitials: widget.avatarInitials,
+                                orderId: widget.orderId,
+                                isIncoming: true,
+                              ),
+                            ),
+                          );
+                        },
+                        child: const Text('Terima', style: TextStyle(color: Colors.white)),
+                      ),
+                    ],
+                  ),
+                ),
               Expanded(
                 child: _buildMessagesList(),
               ),

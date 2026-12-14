@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../../auth/data/auth_service.dart';
+import '../../../../core/services/customer_api_service.dart';
 import '../widgets/sub_header_widget.dart';
 import '../widgets/email_verification_dialog.dart';
 
@@ -26,8 +25,6 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
   final _passwordController = TextEditingController();
   final _oldEmailController = TextEditingController();
   final _newEmailController = TextEditingController();
-
-  final AuthService _authService = AuthService();
 
   bool _obscurePassword = true;
   bool _isLoading = false;
@@ -124,33 +121,32 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
     });
 
     try {
+      final api = CustomerApiService();
+      if (api.hasSession) {
+        await api.updateProfile(email: rawNewEmail);
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Alamat email berhasil diperbarui ke $rawNewEmail!'),
+            backgroundColor: const Color(0xFF6B48FC),
+          ),
+        );
+        Navigator.of(context).pop(rawNewEmail);
+        return;
+      }
+
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) {
         throw 'Sesi login tidak aktif. Silakan masuk kembali.';
       }
 
-      // 4. Verifikasi Kata Sandi Akun ke Firebase Authentication
       String authEmail = user.email ?? '';
-      String userPhoneNumber = widget.userPhone;
-
-      final doc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
-      final data = doc.data();
-      final storedAuth = (data?['authEmail'] as String?)?.trim();
-      final regEmail = (data?['email'] as String?)?.trim();
-      final phoneInDoc = (data?['phoneNumber'] as String?)?.trim();
-      if (phoneInDoc != null && phoneInDoc.isNotEmpty) {
-        userPhoneNumber = phoneInDoc;
-      }
-
       if (authEmail.isEmpty) {
-        if (storedAuth != null && storedAuth.isNotEmpty) {
-          authEmail = storedAuth;
-        } else if (regEmail != null && regEmail.isNotEmpty) {
-          authEmail = regEmail;
-        } else {
-          final cleanDigits = userPhoneNumber.replaceAll(RegExp(r'\D'), '');
-          authEmail = '$cleanDigits@rideon.id';
-        }
+        final cleanDigits = widget.userPhone.replaceAll(RegExp(r'\D'), '');
+        authEmail = '$cleanDigits@rideon.id';
       }
 
       final credential = EmailAuthProvider.credential(
@@ -170,16 +166,8 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
         }
       }
 
-      // 5. Cek apakah email baru sudah terdaftar di Firestore
-      final isUsed = await _authService.isEmailRegistered(rawNewEmail);
-      if (isUsed) {
-        throw 'Alamat email $rawNewEmail sudah terdaftar pada akun lain.';
-      }
-
-      // 6. Kirim tautan verifikasi ke email baru via Firebase Auth
+      // Kirim tautan verifikasi ke email baru via Firebase Auth
       await user.verifyBeforeUpdateEmail(rawNewEmail);
-
-      // CRITICAL: JANGAN SIMPAN DATA KE FIRESTORE SEBELUM EMAIL DIVERIFIKASI!
 
       if (!mounted) return;
       setState(() {

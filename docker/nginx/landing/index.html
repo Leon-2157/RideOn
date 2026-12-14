@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RideOn — Transportasi, Kuliner, &amp; Titip Belanja Lhokseumawe &amp; Aceh Utara</title>
+  <style>
+    :root {
+      --primary: #6B48FC;
+      --primary-dark: #5432E0;
+      --ink: #17152B;
+      --muted: #5B5870;
+      --surface: #F7F5FF;
+      --border: #E5E0F5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--ink);
+      background: #ffffff;
+      line-height: 1.6;
+    }
+    header {
+      background: linear-gradient(135deg, #17152B 0%, #372385 60%, #6B48FC 100%);
+      color: #ffffff;
+      padding: 56px 20px 64px;
+      text-align: center;
+    }
+    .container { max-width: 960px; margin: 0 auto; }
+    .badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.16);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: clamp(28px, 4vw, 44px); margin: 0 0 12px; line-height: 1.2; }
+    header p { max-width: 640px; margin: 0 auto 28px; color: #E8E3FF; font-size: 17px; }
+    .apk-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-top: 24px;
+    }
+    .apk-card {
+      background: #ffffff;
+      color: var(--ink);
+      border-radius: 16px;
+      padding: 20px;
+      text-align: left;
+      box-shadow: 0 12px 28px rgba(23, 21, 43, 0.18);
+    }
+    .apk-card h2 { font-size: 18px; margin: 0 0 6px; }
+    .apk-card p { font-size: 14px; color: var(--muted); margin: 0 0 16px; }
+    .btn {
+      display: inline-block;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .btn:hover { background: var(--primary-dark); }
+    main { padding: 48px 20px; }
+    .services {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-bottom: 48px;
+    }
+    .service-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .service-box h3 { margin: 0 0 8px; color: var(--primary); }
+    .privacy {
+      border-top: 1px solid var(--border);
+      padding-top: 32px;
+    }
+    .privacy h2 { margin-top: 0; }
+    footer {
+      text-align: center;
+      padding: 24px 20px 40px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <span class="badge">Lhokseumawe &amp; Aceh Utara</span>
+      <h1>Ekosistem RideOn Indonesia</h1>
+      <p>Satu aplikasi lokal untuk mobilitas harian (FlexRide), pesan antar kuliner (FlexFood), dan titip belanja/kirim barang (FlexSend).</p>
+      <div class="apk-grid">
+        <div class="apk-card">
+          <h2>RideOn Customer</h2>
+          <p>Pesan ojek/mobil, kuliner warung lokal, dan titip belanja dengan QRIS atau tunai.</p>
+          <a class="btn" href="/downloads/rideon-customer.apk">Unduh APK Customer</a>
+        </div>
+        <div class="apk-card">
+          <h2>RideOn Driver</h2>
+          <p>Aplikasi mitra pengemudi motor &amp; mobil dengan radar real-time dan dompet transparan.</p>
+          <a class="btn" href="/downloads/rideon-driver.apk">Unduh APK Driver</a>
+        </div>
+        <div class="apk-card">
+          <h2>RideOn Page Toko</h2>
+          <p>Kelola status buka warung, daftar menu, pesanan masuk, dan penarikan saldo.</p>
+          <a class="btn" href="/downloads/rideon-toko.apk">Unduh APK Toko</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="services" aria-label="Layanan RideOn">
+      <div class="service-box">
+        <h3>FlexRide</h3>
+        <p>Layanan antar penumpang motor dan mobil di area Bukit Indah, Blang Pulo, Reuleut, hingga Krueng Mane.</p>
+      </div>
+      <div class="service-box">
+        <h3>FlexFood</h3>
+        <p>Pesan makanan langsung dari warung mitra lokal dengan status masak dan pengantaran real-time.</p>
+      </div>
+      <div class="service-box">
+        <h3>FlexSend</h3>
+        <p>Titip belanja multi-toko dengan estimasi talangan kas dan bukti foto nota serta parkir transparan.</p>
+      </div>
+    </section>
+
+    <section id="privacy" class="privacy">
+      <h2>Kebijakan Privasi &amp; Keamanan Data</h2>
+      <p>RideOn hanya mengumpulkan data identitas (nama, email, nomor WhatsApp), lokasi GPS selama perjalanan/pengantaran aktif, serta data transaksi pesanan yang diperlukan untuk menjalankan layanan.</p>
+      <p>Data disimpan secara aman pada basis data operasional RideOn (`rideon_db`) dan tidak diperjualbelikan kepada pihak ketiga. Pengguna dapat menghubungi Tim Bantuan RideOn melalui menu Bantuan di aplikasi atau email resmi dukungan pelanggan.</p>
+    </section>
+  </main>
+
+  <footer>
+    &copy; 2026 RideOn Indonesia · Lhokseumawe &amp; Aceh Utara
+  </footer>
+</body>
+</html>

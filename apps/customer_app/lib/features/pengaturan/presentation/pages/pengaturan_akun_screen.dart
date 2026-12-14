@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 
 // Sub-Screens Import
 import 'ubah_profil_screen.dart';
@@ -59,6 +59,25 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
   }
 
   void _loadCurrentUserData() {
+    final api = CustomerApiService();
+    if (api.hasSession) {
+      api.getMe().then<void>((u) {
+        if (!mounted) return;
+        setState(() {
+          _userName = u.name.isNotEmpty ? u.name : _userName;
+          _phoneNumber = u.phone;
+          _isPhoneAdded = u.phone.isNotEmpty;
+          _email = u.email.isNotEmpty ? u.email : 'Belum ditambahkan';
+          _isEmailAdded = u.email.isNotEmpty;
+          _isEmailVerified = u.email.isNotEmpty;
+          if (u.avatarUrl.isNotEmpty) {
+            _photoUrl = api.resolveUrl(u.avatarUrl);
+          }
+        });
+      }).catchError((_) {});
+      return;
+    }
+
     try {
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
@@ -78,47 +97,16 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
             _photoUrl = user.photoURL;
           });
         }
-
-        FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .get()
-            .then((doc) {
-          if (doc.exists && mounted) {
-            final data = doc.data()!;
-            final phone = (data['phoneNumber'] as String?)?.trim();
-            final bool hasValidPhone = phone != null &&
-                phone.isNotEmpty &&
-                phone != '0812-3456-7890' &&
-                phone != 'Belum ditambahkan';
-
-            setState(() {
-              _userName = data['name'] ?? _userName;
-              if (hasValidPhone) {
-                _phoneNumber = phone;
-                _isPhoneAdded = true;
-              } else {
-                _phoneNumber = '';
-                _isPhoneAdded = false;
-              }
-              final pUrl = data['photoUrl'] as String?;
-              if (pUrl != null && pUrl.isNotEmpty) {
-                _photoUrl = pUrl;
-              }
-              final email = (data['email'] as String?)?.trim();
-              final isVerif = data['emailVerified'] == true;
-              if (email != null && email.isNotEmpty && !email.endsWith('@rideon.id') && isVerif) {
-                _email = email;
-                _isEmailAdded = true;
-                _isEmailVerified = true;
-              } else {
-                _email = 'Belum ditambahkan';
-                _isEmailAdded = false;
-                _isEmailVerified = false;
-              }
-            });
-          }
-        }).catchError((_) {});
+        final email = (user.email ?? '').trim();
+        if (email.isNotEmpty &&
+            !email.endsWith('@rideon.id') &&
+            user.emailVerified) {
+          setState(() {
+            _email = email;
+            _isEmailAdded = true;
+            _isEmailVerified = true;
+          });
+        }
       }
     } catch (_) {}
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 
 import 'food_card_item.dart';
 import 'food_item_model.dart';
@@ -33,6 +34,36 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
     _items = List<FoodItemModel>.from(
       widget.items ?? FoodSectionLogic.defaultItems,
     );
+    _loadLiveMenus();
+  }
+
+  Future<void> _loadLiveMenus() async {
+    if (widget.items != null || CustomerApiService.enableLocalFallback) return;
+    try {
+      final api = CustomerApiService();
+      final menus = await api.getPublicMenus();
+      if (!mounted || menus.isEmpty) return;
+      final defaultAssets = FoodSectionLogic.defaultItems;
+      setState(() {
+        _items = List.generate(menus.length.clamp(0, 12), (i) {
+          final m = menus[i];
+          final formatted = m.price
+              .toString()
+              .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (x) => '${x[1]}.');
+          return FoodItemModel(
+            id: m.id,
+            title: m.name,
+            description: m.storeName.isNotEmpty ? m.storeName : m.description,
+            price: 'Rp $formatted',
+            imageAsset: m.photoUrl.isNotEmpty
+                ? api.resolveUrl(m.photoUrl)
+                : defaultAssets[i % defaultAssets.length].imageAsset,
+            rating: m.ratingAvg.toStringAsFixed(1),
+            isFavorite: false,
+          );
+        });
+      });
+    } catch (_) {}
   }
 
   @override
@@ -44,10 +75,22 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
   }
 
   void _toggleFavorite(int index) {
+    final current = _items[index];
+    final nextFav = !current.isFavorite;
     setState(() {
-      final current = _items[index];
-      _items[index] = current.copyWith(isFavorite: !current.isFavorite);
+      _items[index] = current.copyWith(isFavorite: nextFav);
     });
+    final menuId = current.id ?? '';
+    final api = CustomerApiService();
+    if (api.hasSession && menuId.isNotEmpty) {
+      if (nextFav) {
+        api
+            .addFavorite(targetType: 'MENU', menuId: menuId)
+            .then<void>((_) {}, onError: (_) {});
+      } else {
+        api.deleteFavorite(menuId).then<void>((_) {}, onError: (_) {});
+      }
+    }
   }
 
   @override
@@ -110,9 +153,9 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
           ),
         ),
 
-        // List horizontal kartu makanan dengan ruang shadow dan jarak presisi 14px Figma
+        // List horizontal kartu makanan
         SizedBox(
-          height: 160,
+          height: 176,
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             scrollDirection: Axis.horizontal,

@@ -1,11 +1,12 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/services/customer_api_service.dart';
 
 /// Screen Pengaturan Titik Lokasi Anda strictly matching:
 /// - figma/HalamanPengaturanAkun/atur lokadi.png
@@ -14,15 +15,11 @@ import 'package:latlong2/latlong.dart';
 /// Deteksi GPS Nyata, Auto Reverse Geocoding, & Multi-Label Saved Places
 class LokasiAndaScreen extends StatefulWidget {
   final MapController? mapController;
-  final FirebaseAuth? auth;
-  final FirebaseFirestore? firestore;
   final LatLng? initialCenter;
 
   const LokasiAndaScreen({
     super.key,
     this.mapController,
-    this.auth,
-    this.firestore,
     this.initialCenter,
   });
 
@@ -32,8 +29,6 @@ class LokasiAndaScreen extends StatefulWidget {
 
 class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
   late final MapController _mapController;
-  FirebaseAuth? _auth;
-  FirebaseFirestore? _firestore;
 
   // Default coordinate: Dewantara, Aceh Utara (from Figma lokasi berhasil.png)
   // or initialCenter if provided
@@ -58,16 +53,6 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
   void initState() {
     super.initState();
     _mapController = widget.mapController ?? MapController();
-    try {
-      _auth = widget.auth ?? FirebaseAuth.instance;
-    } catch (_) {
-      _auth = null;
-    }
-    try {
-      _firestore = widget.firestore ?? FirebaseFirestore.instance;
-    } catch (_) {
-      _firestore = null;
-    }
 
     _currentPosition = widget.initialCenter ?? const LatLng(5.2472, 97.0261); // Dewantara, Aceh Utara
     _loadExistingSavedLocation();
@@ -79,20 +64,31 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
     super.dispose();
   }
 
-  /// Memuat titik lokasi yang tersimpan sebelumnya di Firestore
+  /// Memuat titik lokasi yang tersimpan sebelumnya dari API / lokal
   Future<void> _loadExistingSavedLocation() async {
     try {
-      final user = _auth?.currentUser;
-      if (user == null || _firestore == null) return;
-
-      final doc = await _firestore!.collection('users').doc(user.uid).get();
-      if (!doc.exists) return;
-
-      final data = doc.data();
-      final saved = data?['savedAddress'] as Map<String, dynamic>?;
+      Map<String, dynamic>? saved;
+      final api = CustomerApiService();
+      if (api.hasSession) {
+        final list = await api.getAddresses();
+        if (list.isNotEmpty) {
+          saved = list.first;
+        }
+      } else {
+        final prefs = await SharedPreferences.getInstance();
+        final raw = prefs.getString('rideon_local_saved_address');
+        if (raw != null && raw.isNotEmpty) {
+          final parsed = jsonDecode(raw);
+          if (parsed is Map<String, dynamic>) {
+            saved = parsed;
+          }
+        }
+      }
       if (saved != null) {
-        final lat = (saved['latitude'] as num?)?.toDouble();
-        final lng = (saved['longitude'] as num?)?.toDouble();
+        final lat = (saved['lat'] as num?)?.toDouble() ??
+            (saved['latitude'] as num?)?.toDouble();
+        final lng = (saved['lng'] as num?)?.toDouble() ??
+            (saved['longitude'] as num?)?.toDouble();
         final addr = saved['address'] as String?;
         final lbl = saved['label'] as String?;
         final nt = saved['note'] as String?;
@@ -264,24 +260,32 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
     }
   }
 
-  /// Simpan titik lokasi ke Cloud Firestore
-  Future<void> _saveLocationToFirestore() async {
+  /// Simpan titik lokasi ke RideOn API & fallback SharedPreferences lokal
+  Future<void> _saveLocation() async {
     setState(() => _isSaving = true);
 
     try {
-      final user = _auth?.currentUser;
-      if (user != null && _firestore != null) {
-        await _firestore!.collection('users').doc(user.uid).set({
-          'savedAddress': {
+      final api = CustomerApiService();
+      if (api.hasSession) {
+        await api.saveAddress(
+          label: _selectedLabel,
+          address: _currentAddress,
+          lat: _currentPosition.latitude,
+          lng: _currentPosition.longitude,
+          note: _noteController.text.trim(),
+        );
+      } else {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'rideon_local_saved_address',
+          jsonEncode({
             'latitude': _currentPosition.latitude,
             'longitude': _currentPosition.longitude,
             'address': _currentAddress,
             'label': _selectedLabel,
             'note': _noteController.text.trim(),
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+          }),
+        );
       }
 
       if (!mounted) return;
@@ -727,7 +731,7 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
           // Tombol SIMPAN TITIK LOKASI
           GestureDetector(
             key: const Key('btn_simpan_titik_lokasi'),
-            onTap: _isSaving ? null : _saveLocationToFirestore,
+            onTap: _isSaving ? null : _saveLocation,
             child: Container(
               height: 44,
               width: double.infinity,

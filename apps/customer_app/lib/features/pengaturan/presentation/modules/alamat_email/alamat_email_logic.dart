@@ -1,5 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/auth/data/auth_service.dart';
 import 'package:rideon/features/auth/data/email_otp_service.dart';
 
@@ -54,48 +54,34 @@ class AlamatEmailLogic {
       throw 'Format alamat email tidak valid (contoh: user@gmail.com).';
     }
 
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      throw 'Sesi login tidak aktif. Silakan masuk kembali.';
-    }
+    final api = CustomerApiService();
+    if (!api.hasSession) {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        throw 'Sesi login tidak aktif. Silakan masuk kembali.';
+      }
 
-    String authEmail = user.email ?? '';
-    String userPhoneNumber = userPhone;
-
-    final doc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
-    final data = doc.data();
-    final storedAuth = (data?['authEmail'] as String?)?.trim();
-    final regEmail = (data?['email'] as String?)?.trim();
-    final phoneInDoc = (data?['phoneNumber'] as String?)?.trim();
-    if (phoneInDoc != null && phoneInDoc.isNotEmpty) {
-      userPhoneNumber = phoneInDoc;
-    }
-
-    if (authEmail.isEmpty) {
-      if (storedAuth != null && storedAuth.isNotEmpty) {
-        authEmail = storedAuth;
-      } else if (regEmail != null && regEmail.isNotEmpty) {
-        authEmail = regEmail;
-      } else {
-        final cleanDigits = userPhoneNumber.replaceAll(RegExp(r'\D'), '');
+      String authEmail = user.email ?? '';
+      if (authEmail.isEmpty) {
+        final cleanDigits = userPhone.replaceAll(RegExp(r'\D'), '');
         authEmail = '$cleanDigits@rideon.id';
       }
-    }
 
-    final credential = EmailAuthProvider.credential(
-      email: authEmail,
-      password: password,
-    );
+      final credential = EmailAuthProvider.credential(
+        email: authEmail,
+        password: password,
+      );
 
-    try {
-      await user.reauthenticateWithCredential(credential);
-    } on FirebaseAuthException catch (e) {
-      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-        throw 'Kata sandi akun yang Anda masukkan salah.';
-      } else if (e.code == 'too-many-requests') {
-        throw 'Terlalu banyak percobaan. Silakan coba lagi beberapa saat.';
-      } else {
-        throw e.message ?? 'Verifikasi kata sandi akun gagal.';
+      try {
+        await user.reauthenticateWithCredential(credential);
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+          throw 'Kata sandi akun yang Anda masukkan salah.';
+        } else if (e.code == 'too-many-requests') {
+          throw 'Terlalu banyak percobaan. Silakan coba lagi beberapa saat.';
+        } else {
+          throw e.message ?? 'Verifikasi kata sandi akun gagal.';
+        }
       }
     }
 
@@ -124,14 +110,9 @@ class AlamatEmailLogic {
       throw verifyResult.error ?? 'Kode OTP salah atau telah kedaluwarsa.';
     }
 
-    final user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'email': targetEmail,
-        'emailVerified': true,
-        'authEmail': targetEmail,
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+    final api = CustomerApiService();
+    if (api.hasSession) {
+      await api.updateProfile(email: targetEmail);
     }
   }
 }

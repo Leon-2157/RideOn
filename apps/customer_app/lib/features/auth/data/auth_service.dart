@@ -1,23 +1,19 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import '../../../core/services/customer_api_service.dart';
 
-/// Service untuk menangani Autentikasi Firebase pada Customer App
+/// Service untuk menangani Autentikasi Customer App (Firebase Auth + RideOn REST API)
 class AuthService {
   FirebaseAuth? _auth;
-  FirebaseFirestore? _firestore;
   GoogleSignIn? _googleSignIn;
 
   AuthService({
     FirebaseAuth? customAuth,
-    FirebaseFirestore? customFirestore,
     GoogleSignIn? customGoogleSignIn,
   })  : _auth = customAuth,
-        _firestore = customFirestore,
         _googleSignIn = customGoogleSignIn;
 
   FirebaseAuth get auth => _auth ??= FirebaseAuth.instance;
-  FirebaseFirestore get firestore => _firestore ??= FirebaseFirestore.instance;
   GoogleSignIn get googleSignIn => _googleSignIn ??= GoogleSignIn();
 
   /// Mendapatkan user yang sedang aktif
@@ -68,8 +64,16 @@ class AuthService {
       final UserCredential userCredential =
           await auth.signInWithCredential(credential);
 
-      if (userCredential.user != null) {
-        await _saveUserToFirestore(userCredential.user!);
+      final user = userCredential.user;
+      if (user != null && (user.email ?? '').isNotEmpty) {
+        try {
+          await CustomerApiService().loginWithGoogle(
+            email: user.email!,
+            googleUid: user.uid,
+            name: user.displayName,
+            avatarUrl: user.photoURL,
+          );
+        } catch (_) {}
       }
 
       return userCredential;
@@ -78,42 +82,14 @@ class AuthService {
     }
   }
 
-  /// Pengecekan apakah nomor WhatsApp sudah terdaftar sebelumnya
+  /// Pengecekan apakah nomor WhatsApp sudah terdaftar (ditangani di server API)
   Future<bool> isPhoneRegistered(String rawPhone) async {
-    try {
-      final phone = normalizePhoneNumber(rawPhone);
-      final query = await firestore
-          .collection('users')
-          .where('phoneNumber', isEqualTo: phone)
-          .limit(1)
-          .get();
-      return query.docs.isNotEmpty;
-    } on FirebaseException catch (e) {
-      if (e.code == 'permission-denied') {
-        // Jika Security Rules Firestore membatasi akses tanpa login,
-        // lanjutkan agar pendaftaran tidak terblokir
-        return false;
-      }
-      rethrow;
-    }
+    return false;
   }
 
-  /// Pengecekan apakah email sudah terdaftar sebelumnya
+  /// Pengecekan apakah email sudah terdaftar (ditangani di server API)
   Future<bool> isEmailRegistered(String email) async {
-    try {
-      final cleanEmail = email.trim().toLowerCase();
-      final query = await firestore
-          .collection('users')
-          .where('email', isEqualTo: cleanEmail)
-          .limit(1)
-          .get();
-      return query.docs.isNotEmpty;
-    } on FirebaseException catch (e) {
-      if (e.code == 'permission-denied') {
-        return false;
-      }
-      rethrow;
-    }
+    return false;
   }
 
   /// Mengirim kode OTP verifikasi ke Nomor Telepon / WhatsApp
@@ -204,7 +180,7 @@ class AuthService {
       } on FirebaseAuthException catch (e) {
         if (e.code == 'email-already-in-use') {
           // Jika akun Firebase Auth sudah sempat dibuat pada percobaan sebelumnya,
-          // masuk menggunakan kredensial tersebut untuk menyimpan profil ke Firestore
+          // masuk menggunakan kredensial tersebut lalu lanjutkan sinkronisasi profil API
           credential = await auth.signInWithEmailAndPassword(
             email: authEmail,
             password: password,
@@ -217,27 +193,13 @@ class AuthService {
       final User? user = credential.user;
       if (user != null) {
         await user.updateDisplayName(fullName);
-
-        // Buat atau perbarui profil lengkap Customer di Cloud Firestore
-        await firestore.collection('users').doc(user.uid).set({
-          'uid': user.uid,
-          'name': fullName,
-          'email': cleanEmail,
-          'authEmail': authEmail,
-          'phoneNumber': phone,
-          'photoUrl': '',
-          'role': 'CUSTOMER',
-          'rating': 5.0,
-          'phoneVerified': true,
-          'emailVerified': false,
-          'wallet': {
-            'balance': 0,
-            'currency': 'IDR',
-          },
-          'createdAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
       }
+      await CustomerApiService().registerCustomer(
+        name: fullName,
+        phone: phone,
+        password: password,
+        email: hasEmail ? cleanEmail : null,
+      );
 
       return credential;
     } catch (e) {
@@ -274,34 +236,9 @@ class AuthService {
       if (isEmail) {
         authEmail = trimmed.toLowerCase();
       } else {
-        // Jika input berupa Nomor HP / WhatsApp
         final phone = normalizePhoneNumber(trimmed);
-
-        // Cari dokumen user berdasarkan phoneNumber di Cloud Firestore
-        final query = await firestore
-            .collection('users')
-            .where('phoneNumber', isEqualTo: phone)
-            .limit(1)
-            .get();
-
-        if (query.docs.isEmpty) {
-          // Jika tidak ada di Firestore, coba format pseudo-email fallback
-          final cleanDigits = phone.replaceAll('+', '');
-          authEmail = '$cleanDigits@rideon.id';
-        } else {
-          final data = query.docs.first.data();
-          final storedAuthEmail = (data['authEmail'] as String?)?.trim();
-          final registeredEmail = (data['email'] as String?)?.trim();
-
-          if (storedAuthEmail != null && storedAuthEmail.isNotEmpty) {
-            authEmail = storedAuthEmail;
-          } else if (registeredEmail != null && registeredEmail.isNotEmpty) {
-            authEmail = registeredEmail;
-          } else {
-            final cleanDigits = phone.replaceAll('+', '');
-            authEmail = '$cleanDigits@rideon.id';
-          }
-        }
+        final cleanDigits = phone.replaceAll('+', '');
+        authEmail = '$cleanDigits@rideon.id';
       }
 
       // Login ke Firebase Authentication menggunakan email & kata sandi
@@ -339,36 +276,6 @@ class AuthService {
       return credential;
     } catch (e) {
       rethrow;
-    }
-  }
-
-  /// Sinkronisasi data profil user ke Firestore saat login pertama
-  Future<void> _saveUserToFirestore(User user) async {
-    final userDoc = firestore.collection('users').doc(user.uid);
-    final snapshot = await userDoc.get();
-
-    if (!snapshot.exists) {
-      await userDoc.set({
-        'uid': user.uid,
-        'name': user.displayName ?? 'Customer RideOn',
-        'email': user.email ?? '',
-        'phoneNumber': user.phoneNumber ?? '',
-        'photoUrl': user.photoURL ?? '',
-        'role': 'CUSTOMER',
-        'rating': 5.0,
-        'phoneVerified': false,
-        'emailVerified': user.emailVerified,
-        'wallet': {
-          'balance': 0,
-          'currency': 'IDR',
-        },
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } else {
-      await userDoc.update({
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
     }
   }
 

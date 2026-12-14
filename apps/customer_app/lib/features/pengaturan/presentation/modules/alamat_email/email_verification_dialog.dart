@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 
 /// Dialog Menunggu Verifikasi Email dari Gmail (Auto-reload Polling 3 Detik)
 class EmailVerificationDialog extends StatefulWidget {
@@ -36,14 +36,12 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
 
   Future<bool> _checkAndSave({bool isManual = false}) async {
     bool isVerified = false;
-    String? currentUid;
 
     if (widget.onCheckVerification != null) {
       isVerified = await widget.onCheckVerification!();
     } else {
       final currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser == null) return false;
-      currentUid = currentUser.uid;
 
       final targetEmailClean = widget.newEmail.trim().toLowerCase();
 
@@ -71,7 +69,6 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
           );
           if (cred.user != null) {
             isVerified = true;
-            currentUid = cred.user!.uid;
           }
         } catch (_) {}
       }
@@ -81,17 +78,12 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
       _timer?.cancel();
 
       try {
-        final uid = currentUid ?? FirebaseAuth.instance.currentUser?.uid;
-        if (uid != null) {
-          await FirebaseFirestore.instance.collection('users').doc(uid).set({
-            'email': widget.newEmail,
-            'emailVerified': true,
-            'authEmail': widget.newEmail,
-            'updatedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
+        final api = CustomerApiService();
+        if (api.hasSession) {
+          await api.updateProfile(email: widget.newEmail);
         }
       } catch (e) {
-        debugPrint('Firestore update error in dialog: $e');
+        debugPrint('API profile email update error in dialog: $e');
       }
 
       if (mounted) {

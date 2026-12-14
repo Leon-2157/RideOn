@@ -8,12 +8,16 @@ class WisataItemModel {
   final String description;
   final String imageAsset; // sementara: path asset lokal
   final bool isBestseller;
+  final double? lat;
+  final double? lng;
 
   const WisataItemModel({
     required this.title,
     required this.description,
     required this.imageAsset,
     this.isBestseller = false,
+    this.lat,
+    this.lng,
   });
 
   /// TODO(backend): ganti dengan factory ini saat API sudah siap.

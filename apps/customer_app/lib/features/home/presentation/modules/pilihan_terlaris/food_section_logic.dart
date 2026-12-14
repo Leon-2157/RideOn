@@ -3,7 +3,7 @@ import 'food_item_model.dart';
 
 /// Logika bisnis & data layer untuk section Pilihan Terlaris.
 ///
-/// Menyediakan mock items default dan method untuk integrasi API / Firestore mendatang.
+/// Menyediakan mock items default dan method untuk integrasi REST API.
 class FoodSectionLogic {
   static const List<FoodItemModel> defaultItems = [
     FoodItemModel(

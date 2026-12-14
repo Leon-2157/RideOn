@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_colors.dart';
@@ -12,6 +11,9 @@ class VehicleSelectionSheet extends StatefulWidget {
   final TextEditingController pickupNoteController;
   final Function(String vehicle, int price) onSelectVehicle;
   final VoidCallback onOrder;
+  final ValueChanged<String>? onSelectPaymentMethod;
+  final int? motorEstimate;
+  final int? carEstimate;
 
   const VehicleSelectionSheet({
     super.key,
@@ -22,6 +24,9 @@ class VehicleSelectionSheet extends StatefulWidget {
     required this.pickupNoteController,
     required this.onSelectVehicle,
     required this.onOrder,
+    this.onSelectPaymentMethod,
+    this.motorEstimate,
+    this.carEstimate,
   });
 
   @override
@@ -31,38 +36,12 @@ class VehicleSelectionSheet extends StatefulWidget {
 class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
   // 'tunai' atau 'qris'
   String _selectedPaymentMethod = 'tunai';
-  bool _isQrScannedAndPaid = false;
-  Timer? _qrTimer;
-
-  @override
-  void dispose() {
-    _qrTimer?.cancel();
-    super.dispose();
-  }
 
   void _onSelectMethod(String method) {
-    if (method == 'tunai') {
-      if (_isQrScannedAndPaid) return; // Terkunci jika QR sudah lunas
-      _qrTimer?.cancel();
-      setState(() {
-        _selectedPaymentMethod = 'tunai';
-      });
-    } else if (method == 'qris') {
-      _qrTimer?.cancel();
-      setState(() {
-        _selectedPaymentMethod = 'qris';
-        _isQrScannedAndPaid = false;
-      });
-
-      // Simulasi otomatis: sistem mengecek saldo masuk setelah 5 detik
-      _qrTimer = Timer(const Duration(seconds: 5), () {
-        if (mounted && _selectedPaymentMethod == 'qris') {
-          setState(() {
-            _isQrScannedAndPaid = true;
-          });
-        }
-      });
-    }
+    widget.onSelectPaymentMethod?.call(method);
+    setState(() {
+      _selectedPaymentMethod = method == 'qris' ? 'qris' : 'tunai';
+    });
   }
 
   String _formatPrice(int price) {
@@ -74,9 +53,6 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bool canOrder = _selectedPaymentMethod == 'tunai' ||
-        (_selectedPaymentMethod == 'qris' && _isQrScannedAndPaid);
-
     final screenHeight = MediaQuery.of(context).size.height;
 
     return Positioned(
@@ -188,23 +164,34 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                 ),
 
                 // SECTION 2: PILIHAN KENDARAAN
-                VehicleOptionCard(
-                  name: 'Flex Motor',
-                  desc: 'Tercepat (1-2 mnt Penjemputan)',
-                  price: 'Rp 14.000',
-                  icon: Icons.two_wheeler_rounded,
-                  isSelected: widget.selectedVehicle == 'Flex Motor',
-                  onTap: () => widget.onSelectVehicle('Flex Motor', 14000),
-                ),
-                const SizedBox(height: 8),
-
-                VehicleOptionCard(
-                  name: 'Flex Mobil',
-                  desc: 'Nyaman & ber-AC dingin',
-                  price: 'Rp 30.000',
-                  icon: Icons.directions_car_rounded,
-                  isSelected: widget.selectedVehicle == 'Flex Mobil',
-                  onTap: () => widget.onSelectVehicle('Flex Mobil', 30000),
+                Builder(
+                  builder: (context) {
+                    final motorPrice = widget.motorEstimate ?? 14000;
+                    final carPrice = widget.carEstimate ?? 30000;
+                    return Column(
+                      children: [
+                        VehicleOptionCard(
+                          name: 'Flex Motor',
+                          desc: 'Tercepat (1-2 mnt Penjemputan)',
+                          price: 'Rp ${_formatPrice(motorPrice)}',
+                          icon: Icons.two_wheeler_rounded,
+                          isSelected: widget.selectedVehicle == 'Flex Motor',
+                          onTap: () =>
+                              widget.onSelectVehicle('Flex Motor', motorPrice),
+                        ),
+                        const SizedBox(height: 8),
+                        VehicleOptionCard(
+                          name: 'Flex Mobil',
+                          desc: 'Nyaman & ber-AC dingin',
+                          price: 'Rp ${_formatPrice(carPrice)}',
+                          icon: Icons.directions_car_rounded,
+                          isSelected: widget.selectedVehicle == 'Flex Mobil',
+                          onTap: () =>
+                              widget.onSelectVehicle('Flex Mobil', carPrice),
+                        ),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 8),
 
@@ -279,9 +266,7 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () => _onSelectMethod('tunai'),
-                        child: Opacity(
-                          opacity: _isQrScannedAndPaid ? 0.45 : 1.0,
-                          child: Container(
+                        child: Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 8),
                             decoration: BoxDecoration(
@@ -323,7 +308,6 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                               ],
                             ),
                           ),
-                        ),
                       ),
                       const SizedBox(height: 6),
 
@@ -407,7 +391,7 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                               ),
                               const SizedBox(height: 8),
 
-                              // Kotak QR Code
+                              // Kotak Info QRIS Resmi
                               Container(
                                 width: 120,
                                 height: 120,
@@ -416,129 +400,61 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
-                                    color: _isQrScannedAndPaid
-                                        ? const Color(0xFF22C55E)
-                                        : const Color(0xFF6B48FC),
+                                    color: const Color(0xFF6B48FC),
                                     width: 1.5,
                                   ),
                                 ),
-                                child: Center(
-                                  child: _isQrScannedAndPaid
-                                      ? Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            const Icon(
-                                              Icons.check_circle_rounded,
-                                              color: Color(0xFF22C55E),
-                                              size: 38,
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              'Saldo Lunas',
-                                              textAlign: TextAlign.center,
-                                              style: GoogleFonts.poppins(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w700,
-                                                color: const Color(0xFF22C55E),
-                                              ),
-                                            ),
-                                          ],
-                                        )
-                                      : const Icon(
-                                          Icons.qr_code_scanner_rounded,
-                                          size: 72,
-                                          color: Color(0xFF17152B),
-                                        ),
+                                child: const Center(
+                                  child: Icon(
+                                    Icons.qr_code_2_rounded,
+                                    size: 76,
+                                    color: Color(0xFF17152B),
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 8),
-
-                              // Status Verifikasi Sistem
-                              if (!_isQrScannedAndPaid)
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const SizedBox(
-                                      width: 12,
-                                      height: 12,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 1.8,
-                                        valueColor: AlwaysStoppedAnimation<Color>(
-                                            Color(0xFF6B48FC)),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      'Menunggu sistem mendeteksi pembayaran...',
-                                      style: GoogleFonts.roboto(
-                                        fontSize: 10.5,
-                                        color: const Color(0xFF6B6680),
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              else
-                                Container(
+                              Text(
+                                'Kode QRIS resmi ditampilkan setelah Anda menekan tombol order di bawah.',
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.roboto(
+                                  fontSize: 10.5,
+                                  color: const Color(0xFF6B6680),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              GestureDetector(
+                                onTap: () => _onSelectMethod('tunai'),
+                                child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 4),
+                                      horizontal: 12, vertical: 5),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFD4F7DF),
+                                    color: Colors.white,
                                     borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: const Color(0xFFE2DCFE),
+                                    ),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(Icons.check_circle_rounded,
-                                          size: 14, color: Color(0xFF1E7E34)),
-                                      const SizedBox(width: 6),
+                                      const Icon(
+                                        Icons.close_rounded,
+                                        size: 14,
+                                        color: Color(0xFF6B6680),
+                                      ),
+                                      const SizedBox(width: 4),
                                       Text(
-                                        'Saldo Berhasil Masuk ke Sistem',
-                                        style: GoogleFonts.roboto(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF1E7E34),
+                                        'Ganti ke Tunai',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                          color: const Color(0xFF6B6680),
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                              if (!_isQrScannedAndPaid) ...[
-                                const SizedBox(height: 8),
-                                GestureDetector(
-                                  onTap: () => _onSelectMethod('tunai'),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 5),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: const Color(0xFFE2DCFE),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.close_rounded,
-                                          size: 14,
-                                          color: Color(0xFF6B6680),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          'Batal / Ganti ke Tunai',
-                                          style: GoogleFonts.poppins(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                            color: const Color(0xFF6B6680),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
+                              ),
                             ],
                           ),
                         ),
@@ -548,7 +464,7 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                 ),
                 const SizedBox(height: 12),
 
-                // SECTION 4: TOMBOL ORDER (Aktif jika Tunai atau QRIS Lunas)
+                // SECTION 4: TOMBOL ORDER
                 Align(
                   alignment: Alignment.center,
                   child: SizedBox(
@@ -556,7 +472,7 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                     height: 44,
                     child: ElevatedButton(
                       key: const Key('btn_pesan_flexride_order'),
-                      onPressed: canOrder ? widget.onOrder : null,
+                      onPressed: widget.onOrder,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF17152B),
                         disabledBackgroundColor: const Color(0xFFCCC8E0),
@@ -570,18 +486,24 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
-                            canOrder
-                                ? Icons.check_circle_rounded
-                                : Icons.lock_outline_rounded,
+                            _selectedPaymentMethod == 'qris'
+                                ? Icons.qr_code_2_rounded
+                                : Icons.check_circle_rounded,
                             size: 16,
                             color: Colors.white,
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            'Pesan ${widget.selectedVehicle} Sekarang',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                          Flexible(
+                            child: Text(
+                              _selectedPaymentMethod == 'qris'
+                                  ? 'Bayar QRIS & Pesan'
+                                  : 'Pesan ${widget.selectedVehicle} Sekarang',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ],

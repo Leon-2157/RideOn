@@ -31,23 +31,6 @@ class ForgotPasswordLogic {
   }
 
   Future<String?> lookupMatchedEmail(String normalizedPhone) async {
-    try {
-      final query = await authService.firestore
-          .collection('users')
-          .where('phoneNumber', isEqualTo: normalizedPhone)
-          .limit(1)
-          .get();
-      if (query.docs.isNotEmpty) {
-        final data = query.docs.first.data();
-        final regEmail = (data['email'] as String?)?.trim();
-        final authEmail = (data['authEmail'] as String?)?.trim();
-        if (regEmail != null && regEmail.isNotEmpty) {
-          return regEmail;
-        } else if (authEmail != null && authEmail.isNotEmpty) {
-          return authEmail;
-        }
-      }
-    } catch (_) {}
     return null;
   }
 

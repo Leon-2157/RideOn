@@ -179,7 +179,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       }
 
       try {
-        // Cek apakah nomor terdaftar di Firestore
         final isRegistered = await _authService.isPhoneRegistered(normalized);
         if (!isRegistered) {
           if (!mounted) return;
@@ -189,25 +188,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           });
           return;
         }
-
-        // Cari user doc di Firestore untuk deteksi email akun
-        try {
-          final query = await _authService.firestore
-              .collection('users')
-              .where('phoneNumber', isEqualTo: normalized)
-              .limit(1)
-              .get();
-          if (query.docs.isNotEmpty) {
-            final data = query.docs.first.data();
-            final regEmail = (data['email'] as String?)?.trim();
-            final authEmail = (data['authEmail'] as String?)?.trim();
-            if (regEmail != null && regEmail.isNotEmpty) {
-              _matchedUserEmail = regEmail;
-            } else if (authEmail != null && authEmail.isNotEmpty) {
-              _matchedUserEmail = authEmail;
-            }
-          }
-        } catch (_) {}
 
         final waResult = await _waGatewayService.sendOtp(
           normalized,
@@ -343,7 +323,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       }
 
       // Jika gateway belum memiliki serviceAccountKey.json,
-      // tetapi akun pengguna memiliki email resmi di Firestore:
+      // Akun pengguna memiliki email resmi di backend:
       if (_matchedUserEmail != null &&
           _matchedUserEmail!.isNotEmpty &&
           !_matchedUserEmail!.endsWith('@rideon.id')) {
