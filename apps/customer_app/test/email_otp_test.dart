@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rideon/features/auth/data/email_otp_service.dart';
-import 'package:rideon/features/pengaturan/presentation/widgets/email_success_dialog.dart';
+import 'package:rideon/features/pengaturan/presentation/modules/alamat_email/email_success_dialog.dart';
 
 void main() {
   group('EmailOtpService Tests', () {

@@ -75,7 +75,7 @@ func (s *Server) handleAdminMap(w http.ResponseWriter, r *http.Request) {
 
 	dRows, err := s.db.QueryContext(ctx, `
 		SELECT d.id, u.name, d.vehicle_type, d.vehicle_brand, d.vehicle_plate, d.is_online,
-		       COALESCE(d.last_lat, 5.2039), COALESCE(d.last_lng, 97.0642), d.rating_avg
+		       COALESCE(d.last_lat, 0), COALESCE(d.last_lng, 0), d.rating_avg
 		FROM drivers d
 		JOIN users u ON u.id = d.user_id
 		WHERE u.status = 'ACTIVE'
@@ -89,6 +89,9 @@ func (s *Server) handleAdminMap(w http.ResponseWriter, r *http.Request) {
 				lat, lng, rating                float64
 			)
 			if dRows.Scan(&id, &name, &vType, &vBrand, &vPlate, &isOnline, &lat, &lng, &rating) == nil {
+				if lat == 0 && lng == 0 {
+					continue
+				}
 				stLabel := "Offline"
 				if isOnline == 1 {
 					stLabel = "Online"
@@ -98,7 +101,7 @@ func (s *Server) handleAdminMap(w http.ResponseWriter, r *http.Request) {
 					"name":         name,
 					"kind":         "driver",
 					"vehicle_type": vType,
-					"city":         "Lhokseumawe & Aceh Utara",
+					"city":         "Area Operasional",
 					"status":       stLabel,
 					"latitude":     lat,
 					"longitude":    lng,
@@ -980,7 +983,7 @@ func (s *Server) handleAdminPricingRules(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT id, service_type, base_fare, per_km_fare, min_fare, driver_commission_pct, store_commission_pct, platform_fee_fixed, is_active
+		SELECT id, service_type, base_fare, base_distance_km, per_km_fare, min_fare, extra_stop_fee, driver_commission_pct, store_commission_pct, platform_fee_fixed, is_active
 		FROM pricing_rules ORDER BY service_type ASC
 	`)
 	if err != nil {
@@ -992,18 +995,20 @@ func (s *Server) handleAdminPricingRules(w http.ResponseWriter, r *http.Request)
 	var list []map[string]any
 	for rows.Next() {
 		var (
-			id, sType                     string
-			base, perKm, minF, platFixed int64
-			dPct, sPct                    float64
-			isActive                      int
+			id, sType                                  string
+			base, perKm, minF, extraStopFee, platFixed int64
+			baseDistKm, dPct, sPct                     float64
+			isActive                                   int
 		)
-		if rows.Scan(&id, &sType, &base, &perKm, &minF, &dPct, &sPct, &platFixed, &isActive) == nil {
+		if rows.Scan(&id, &sType, &base, &baseDistKm, &perKm, &minF, &extraStopFee, &dPct, &sPct, &platFixed, &isActive) == nil {
 			list = append(list, map[string]any{
 				"id":                    id,
 				"service_type":          sType,
 				"base_fare":             base,
+				"base_distance_km":      baseDistKm,
 				"per_km_fare":           perKm,
 				"min_fare":              minF,
+				"extra_stop_fee":        extraStopFee,
 				"driver_commission_pct": dPct,
 				"store_commission_pct":  sPct,
 				"platform_fee_fixed":    platFixed,
@@ -1025,8 +1030,10 @@ func (s *Server) handleAdminPricingRuleByID(w http.ResponseWriter, r *http.Reque
 	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/admin/pricing-rules/"), "/")
 	var in struct {
 		BaseFare            *int64   `json:"base_fare"`
+		BaseDistanceKm      *float64 `json:"base_distance_km"`
 		PerKmFare           *int64   `json:"per_km_fare"`
 		MinFare             *int64   `json:"min_fare"`
+		ExtraStopFee        *int64   `json:"extra_stop_fee"`
 		DriverCommissionPct *float64 `json:"driver_commission_pct"`
 		StoreCommissionPct  *float64 `json:"store_commission_pct"`
 		PlatformFeeFixed    *int64   `json:"platform_fee_fixed"`
@@ -1039,11 +1046,17 @@ func (s *Server) handleAdminPricingRuleByID(w http.ResponseWriter, r *http.Reque
 	if in.BaseFare != nil {
 		_, _ = s.db.ExecContext(r.Context(), `UPDATE pricing_rules SET base_fare = ? WHERE id = ? OR service_type = ?`, *in.BaseFare, id, id)
 	}
+	if in.BaseDistanceKm != nil {
+		_, _ = s.db.ExecContext(r.Context(), `UPDATE pricing_rules SET base_distance_km = ? WHERE id = ? OR service_type = ?`, *in.BaseDistanceKm, id, id)
+	}
 	if in.PerKmFare != nil {
 		_, _ = s.db.ExecContext(r.Context(), `UPDATE pricing_rules SET per_km_fare = ? WHERE id = ? OR service_type = ?`, *in.PerKmFare, id, id)
 	}
 	if in.MinFare != nil {
 		_, _ = s.db.ExecContext(r.Context(), `UPDATE pricing_rules SET min_fare = ? WHERE id = ? OR service_type = ?`, *in.MinFare, id, id)
+	}
+	if in.ExtraStopFee != nil {
+		_, _ = s.db.ExecContext(r.Context(), `UPDATE pricing_rules SET extra_stop_fee = ? WHERE id = ? OR service_type = ?`, *in.ExtraStopFee, id, id)
 	}
 	if in.DriverCommissionPct != nil {
 		_, _ = s.db.ExecContext(r.Context(), `UPDATE pricing_rules SET driver_commission_pct = ? WHERE id = ? OR service_type = ?`, *in.DriverCommissionPct, id, id)
@@ -1110,7 +1123,7 @@ func (s *Server) handleAdminSupportTicketReply(w http.ResponseWriter, r *http.Re
 	if strings.Contains(senderContact, "@") {
 		html := fmt.Sprintf(`<p>Halo,</p><p>Berikut balasan dari <strong>Tim Bantuan RideOn</strong> atas laporan Anda (<em>%s</em>):</p><blockquote>%s</blockquote><p>Anda dapat membalas email ini secara langsung jika masih memerlukan bantuan.</p>`,
 			subject, strings.TrimSpace(body.Reply))
-		emailProvider, _ = s.sendEmailMessage(senderContact, "Re: "+subject+" [Tiket Bantuan RideOn]", html)
+		emailProvider, _ = s.sendTwoWaySupportEmail(senderContact, "Re: "+subject+" [Tiket Bantuan RideOn]", html)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{

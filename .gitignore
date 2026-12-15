@@ -34,8 +34,25 @@ node_modules/
 .next/
 **/.next/
 *.tsbuildinfo
-**/uploads/*
-!**/uploads/.gitkeep
+# Runtime uploads ignored, seed directories tracked
+uploads/*
+!uploads/pending/
+!uploads/customer/
+!uploads/driver/
+!uploads/talangan/
+!uploads/restoran/
+!uploads/wisata/
+!uploads/promo-RideOn/
+uploads/pending/*
+uploads/customer/*
+uploads/driver/*
+uploads/talangan/*
+uploads/restoran/*
+!uploads/**/.gitkeep
+!uploads/wisata/**
+!uploads/promo-RideOn/**
+!uploads/restoran/20000000-*
+!uploads/restoran/20000000-*/**
 
 # --- Android Keystores & Signing Keys ---
 **/android/key.properties
@@ -101,3 +118,4 @@ Thumbs.db
 .history/
 *.sublime-project
 *.sublime-workspace
+docs/.planning/

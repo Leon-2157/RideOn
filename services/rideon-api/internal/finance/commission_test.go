@@ -41,3 +41,18 @@ func TestComputeFare(t *testing.T) {
 	}
 }
 
+func TestComputeDeliveryFeeSection85Rules(t *testing.T) {
+	if got := ComputeDeliveryFee(1.8, 2.0, 8000, 2500, 8000, 0, 0); got != 8000 {
+		t.Fatalf("RIDE_MOTOR <=2km = %d, want 8000", got)
+	}
+	if got := ComputeDeliveryFee(3.5, 2.0, 15000, 4000, 15000, 0, 0); got != 23000 {
+		t.Fatalf("RIDE_MOBIL 3.5km = %d, want 23000", got)
+	}
+	if got := ComputeDeliveryFee(2.0, 2.0, 6000, 2000, 6000, 0, 0); got != 6000 {
+		t.Fatalf("FLEX_FOOD 2.0km = %d, want 6000", got)
+	}
+	if got := ComputeDeliveryFee(2.0, 2.0, 8000, 2500, 8000, 2, 3000); got != 14000 {
+		t.Fatalf("FLEX_SEND 2.0km + 2 stops = %d, want 14000", got)
+	}
+}
+

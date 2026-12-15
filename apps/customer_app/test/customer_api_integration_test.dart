@@ -10,6 +10,7 @@ import 'package:rideon/features/chat/presentation/modules/inbox/inbox_view.dart'
 import 'package:rideon/features/flexfood/presentation/modules/checkout/checkout_view.dart';
 import 'package:rideon/features/flexride/presentation/pages/flexride_screen.dart';
 import 'package:rideon/features/home/presentation/pages/beranda_screen.dart';
+import 'package:rideon/features/home/presentation/pages/wisata_detail_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -382,7 +383,7 @@ void main() {
       expect(createdOrderId, 'ord-qris-1');
       expect(find.text('Base: Rp 35000 • Kode Unik: +123'), findsOneWidget);
       expect(find.text('Transfer Tepat: Rp 35123'), findsOneWidget);
-      expect(find.byKey(const ValueKey('btn_copy_qris_payload')), findsOneWidget);
+      expect(find.byKey(const ValueKey('btn_download_qris')), findsOneWidget);
       expect(find.byKey(const ValueKey('btn_check_qris_status')), findsOneWidget);
 
       statusPaid = true;
@@ -413,11 +414,46 @@ void main() {
       expect(openedCs, isTrue);
     });
 
-    testWidgets('BerandaScreen wisata tap navigates to FlexRideScreen', (tester) async {
+    testWidgets('BerandaScreen wisata tap opens WisataDetailScreen and routes to FlexRideScreen', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.5;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+
+      CustomerApiService().resetForTest(
+        client: MockClient((req) async {
+          if (req.url.path == '/v1/tourism') {
+            return http.Response(
+              jsonEncode({
+                'destinations': [
+                  {
+                    'id': 'tour-1',
+                    'title': 'Gunung Rinjani',
+                    'subtitle': 'Destinasi Pendakian Populer',
+                    'location_label': 'Lombok, Nusa Tenggara Barat',
+                    'description':
+                        'Gunung berapi dengan panorama Danau Segara Anak.',
+                    'lat': -8.4113,
+                    'lng': 116.4574,
+                    'image_url': 'assets/images/wisata/gunung_rinjani.png',
+                    'is_bestseller': true,
+                    'sort_order': 1,
+                    'is_active': true,
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          if (req.url.path == '/v1/menus') {
+            return http.Response(jsonEncode({'menus': []}), 200);
+          }
+          if (req.url.path == '/v1/promotions') {
+            return http.Response(jsonEncode({'promotions': []}), 200);
+          }
+          return http.Response('{}', 200);
+        }),
+      );
 
       await tester.pumpWidget(
         const MaterialApp(
@@ -432,6 +468,10 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.tap(find.text('Gunung Rinjani'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WisataDetailScreen), findsOneWidget);
+      await tester.tap(find.text('Pesan FlexRide ke Tujuan Ini'));
       await tester.pumpAndSettle();
 
       expect(find.byType(FlexRideScreen), findsOneWidget);

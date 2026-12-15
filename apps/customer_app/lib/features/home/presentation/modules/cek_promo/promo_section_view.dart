@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/features/home/presentation/pages/promo_detail_screen.dart';
 import 'promo_card_item.dart';
 import 'promo_item_model.dart';
 import 'promo_logic.dart';
@@ -27,33 +28,46 @@ class CekPromoSection extends StatefulWidget {
 
 class _CekPromoSectionState extends State<CekPromoSection> {
   late List<PromoItemModel> _items;
+  bool _isLoading = false;
 
   @override
   void initState() {
     super.initState();
-    _items = List<PromoItemModel>.from(
-      widget.items ?? PromoLogic.defaultPromos,
-    );
-    _loadLivePromotions();
+    if (widget.items != null) {
+      _items = List<PromoItemModel>.from(widget.items!);
+    } else if (CustomerApiService.enableLocalFallback) {
+      _items = List<PromoItemModel>.from(PromoLogic.defaultPromos);
+    } else {
+      _items = [];
+      _isLoading = true;
+      _loadLivePromotions();
+    }
   }
 
   Future<void> _loadLivePromotions() async {
-    if (widget.items != null || !CustomerApiService().hasSession) return;
+    if (widget.items != null || CustomerApiService.enableLocalFallback) return;
     try {
       final promos = await CustomerApiService().getPromotions();
-      if (!mounted || promos.isEmpty) return;
-      final fallbacks = PromoLogic.defaultPromos;
+      if (!mounted) return;
+      final activePromos = promos.where((p) => p.isActive).toList();
+      const bannerCycle = [
+        AppAssets.promo1,
+        AppAssets.promo2,
+        AppAssets.promo3,
+      ];
       setState(() {
-        _items = List.generate(promos.length, (i) {
-          final p = promos[i];
-          return PromoItemModel(
-            imageAsset: fallbacks[i % fallbacks.length].imageAsset,
-            title: p.title,
-            voucherCode: p.code,
+        _isLoading = false;
+        _items = List.generate(activePromos.length, (i) {
+          return PromoItemModel.fromPromotion(
+            activePromos[i],
+            fallbackBanner: bannerCycle[i % bannerCycle.length],
           );
         });
       });
-    } catch (_) {}
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+    }
   }
 
   @override
@@ -63,7 +77,6 @@ class _CekPromoSectionState extends State<CekPromoSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header: ikon promo diskon + "Cek promo sekarang" presisi Figma node [1:7965] & [1:8057]
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
           child: Row(
@@ -91,37 +104,75 @@ class _CekPromoSectionState extends State<CekPromoSection> {
             ],
           ),
         ),
-
-        // Carousel banner horizontal
-        SizedBox(
-          height: 130,
-          child: ListView.separated(
+        if (_isLoading)
+          const SizedBox(
+            height: 130,
+            child: Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFF6B48FC),
+              ),
+            ),
+          )
+        else if (displayItems.isEmpty)
+          Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            scrollDirection: Axis.horizontal,
-            itemCount: displayItems.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
-            itemBuilder: (_, index) {
-              final promo = displayItems[index];
-              return PromoCardItem(
-                item: promo,
-                onTap: () {
-                  if (widget.onPromoTap != null) {
-                    widget.onPromoTap!(promo);
-                  } else if (promo.voucherCode != null &&
-                      promo.voucherCode!.isNotEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Kode Promo ${promo.voucherCode}: ${promo.title ?? ""}',
-                        ),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF6F4FF),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFDCD7FF)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.local_offer_outlined,
+                    color: Color(0xFF6B48FC),
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Belum ada promo aktif saat ini.',
+                      style: GoogleFonts.roboto(
+                        fontSize: 12,
+                        color: const Color(0xFF4A4763),
                       ),
-                    );
-                  }
-                },
-              );
-            },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: 130,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              itemCount: displayItems.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (_, index) {
+                final promo = displayItems[index];
+                return PromoCardItem(
+                  item: promo,
+                  onTap: () {
+                    if (widget.onPromoTap != null) {
+                      widget.onPromoTap!(promo);
+                    } else {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => PromoDetailScreen(promo: promo),
+                        ),
+                      );
+                    }
+                  },
+                );
+              },
+            ),
           ),
-        ),
       ],
     );
   }

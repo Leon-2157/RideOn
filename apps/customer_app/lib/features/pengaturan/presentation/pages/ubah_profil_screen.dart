@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/services/customer_api_service.dart';
 import '../../../../core/widgets/user_avatar.dart';
-import '../widgets/sub_header_widget.dart';
+import '../modules/shared/sub_header_widget.dart';
 import 'atur_posisi_foto_screen.dart';
 
 class UbahProfilScreen extends StatefulWidget {
@@ -99,7 +99,6 @@ class _UbahProfilScreenState extends State<UbahProfilScreen> {
     });
 
     String? updatedPhotoUrl = _currentPhotoUrl;
-    String? photoSizeKb;
 
     try {
       final api = CustomerApiService();
@@ -108,7 +107,7 @@ class _UbahProfilScreenState extends State<UbahProfilScreen> {
         if (_pickedImageFile != null && _pickedImageFile!.existsSync()) {
           uploadedUrl = await api.uploadFile(
             _pickedImageFile!.path,
-            category: 'customer_avatar',
+            category: 'profil',
           );
           updatedPhotoUrl = api.resolveUrl(uploadedUrl);
         }
@@ -123,46 +122,26 @@ class _UbahProfilScreenState extends State<UbahProfilScreen> {
 
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
-        // 1. Upload atau simpan foto jika ada foto baru yang dipilih
         if (_pickedImageFile != null) {
-          // Solusi A (Tahap Development): Kompresi & Simpan Base64 di Cloud Firestore (100% Gratis & Cloud Sync)
           final imageBytes = await _pickedImageFile!.readAsBytes();
-          final kb = imageBytes.lengthInBytes / 1024;
-          photoSizeKb = '${kb.toStringAsFixed(1)} KB';
-          final base64String = 'data:image/jpeg;base64,${base64Encode(imageBytes)}';
-          updatedPhotoUrl = base64String;
-
-          debugPrint('📸 [RideOn] Foto profil dikompresi: $photoSizeKb (Resolusi maks 512x512)');
-          debugPrint('☁️ [RideOn] Menyimpan ke Cloud Firestore /users/${user.uid} field photoUrl...');
-
-          // Simpan juga salinan file lokal sebagai cache offline instan di perangkat
+          updatedPhotoUrl = 'data:image/jpeg;base64,${base64Encode(imageBytes)}';
           try {
             final appDir = await getApplicationDocumentsDirectory();
             await _pickedImageFile!.copy('${appDir.path}/profile_${user.uid}.jpg');
           } catch (_) {}
         }
-
-        // 2. Update display name jika berubah
         if (newName != user.displayName) {
           await user.updateDisplayName(newName);
         }
-
-        // 3. Simpan ke Firestore
-        final Map<String, dynamic> updateData = {
-          'name': newName,
-          'updatedAt': FieldValue.serverTimestamp(),
-        };
-        if (updatedPhotoUrl != null) {
-          updateData['photoUrl'] = updatedPhotoUrl;
-        }
-
-        await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .set(updateData, SetOptions(merge: true));
-
-        debugPrint('✅ [RideOn] Berhasil tersimpan ke Cloud Firestore /users/${user.uid}');
       }
+
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('customer_user_name', newName);
+        if (updatedPhotoUrl != null) {
+          await prefs.setString('customer_avatar_url', updatedPhotoUrl);
+        }
+      } catch (_) {}
 
       if (!mounted) return;
 

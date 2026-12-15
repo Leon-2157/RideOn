@@ -17,11 +17,27 @@ type MapPoint = {
 
 export default function OpenStreetMap({ points, selectedId, onSelect }: { points: MapPoint[]; selectedId: string | null; onSelect: (id: string) => void }) {
   const selected = points.find((point) => point.id === selectedId) ?? null;
-  return <MapContainer className="osm-map" center={[5.215, 97.055]} zoom={10} minZoom={8} maxZoom={16} scrollWheelZoom zoomControl>
+  return <MapContainer className="osm-map" center={[-2.5, 118.0]} zoom={5} minZoom={4} maxZoom={16} scrollWheelZoom zoomControl>
     <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' />
     {points.map((point) => <LocationMarker key={point.id} point={point} selected={selected?.id === point.id} onSelect={onSelect} />)}
+    {!selected && points.length > 0 && <MapAutoBounds points={points} />}
     {selected && <MapFocus point={selected} />}
   </MapContainer>;
+}
+
+function MapAutoBounds({ points }: { points: MapPoint[] }) {
+  const map = useMap();
+  useEffect(() => {
+    const valid = points.filter((p) => Number.isFinite(p.latitude) && Number.isFinite(p.longitude) && (p.latitude !== 0 || p.longitude !== 0));
+    if (valid.length === 0) return;
+    if (valid.length === 1) {
+      map.setView([valid[0].latitude, valid[0].longitude], 13, { animate: false });
+      return;
+    }
+    const bounds = L.latLngBounds(valid.map((p) => [p.latitude, p.longitude] as [number, number]));
+    map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
+  }, [map, points]);
+  return null;
 }
 
 function LocationMarker({ point, selected, onSelect }: { point: MapPoint; selected: boolean; onSelect: (id: string) => void }) {

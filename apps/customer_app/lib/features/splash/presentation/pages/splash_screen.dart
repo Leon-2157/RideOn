@@ -128,6 +128,7 @@ class _SplashScreenState extends State<SplashScreen>
               ? SystemUiOverlayStyle.light
               : SystemUiOverlayStyle.dark,
           child: Scaffold(
+            resizeToAvoidBottomInset: false,
             backgroundColor: isFullyCovered ? null : AppColors.white,
             body: Container(
               decoration: isFullyCovered

@@ -36,8 +36,10 @@ CREATE TABLE IF NOT EXISTS `pricing_rules` (
   `id` VARCHAR(36) NOT NULL,
   `service_type` ENUM('RIDE_MOTOR', 'RIDE_MOBIL', 'FLEX_FOOD', 'FLEX_SEND') NOT NULL,
   `base_fare` BIGINT NOT NULL DEFAULT 0,
+  `base_distance_km` DECIMAL(5,2) NOT NULL DEFAULT 2.00,
   `per_km_fare` BIGINT NOT NULL DEFAULT 0,
   `min_fare` BIGINT NOT NULL DEFAULT 0,
+  `extra_stop_fee` BIGINT NOT NULL DEFAULT 0,
   `driver_commission_pct` DECIMAL(5,2) NOT NULL DEFAULT 5.00,
   `store_commission_pct` DECIMAL(5,2) NOT NULL DEFAULT 5.00,
   `platform_fee_fixed` BIGINT NOT NULL DEFAULT 0,
@@ -52,6 +54,9 @@ CREATE TABLE IF NOT EXISTS `promotions` (
   `code` VARCHAR(64) NOT NULL,
   `title` VARCHAR(191) NOT NULL,
   `description` TEXT DEFAULT NULL,
+  `service_type` VARCHAR(32) NOT NULL DEFAULT 'ALL',
+  `store_id` VARCHAR(36) DEFAULT NULL,
+  `banner_url` VARCHAR(512) DEFAULT NULL,
   `discount_type` ENUM('PERCENTAGE', 'FIXED') NOT NULL DEFAULT 'FIXED',
   `discount_value` BIGINT NOT NULL DEFAULT 0,
   `min_order_amount` BIGINT NOT NULL DEFAULT 0,
@@ -64,7 +69,26 @@ CREATE TABLE IF NOT EXISTS `promotions` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_promotions_code` (`code`),
-  KEY `idx_promotions_active_window` (`is_active`, `start_at`, `end_at`)
+  KEY `idx_promotions_active_window` (`is_active`, `start_at`, `end_at`),
+  KEY `idx_promotions_service_store` (`service_type`, `store_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `tourism_destinations` (
+  `id` VARCHAR(36) NOT NULL,
+  `title` VARCHAR(191) NOT NULL,
+  `subtitle` VARCHAR(191) DEFAULT NULL,
+  `location_label` VARCHAR(191) DEFAULT NULL,
+  `description` TEXT DEFAULT NULL,
+  `image_url` VARCHAR(512) DEFAULT NULL,
+  `lat` DECIMAL(10,7) NOT NULL DEFAULT 0,
+  `lng` DECIMAL(10,7) NOT NULL DEFAULT 0,
+  `is_bestseller` TINYINT(1) NOT NULL DEFAULT 1,
+  `sort_order` INT NOT NULL DEFAULT 0,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_tourism_active_sort` (`is_active`, `sort_order`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `ai_providers` (
@@ -176,7 +200,7 @@ CREATE TABLE IF NOT EXISTS `stores` (
 CREATE TABLE IF NOT EXISTS `registrations` (
   `id` VARCHAR(36) NOT NULL,
   `user_id` VARCHAR(36) NOT NULL,
-  `applicant_role` ENUM('DRIVER', 'STORE') NOT NULL,
+  `applicant_role` ENUM('CUSTOMER', 'DRIVER', 'STORE') NOT NULL,
   `status` ENUM('PENDING', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
   `payload_json` JSON NOT NULL,
   `rejection_reason` TEXT DEFAULT NULL,
@@ -247,6 +271,7 @@ CREATE TABLE IF NOT EXISTS `store_menus` (
   `category` VARCHAR(100) NOT NULL DEFAULT 'Makanan',
   `price` BIGINT NOT NULL,
   `photo_url` VARCHAR(512) DEFAULT NULL,
+  `customization_json` TEXT DEFAULT NULL,
   `is_available` TINYINT(1) NOT NULL DEFAULT 1,
   `stock` INT NOT NULL DEFAULT 100,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -288,7 +313,9 @@ CREATE TABLE IF NOT EXISTS `orders` (
   `dropoff_lng` DECIMAL(10,7) NOT NULL,
   `distance_km` DECIMAL(8,2) NOT NULL DEFAULT 0.00,
   `duration_min` INT NOT NULL DEFAULT 0,
+  `extra_stops` INT NOT NULL DEFAULT 0,
   `delivery_fee` BIGINT NOT NULL DEFAULT 0,
+  `app_service_fee` BIGINT NOT NULL DEFAULT 0,
   `items_subtotal` BIGINT NOT NULL DEFAULT 0,
   `talangan_est_amount` BIGINT NOT NULL DEFAULT 0,
   `talangan_actual_amount` BIGINT NOT NULL DEFAULT 0,
@@ -479,4 +506,33 @@ CREATE TABLE IF NOT EXISTS `support_tickets` (
   CONSTRAINT `fk_support_tickets_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_support_tickets_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_support_tickets_replied_by` FOREIGN KEY (`replied_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `user_addresses` (
+  `id` VARCHAR(36) NOT NULL,
+  `user_id` VARCHAR(36) NOT NULL,
+  `label` VARCHAR(64) NOT NULL DEFAULT 'Rumah',
+  `address` TEXT NOT NULL,
+  `note` VARCHAR(255) DEFAULT NULL,
+  `lat` DECIMAL(10,7) NOT NULL DEFAULT 0,
+  `lng` DECIMAL(10,7) NOT NULL DEFAULT 0,
+  `is_default` TINYINT(1) NOT NULL DEFAULT 0,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user_addresses_user_default` (`user_id`, `is_default`),
+  CONSTRAINT `fk_user_addresses_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `order_messages` (
+  `id` VARCHAR(36) NOT NULL,
+  `order_id` VARCHAR(36) NOT NULL,
+  `sender_id` VARCHAR(36) NOT NULL,
+  `sender_role` VARCHAR(32) NOT NULL DEFAULT 'CUSTOMER',
+  `sender_name` VARCHAR(191) NOT NULL DEFAULT '',
+  `message_text` TEXT NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_order_messages_order_created` (`order_id`, `created_at`),
+  CONSTRAINT `fk_order_messages_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

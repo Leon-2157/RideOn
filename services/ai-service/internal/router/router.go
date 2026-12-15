@@ -100,7 +100,7 @@ func DefaultHTTPInvoker(ctx context.Context, p ProviderConfig, userMessage strin
 	client := &http.Client{Timeout: 25 * time.Second}
 	sysPrompt := strings.TrimSpace(p.SystemPrompt)
 	if sysPrompt == "" {
-		sysPrompt = "Anda adalah asisten layanan ekosistem RideOn Lhokseumawe & Aceh Utara. Jawab dengan sopan, ringkas, dan jelas dalam Bahasa Indonesia."
+		sysPrompt = "Anda adalah asisten layanan ekosistem RideOn. Jawab dengan sopan, ringkas, dan jelas dalam Bahasa Indonesia."
 	}
 
 	switch p.AdapterType {

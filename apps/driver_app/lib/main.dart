@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'constants/app_colors.dart';
 import 'screens/splash_screen_login.dart';
 import 'services/driver_api_service.dart';
+import 'services/driver_push_service.dart';
 import 'services/theme_service.dart';
 
 void main() async {
@@ -12,7 +13,11 @@ void main() async {
     await Firebase.initializeApp();
   } catch (_) {}
   try {
-    await DriverApiService().restoreSession();
+    final api = DriverApiService();
+    await api.restoreSession();
+    if (api.hasSession) {
+      DriverPushService.instance.initAndSync(api: api);
+    }
   } catch (_) {}
   runApp(const RideOnDriverApp());
 }

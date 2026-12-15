@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
 import 'package:rideon/features/flexfood/data/flexfood_catalog.dart';
 import 'package:rideon/features/flexfood/presentation/modules/food_grid/food_grid_view.dart';
@@ -12,6 +14,17 @@ import 'package:rideon/features/home/presentation/modules/header_banner/header_b
 import 'package:rideon/features/home/presentation/pages/global_search_screen.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    CustomerApiService.enableLocalFallback = true;
+    CustomerApiService().resetForTest();
+  });
+
+  tearDown(() {
+    CustomerApiService.enableLocalFallback = false;
+    CustomerApiService().resetForTest();
+  });
+
   final sampleNominatimResponse = jsonEncode([
     {
       'place_id': 1001,

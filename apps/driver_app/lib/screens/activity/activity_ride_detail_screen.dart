@@ -20,8 +20,8 @@ class ActivityRideDetailScreen extends StatelessWidget {
     super.key,
     this.passengerName = 'M.Topik',
     this.fare = 'Ongkir: Rp 35.000',
-    this.pickupPoint = 'Jl.Seulawah no 10 PIM',
-    this.destinationPoint = 'Suzuya Mall Lhokseumawe',
+    this.pickupPoint = 'Titik Jemput Pelanggan',
+    this.destinationPoint = 'Tujuan Pelanggan',
     this.distanceTimeEstimate =
         'Jarak Jemput: 2.9km Jarak Antar: 18 km Estimasi: 25 mnt',
     this.orderId = 'ID : 12E4S79',

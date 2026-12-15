@@ -299,6 +299,45 @@ class DriverApiService {
     return user;
   }
 
+  Future<bool> updateFcmToken(String fcmToken) async {
+    final trimmed = fcmToken.trim();
+    if (!hasSession || trimmed.isEmpty) return false;
+    try {
+      await _requestJson('PATCH', '/v1/auth/me', body: {'fcm_token': trimmed});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getOrderMessages(String orderId) async {
+    final data = await _requestJson('GET', '/v1/orders/$orderId/messages');
+    final list = data['messages'];
+    if (list is List) {
+      return list.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
+    }
+    return const [];
+  }
+
+  Future<Map<String, dynamic>> sendOrderMessage({
+    required String orderId,
+    required String message,
+    String? senderName,
+  }) async {
+    final uid = await getSavedUserId() ?? '';
+    final name = senderName ?? await getSavedDriverName() ?? 'Driver';
+    return _requestJson(
+      'POST',
+      '/v1/orders/$orderId/messages',
+      body: {
+        'sender_id': uid,
+        'sender_role': 'DRIVER',
+        'sender_name': name,
+        'message': message.trim(),
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> sendOtp({
     required String target,
     String channel = 'WHATSAPP',

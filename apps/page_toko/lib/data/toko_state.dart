@@ -6,8 +6,8 @@ class TokoState {
   static final ValueNotifier<String> userStatus = ValueNotifier<String>('ACTIVE');
   static String? userId;
   static String? storeId;
-  static final ValueNotifier<double> storeLat = ValueNotifier<double>(5.2041);
-  static final ValueNotifier<double> storeLng = ValueNotifier<double>(97.0638);
+  static final ValueNotifier<double> storeLat = ValueNotifier<double>(0.0);
+  static final ValueNotifier<double> storeLng = ValueNotifier<double>(0.0);
   static final ValueNotifier<double> ratingAvg = ValueNotifier<double>(4.8);
 
   static final ValueNotifier<bool> isStoreOpen = ValueNotifier<bool>(true);
@@ -21,7 +21,7 @@ class TokoState {
   static final ValueNotifier<String> operationalDays = ValueNotifier<String>('Senin - Minggu');
   static final ValueNotifier<String> openHour = ValueNotifier<String>('08.00');
   static final ValueNotifier<String> closeHour = ValueNotifier<String>('22.00');
-  static final ValueNotifier<String> storeAddress = ValueNotifier<String>('Meunasah Pinto, Kec. Muara Batu, Kabupaten Aceh Utara, Aceh');
+  static final ValueNotifier<String> storeAddress = ValueNotifier<String>('Alamat toko belum diatur');
   static final ValueNotifier<String> storePostal = ValueNotifier<String>('24374');
   static final ValueNotifier<String> storeCountry = ValueNotifier<String>('Indonesia');
   static final ValueNotifier<String> ownerAvatar = ValueNotifier<String>('assets/images/avatar_owner.png');
@@ -190,8 +190,8 @@ class TokoState {
     userStatus.value = 'ACTIVE';
     userId = null;
     storeId = null;
-    storeLat.value = 5.2041;
-    storeLng.value = 97.0638;
+    storeLat.value = 0.0;
+    storeLng.value = 0.0;
     ratingAvg.value = 4.8;
     isStoreOpen.value = true;
     balance.value = 12450000;
@@ -204,7 +204,7 @@ class TokoState {
     operationalDays.value = 'Senin - Jumat';
     openHour.value = '08.00';
     closeHour.value = '21.00';
-    storeAddress.value = 'Meunasah Pinto, Kec. Muara Batu, Kabupaten Aceh Utara, Aceh';
+    storeAddress.value = 'Alamat toko belum diatur';
     storePostal.value = '24374';
     storeCountry.value = 'Indonesia';
     ownerAvatar.value = 'assets/images/avatar_owner.png';

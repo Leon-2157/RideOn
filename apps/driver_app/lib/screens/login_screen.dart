@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import '../services/driver_service.dart';
 import '../services/driver_api_service.dart';
+import '../services/driver_push_service.dart';
 import 'radar/radar_screen.dart';
 import 'register/register_screen.dart';
 import 'forgot_password/forgot_password_screen.dart';
@@ -101,6 +102,7 @@ class _LoginScreenState extends State<LoginScreen> {
         });
         return;
       }
+      DriverPushService.instance.initAndSync();
       if (widget.onLoginSuccess != null) {
         widget.onLoginSuccess!();
       } else {

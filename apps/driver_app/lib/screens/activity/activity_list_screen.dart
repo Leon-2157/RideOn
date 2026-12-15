@@ -223,7 +223,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
         title: 'Antar penumpang',
         subtitle: 'Ojek',
         category: 'FLEXRIDE',
-        routeSummary: 'Jl.Seulawah no 10 PIM → Suzuya Mall Lhokseumawe',
+        routeSummary: 'Titik Jemput → Tujuan Pelanggan',
         dateText: 'Hari ini, 11:20 WIB',
         earningText: '+ Rp 35.000',
         statusText: 'Selesai',

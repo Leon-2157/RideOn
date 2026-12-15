@@ -51,7 +51,7 @@ export default function AdminLoginPage() {
           <div>
             <span className="overline">PORTAL OPERASIONAL</span>
             <h1 id="login-heading">RideOn Admin</h1>
-            <p>Pusat kendali ekosistem Lhokseumawe &amp; Aceh Utara</p>
+            <p>Pusat kendali ekosistem transportasi, kuliner, &amp; belanja RideOn</p>
           </div>
         </div>
 

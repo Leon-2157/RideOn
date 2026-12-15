@@ -129,11 +129,43 @@ type PricingRuleRow = {
   id: string;
   service_type: string;
   base_fare: number;
+  base_distance_km: number;
   per_km_fare: number;
   min_fare: number;
+  extra_stop_fee: number;
   driver_commission_pct: number;
   store_commission_pct: number;
   platform_fee_fixed: number;
+};
+type PromotionRow = {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  service_type?: string;
+  store_id?: string | null;
+  store_name?: string;
+  banner_url?: string;
+  discount_type: string;
+  discount_value: number;
+  min_order_amount: number;
+  max_discount_amount: number;
+  quota: number;
+  used_count: number;
+  is_active: boolean;
+};
+type TourismRow = {
+  id: string;
+  title: string;
+  subtitle: string;
+  location_label: string;
+  description: string;
+  image_url: string;
+  lat: number;
+  lng: number;
+  is_bestseller: boolean;
+  sort_order: number;
+  is_active: boolean;
 };
 type SupportTicketRow = {
   id: string;
@@ -336,6 +368,7 @@ export default function Dashboard() {
   const [search, setSearch] = useState("");
   const [orderFilter, setOrderFilter] = useState<OrderFilter>("Semua");
   const [registrationFilter, setRegistrationFilter] = useState<(typeof registrationFilters)[number]>("Semua");
+  const [registrationKindFilter, setRegistrationKindFilter] = useState<"Semua" | "Customer" | "Driver" | "Toko">("Semua");
   const [selectedRegistrationId, setSelectedRegistrationId] = useState("");
   const [registrationNotice, setRegistrationNotice] = useState("");
   const [today, setToday] = useState("Tanggal lokal");
@@ -361,6 +394,8 @@ export default function Dashboard() {
   // Settings & AI states
   const [aiProviders, setAiProviders] = useState<AIProviderRow[]>([]);
   const [pricingRules, setPricingRules] = useState<PricingRuleRow[]>([]);
+  const [promotions, setPromotions] = useState<PromotionRow[]>([]);
+  const [tourismDestinations, setTourismDestinations] = useState<TourismRow[]>([]);
   const [sysSettings, setSysSettings] = useState<Record<string, string>>({});
   const [supportTickets, setSupportTickets] = useState<SupportTicketRow[]>([]);
   const [waStatus, setWaStatus] = useState<{ status?: string; paired?: boolean; sandbox?: boolean }>({});
@@ -389,7 +424,7 @@ export default function Dashboard() {
     if (!jwt) return;
     const headers = { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" };
     try {
-      const [ovRes, mapRes, regRes, ordRes, drvRes, stRes, custRes, finRes, setRes, prRes, aiRes, tktRes, waRes] =
+      const [ovRes, mapRes, regRes, ordRes, drvRes, stRes, custRes, finRes, setRes, prRes, promoRes, tourismRes, aiRes, tktRes, waRes] =
         await Promise.all([
           fetch("/v1/admin/overview", { headers }),
           fetch("/v1/admin/map", { headers }),
@@ -401,7 +436,9 @@ export default function Dashboard() {
           fetch("/v1/admin/finance", { headers }),
           fetch("/v1/admin/settings", { headers }),
           fetch("/v1/admin/pricing-rules", { headers }),
-          fetch("/ai/providers"),
+          fetch("/v1/admin/promotions", { headers }),
+          fetch("/v1/admin/tourism", { headers }),
+          fetch("/ai/providers", { headers }),
           fetch("/v1/support-tickets"),
           fetch("/wa/status"),
         ]);
@@ -427,7 +464,7 @@ export default function Dashboard() {
           const kind: "Customer" | "Driver" | "Toko" =
             role === "STORE" ? "Toko" : role === "CUSTOMER" ? "Customer" : "Driver";
           const payload = (r.payload as Record<string, unknown>) || {};
-          const area = String(payload.area || payload.address || "Lhokseumawe & Aceh Utara");
+          const area = String(payload.area || payload.address || "Area Operasional");
           const fields: DetailField[] = [
             { label: "ID pendaftaran", value: String(r.id) },
             { label: "Jenis akun", value: kind },
@@ -549,6 +586,14 @@ export default function Dashboard() {
         const d = await prRes.json();
         setPricingRules(d.pricing_rules || []);
       }
+      if (promoRes.ok) {
+        const d = await promoRes.json();
+        setPromotions(d.promotions || []);
+      }
+      if (tourismRes.ok) {
+        const d = await tourismRes.json();
+        setTourismDestinations(d.destinations || d.tourism || []);
+      }
       if (aiRes.ok) {
         const d = await aiRes.json();
         setAiProviders(d.providers || []);
@@ -652,9 +697,11 @@ export default function Dashboard() {
   const activeOrderCount = orders.filter((o) => o.status === "Berjalan" || o.status === "Menunggu").length;
   const filteredRegistrations = registrations.filter((registration) => {
     const matchesStatus = registrationFilter === "Semua" || registration.status === registrationFilter;
+    const matchesKind = registrationKindFilter === "Semua" || registration.kind === registrationKindFilter;
     const query = search.trim().toLowerCase();
     return (
       matchesStatus &&
+      matchesKind &&
       (!query ||
         [registration.id, registration.name, registration.kind, registration.contact, registration.area].some((value) =>
           value.toLowerCase().includes(query)
@@ -733,7 +780,7 @@ export default function Dashboard() {
           <div className="workspace-card">
             <span className="workspace-icon">R</span>
             <div>
-              <strong>RideOn Lhokseumawe</strong>
+              <strong>RideOn Admin</strong>
               <small>MySQL rideon_db · Live</small>
             </div>
           </div>
@@ -778,9 +825,9 @@ export default function Dashboard() {
                 {view === "overview"
                   ? "Pantau metrik real-time pesanan, mitra driver, mitra warung, dan komisi platform."
                   : view === "map"
-                  ? "Sebaran titik koordinat GPS mitra driver dan toko di Lhokseumawe & Aceh Utara."
+                  ? "Sebaran titik koordinat GPS mitra driver dan toko secara real-time."
                   : view === "registrations"
-                  ? "Verifikasi pendaftaran mitra Driver dan Toko baru di database MySQL."
+                  ? "Verifikasi pendaftaran pengguna Customer serta mitra Driver dan Toko baru di database MySQL."
                   : view === "finance"
                   ? "Kelola pencairan saldo (Withdraw), klaim talangan donasi panti asuhan, dan transaksi QRIS payG."
                   : view === "settings"
@@ -808,6 +855,7 @@ export default function Dashboard() {
 
           {view === "overview" ? (
             <Overview
+              token={token}
               adminUserId={adminUserId}
               metricsData={overviewMetrics}
               orders={orders}
@@ -831,6 +879,8 @@ export default function Dashboard() {
               allRows={registrations}
               filter={registrationFilter}
               filters={registrationFilters}
+              kindFilter={registrationKindFilter}
+              onKindFilter={setRegistrationKindFilter}
               selected={selectedRegistration}
               notice={registrationNotice}
               onFilter={setRegistrationFilter}
@@ -856,6 +906,9 @@ export default function Dashboard() {
               token={token}
               providers={aiProviders}
               pricingRules={pricingRules}
+              promotions={promotions}
+              tourism={tourismDestinations}
+              stores={storesList}
               settings={sysSettings}
               tickets={supportTickets}
               waStatus={waStatus}
@@ -877,7 +930,7 @@ export default function Dashboard() {
           )}
 
           <footer className="footer">
-            <span>RideOn Admin · Lhokseumawe &amp; Aceh Utara</span>
+            <span>RideOn Admin · Pusat Kendali Ekosistem</span>
             <span>Terhubung ke MySQL rideon_db, PayG QRIS Engine, Universal AI Service, &amp; WhatsApp Gateway.</span>
           </footer>
         </div>
@@ -888,6 +941,7 @@ export default function Dashboard() {
 }
 
 function Overview({
+  token,
   adminUserId,
   metricsData,
   orders,
@@ -899,6 +953,7 @@ function Overview({
   onNavigate,
   onSelectOrder,
 }: {
+  token: string;
   adminUserId: string;
   metricsData: Record<string, number>;
   orders: Order[];
@@ -919,13 +974,13 @@ function Overview({
     try {
       const res = await fetch("/ai/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           session_id: `admin-exec-${new Date().toISOString().slice(0, 10)}`,
           user_id: adminUserId,
           app_role: "ADMIN",
           message:
-            "Buatkan ringkasan eksekutif operasional RideOn Lhokseumawe hari ini berdasarkan data aktual (pesanan, GMV, pendaftaran pending, penarikan saldo, klaim talangan, serta rekomendasi prioritas tindakan Admin).",
+            "Buatkan ringkasan eksekutif operasional RideOn hari ini berdasarkan data aktual (pesanan, GMV, pendaftaran pending, penarikan saldo, klaim talangan, serta rekomendasi prioritas tindakan Admin).",
         }),
       });
       const data = await res.json();
@@ -1027,7 +1082,7 @@ function Overview({
           <div className="panel-head">
             <div>
               <h2>Aktivitas pesanan &amp; antrean</h2>
-              <p>Volume operasional Lhokseumawe &amp; Aceh Utara</p>
+              <p>Volume operasional real-time</p>
             </div>
             <span className="period-label">Live · rideon_db</span>
           </div>
@@ -1180,7 +1235,7 @@ function ActiveMap({
                 id,
                 name: String(val.name || existingDrivers.get(id)?.name || "Driver RideOn"),
                 kind: "driver",
-                city: "Lhokseumawe",
+                city: String(val.city || "Area Operasional"),
                 status: val.is_online === false ? "Offline" : "Online",
                 latitude: lat,
                 longitude: lng,
@@ -1249,8 +1304,8 @@ function ActiveMap({
             <Icon name="map" size={19} />
           </span>
           <div>
-            <strong>Sebaran aktivitas Lhokseumawe &amp; Aceh Utara</strong>
-            <small>{locations.length} titik koordinat aktif di sekitar Bukit Indah, Blang Pulo, Reuleut, dan Muara Batu</small>
+            <strong>Peta Operasional Real-Time</strong>
+            <small>{locations.length} titik koordinat aktif terpantau dari MySQL &amp; Firebase RTDB</small>
           </div>
         </div>
         <div className="map-filters" aria-label="Filter lokasi peta">
@@ -1280,7 +1335,7 @@ function ActiveMap({
           <div className="map-panel-heading">
             <div>
               <h2>Peta Operasional OpenStreetMap</h2>
-              <p>Area Lhokseumawe dan Aceh Utara · Data MySQL &amp; RTDB</p>
+              <p>Sebaran mitra aktif · Data MySQL &amp; RTDB</p>
             </div>
             <span className="live-chip">
               <i />
@@ -1303,7 +1358,7 @@ function ActiveMap({
               <i className="legend-store" />
               Toko
             </span>
-            <span className="map-location-note">OpenStreetMap Lhokseumawe</span>
+            <span className="map-location-note">OpenStreetMap Real-Time</span>
           </div>
         </div>
 
@@ -1363,6 +1418,8 @@ function RegistrationPage({
   allRows,
   filter,
   filters,
+  kindFilter,
+  onKindFilter,
   selected,
   notice,
   onFilter,
@@ -1374,6 +1431,8 @@ function RegistrationPage({
   allRows: Registration[];
   filter: "Semua" | RegistrationStatus;
   filters: ("Semua" | RegistrationStatus)[];
+  kindFilter: "Semua" | "Customer" | "Driver" | "Toko";
+  onKindFilter: (kind: "Semua" | "Customer" | "Driver" | "Toko") => void;
   selected: Registration | null;
   notice: string;
   onFilter: (filter: "Semua" | RegistrationStatus) => void;
@@ -1386,19 +1445,25 @@ function RegistrationPage({
     approved: allRows.filter((row) => row.status === "Disetujui").length,
     rejected: allRows.filter((row) => row.status === "Ditolak").length,
   };
+  const kindCounts: Record<"Semua" | "Customer" | "Driver" | "Toko", number> = {
+    Semua: allRows.length,
+    Customer: allRows.filter((row) => row.kind === "Customer").length,
+    Driver: allRows.filter((row) => row.kind === "Driver").length,
+    Toko: allRows.filter((row) => row.kind === "Toko").length,
+  };
 
   return (
     <section className="registration-page">
-      <div className="registration-metrics" aria-label="Ringkasan pendaftaran mitra">
+      <div className="registration-metrics" aria-label="Ringkasan pendaftaran pengguna dan mitra">
         <div className="registration-metric pending-metric">
           <span>Menunggu tinjauan</span>
           <strong>{String(counts.pending).padStart(2, "0")}</strong>
-          <small>Pendaftaran mitra baru</small>
+          <small>Pendaftaran pengguna &amp; mitra baru</small>
         </div>
         <div className="registration-metric approved-metric">
           <span>Disetujui</span>
           <strong>{String(counts.approved).padStart(2, "0")}</strong>
-          <small>Mitra aktif terverifikasi</small>
+          <small>Akun aktif terverifikasi</small>
         </div>
         <div className="registration-metric rejected-metric">
           <span>Ditolak</span>
@@ -1436,6 +1501,19 @@ function RegistrationPage({
                 onClick={() => onFilter(item)}
               >
                 {item}
+              </button>
+            ))}
+          </div>
+          <div className="registration-filters" aria-label="Filter peran pendaftar">
+            {(["Semua", "Customer", "Driver", "Toko"] as const).map((kind) => (
+              <button
+                type="button"
+                key={kind}
+                className={kindFilter === kind ? "registration-filter-active" : ""}
+                aria-pressed={kindFilter === kind}
+                onClick={() => onKindFilter(kind)}
+              >
+                {kind} ({kindCounts[kind]})
               </button>
             ))}
           </div>
@@ -1952,6 +2030,9 @@ function SettingsPage({
   token,
   providers,
   pricingRules,
+  promotions,
+  tourism,
+  stores,
   settings,
   tickets,
   waStatus,
@@ -1960,17 +2041,49 @@ function SettingsPage({
   token: string;
   providers: AIProviderRow[];
   pricingRules: PricingRuleRow[];
+  promotions: PromotionRow[];
+  tourism: TourismRow[];
+  stores: DirectoryPerson[];
   settings: Record<string, string>;
   tickets: SupportTicketRow[];
   waStatus: { status?: string; paired?: boolean; sandbox?: boolean };
   onRefresh: () => void;
 }) {
-  const [subTab, setSubTab] = useState<"ai" | "pricing" | "tickets">("ai");
+  const [subTab, setSubTab] = useState<"ai" | "pricing" | "promos" | "tourism" | "tickets">("ai");
   const [notice, setNotice] = useState("");
   const [apiKeyInputs, setApiKeyInputs] = useState<Record<string, string>>({});
-  const [testPrompt, setTestPrompt] = useState("Rekomendasikan kuliner Mie Aceh dekat Kampus Bukit Indah");
+  const [testPrompt, setTestPrompt] = useState("Rekomendasikan menu terlaris yang tersedia hari ini");
   const [testReply, setTestReply] = useState("");
   const [testingAI, setTestingAI] = useState(false);
+
+  const [showNewProvider, setShowNewProvider] = useState(false);
+  const [newProvName, setNewProvName] = useState("");
+  const [newProvAdapter, setNewProvAdapter] = useState<"openai_compatible" | "gemini_native">("openai_compatible");
+  const [newProvBaseUrl, setNewProvBaseUrl] = useState("https://api.openai.com/v1");
+  const [newProvModel, setNewProvModel] = useState("");
+  const [newProvKey, setNewProvKey] = useState("");
+  const [newProvPriority, setNewProvPriority] = useState("10");
+
+  const [promoCode, setPromoCode] = useState("");
+  const [promoTitle, setPromoTitle] = useState("");
+  const [promoDesc, setPromoDesc] = useState("");
+  const [promoServiceType, setPromoServiceType] = useState<"ALL" | "FLEX_FOOD" | "FLEX_RIDE" | "FLEX_SEND">("ALL");
+  const [promoStoreId, setPromoStoreId] = useState("");
+  const [promoBannerUrl, setPromoBannerUrl] = useState("");
+  const [promoType, setPromoType] = useState<"FIXED" | "PERCENTAGE">("FIXED");
+  const [promoValue, setPromoValue] = useState("5000");
+  const [promoMinOrder, setPromoMinOrder] = useState("20000");
+  const [promoMaxDisc, setPromoMaxDisc] = useState("15000");
+  const [promoQuota, setPromoQuota] = useState("100");
+
+  const [tourismTitle, setTourismTitle] = useState("");
+  const [tourismSubtitle, setTourismSubtitle] = useState("");
+  const [tourismLocation, setTourismLocation] = useState("");
+  const [tourismDesc, setTourismDesc] = useState("");
+  const [tourismImage, setTourismImage] = useState("");
+  const [tourismLat, setTourismLat] = useState("5.1801");
+  const [tourismLng, setTourismLng] = useState("97.1507");
+  const [tourismOrder, setTourismOrder] = useState("1");
 
   const [offerSec, setOfferSec] = useState(settings.driver_offer_seconds || "16");
   const [negLimit, setNegLimit] = useState(settings.driver_negative_balance_limit || "20000");
@@ -1983,15 +2096,66 @@ function SettingsPage({
     setWdFee(settings.withdraw_admin_fee || "2000");
   }, [settings]);
 
+  const authHeaders = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+
   async function handleUpdateProvider(p: AIProviderRow, patch: Record<string, unknown>) {
     const res = await fetch(`/ai/providers/${p.id}`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders,
       body: JSON.stringify(patch),
     });
     if (res.ok) {
       setNotice(`Konfigurasi ${p.display_name} berhasil disimpan (API Key dienkripsi AES-256-GCM).`);
       onRefresh();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setNotice(`Gagal memperbarui ${p.display_name}: ${err.error || `HTTP ${res.status}`}`);
+    }
+  }
+
+  async function handleCreateProvider(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newProvName.trim() || !newProvModel.trim()) {
+      setNotice("Nama provider dan nama model wajib diisi.");
+      return;
+    }
+    const res = await fetch("/ai/providers", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        display_name: newProvName.trim(),
+        adapter_type: newProvAdapter,
+        base_url: newProvBaseUrl.trim(),
+        model_name: newProvModel.trim(),
+        api_key: newProvKey.trim() || undefined,
+        priority_order: Number(newProvPriority) || 10,
+        is_active: Boolean(newProvKey.trim()),
+      }),
+    });
+    if (res.ok) {
+      setNotice(`Provider AI ${newProvName.trim()} berhasil ditambahkan.`);
+      setNewProvName("");
+      setNewProvModel("");
+      setNewProvKey("");
+      setShowNewProvider(false);
+      onRefresh();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setNotice(`Gagal menambah provider AI: ${err.error || `HTTP ${res.status}`}`);
+    }
+  }
+
+  async function handleDeleteProvider(p: AIProviderRow) {
+    const res = await fetch(`/ai/providers/${p.id}`, {
+      method: "DELETE",
+      headers: authHeaders,
+    });
+    if (res.ok) {
+      setNotice(`Provider AI ${p.display_name} berhasil dihapus.`);
+      onRefresh();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setNotice(`Gagal menghapus ${p.display_name}: ${err.error || `HTTP ${res.status}`}`);
     }
   }
 
@@ -2002,7 +2166,7 @@ function SettingsPage({
     try {
       const res = await fetch("/ai/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({
           session_id: "admin-test-console",
           user_id: "00000000-0000-4000-8000-000000000001",
@@ -2016,6 +2180,131 @@ function SettingsPage({
       setTestReply("Gagal menghubungi layanan /ai/chat.");
     } finally {
       setTestingAI(false);
+    }
+  }
+
+  async function handleCreatePromo(e: React.FormEvent) {
+    e.preventDefault();
+    if (!promoCode.trim() || !promoTitle.trim() || Number(promoValue) <= 0) {
+      setNotice("Kode promo, judul, dan nilai diskon (> 0) wajib diisi.");
+      return;
+    }
+    const res = await fetch("/v1/admin/promotions", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        code: promoCode.trim().toUpperCase(),
+        title: promoTitle.trim(),
+        description: promoDesc.trim(),
+        service_type: promoServiceType,
+        store_id: promoServiceType === "FLEX_FOOD" && promoStoreId ? promoStoreId : null,
+        banner_url: promoBannerUrl.trim(),
+        discount_type: promoType,
+        discount_value: Number(promoValue) || 0,
+        min_order_amount: Number(promoMinOrder) || 0,
+        max_discount_amount: Number(promoMaxDisc) || 0,
+        quota: Number(promoQuota) || 100,
+      }),
+    });
+    if (res.ok) {
+      setNotice(`Promo ${promoCode.trim().toUpperCase()} berhasil diterbitkan.`);
+      setPromoCode("");
+      setPromoTitle("");
+      setPromoDesc("");
+      setPromoStoreId("");
+      setPromoBannerUrl("");
+      onRefresh();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setNotice(`Gagal membuat promo: ${err.error || `HTTP ${res.status}`}`);
+    }
+  }
+
+  async function handleCreateTourism(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tourismTitle.trim()) {
+      setNotice("Nama destinasi wisata wajib diisi.");
+      return;
+    }
+    const res = await fetch("/v1/admin/tourism", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        title: tourismTitle.trim(),
+        subtitle: tourismSubtitle.trim(),
+        location_label: tourismLocation.trim(),
+        description: tourismDesc.trim(),
+        image_url: tourismImage.trim(),
+        lat: Number(tourismLat) || 0,
+        lng: Number(tourismLng) || 0,
+        sort_order: Number(tourismOrder) || 1,
+        is_bestseller: true,
+        is_active: true,
+      }),
+    });
+    if (res.ok) {
+      setNotice(`Destinasi wisata ${tourismTitle.trim()} berhasil ditambahkan.`);
+      setTourismTitle("");
+      setTourismSubtitle("");
+      setTourismLocation("");
+      setTourismDesc("");
+      setTourismImage("");
+      onRefresh();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setNotice(`Gagal menambah wisata: ${err.error || `HTTP ${res.status}`}`);
+    }
+  }
+
+  async function handleToggleTourism(item: TourismRow) {
+    const res = await fetch(`/v1/admin/tourism/${item.id}`, {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({ is_active: !item.is_active }),
+    });
+    if (res.ok) {
+      setNotice(`Destinasi ${item.title} ${!item.is_active ? "diaktifkan" : "dinonaktifkan"}.`);
+      onRefresh();
+    }
+  }
+
+  async function handleDeleteTourism(item: TourismRow) {
+    const res = await fetch(`/v1/admin/tourism/${item.id}`, {
+      method: "DELETE",
+      headers: authHeaders,
+    });
+    if (res.ok) {
+      setNotice(`Destinasi ${item.title} berhasil dihapus.`);
+      onRefresh();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setNotice(`Gagal menghapus ${item.title}: ${err.error || `HTTP ${res.status}`}`);
+    }
+  }
+
+  async function handleTogglePromo(promo: PromotionRow) {
+    const res = await fetch(`/v1/admin/promotions/${promo.id}`, {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({ is_active: !promo.is_active }),
+    });
+    if (res.ok) {
+      setNotice(`Promo ${promo.code} ${!promo.is_active ? "diaktifkan" : "dinonaktifkan"}.`);
+      onRefresh();
+    }
+  }
+
+  async function handleDeletePromo(promo: PromotionRow) {
+    const res = await fetch(`/v1/admin/promotions/${promo.id}`, {
+      method: "DELETE",
+      headers: authHeaders,
+    });
+    if (res.ok) {
+      setNotice(`Promo ${promo.code} berhasil dihapus.`);
+      onRefresh();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setNotice(`Gagal menghapus promo ${promo.code}: ${err.error || `HTTP ${res.status}`}`);
     }
   }
 
@@ -2064,7 +2353,7 @@ function SettingsPage({
 
   return (
     <section className="registration-page">
-      <div className="subtab-bar" role="tablist" aria-label="Menu pengaturan AI, tarif, dan tiket CS">
+      <div className="subtab-bar" role="tablist" aria-label="Menu pengaturan AI, tarif, promo, dan tiket CS">
         <button
           type="button"
           className={`subtab-btn ${subTab === "ai" ? "is-active" : ""}`}
@@ -2078,6 +2367,20 @@ function SettingsPage({
           onClick={() => setSubTab("pricing")}
         >
           Tarif Ongkir &amp; Komisi 5%:5%
+        </button>
+        <button
+          type="button"
+          className={`subtab-btn ${subTab === "promos" ? "is-active" : ""}`}
+          onClick={() => setSubTab("promos")}
+        >
+          Manajemen Promo ({promotions.length})
+        </button>
+        <button
+          type="button"
+          className={`subtab-btn ${subTab === "tourism" ? "is-active" : ""}`}
+          onClick={() => setSubTab("tourism")}
+        >
+          Manajemen Wisata ({tourism.length})
         </button>
         <button
           type="button"
@@ -2102,6 +2405,89 @@ function SettingsPage({
 
       {subTab === "ai" && (
         <div className="registration-page">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <p>Konfigurasi endpoint LLM &amp; router failover terenkripsi AES-256-GCM.</p>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => setShowNewProvider((prev) => !prev)}
+            >
+              {showNewProvider ? "Tutup Form" : "+ Tambah Provider AI"}
+            </button>
+          </div>
+
+          {showNewProvider && (
+            <form className="card-box" onSubmit={handleCreateProvider}>
+              <h3>Tambah Provider AI Baru</h3>
+              <div className="grid-2col">
+                <div className="form-group">
+                  <label htmlFor="new-prov-name">Nama Provider</label>
+                  <input
+                    id="new-prov-name"
+                    value={newProvName}
+                    onChange={(e) => setNewProvName(e.target.value)}
+                    placeholder="Contoh: OpenAI GPT-4o Mini"
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="new-prov-adapter">Adapter Protokol</label>
+                  <select
+                    id="new-prov-adapter"
+                    value={newProvAdapter}
+                    onChange={(e) => setNewProvAdapter(e.target.value as "openai_compatible" | "gemini_native")}
+                  >
+                    <option value="openai_compatible">openai_compatible</option>
+                    <option value="gemini_native">gemini_native</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="new-prov-url">Base URL</label>
+                  <input
+                    id="new-prov-url"
+                    value={newProvBaseUrl}
+                    onChange={(e) => setNewProvBaseUrl(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="new-prov-model">Nama Model</label>
+                  <input
+                    id="new-prov-model"
+                    value={newProvModel}
+                    onChange={(e) => setNewProvModel(e.target.value)}
+                    placeholder="Contoh: gpt-4o-mini"
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="new-prov-key">API Key (Opsional saat buat)</label>
+                  <input
+                    id="new-prov-key"
+                    type="password"
+                    value={newProvKey}
+                    onChange={(e) => setNewProvKey(e.target.value)}
+                    placeholder="sk-..."
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="new-prov-priority">Prioritas Urutan</label>
+                  <input
+                    id="new-prov-priority"
+                    type="number"
+                    value={newProvPriority}
+                    onChange={(e) => setNewProvPriority(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div>
+                <button type="submit" className="btn-primary">
+                  Simpan Provider AI
+                </button>
+              </div>
+            </form>
+          )}
+
           <div className="grid-2col">
             {providers.map((p) => (
               <div key={p.id} className="card-box">
@@ -2165,13 +2551,21 @@ function SettingsPage({
                   </div>
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   <button
                     type="button"
                     className={p.is_active ? "btn-danger" : "btn-success"}
                     onClick={() => handleUpdateProvider(p, { is_active: !p.is_active })}
                   >
                     {p.is_active ? "Nonaktifkan Provider" : "Aktifkan Provider"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    aria-label={`Hapus provider ${p.display_name}`}
+                    onClick={() => handleDeleteProvider(p)}
+                  >
+                    Hapus
                   </button>
                 </div>
               </div>
@@ -2222,8 +2616,11 @@ function SettingsPage({
                   <tr>
                     <th>LAYANAN</th>
                     <th>TARIF DASAR (RP)</th>
+                    <th>JARAK DASAR (KM)</th>
                     <th>TARIF / KM (RP)</th>
                     <th>TARIF MINIMUM (RP)</th>
+                    <th>EXTRA STOP (RP)</th>
+                    <th>BIAYA APLIKASI (RP)</th>
                     <th>KOMISI DRIVER (%)</th>
                     <th>KOMISI TOKO (%)</th>
                   </tr>
@@ -2237,8 +2634,18 @@ function SettingsPage({
                           type="number"
                           aria-label={`Tarif dasar ${r.service_type}`}
                           defaultValue={r.base_fare}
-                          style={{ width: 95, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
+                          style={{ width: 90, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
                           onBlur={(e) => handleUpdatePricingRule(r, "base_fare", Number(e.target.value))}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          step="0.5"
+                          aria-label={`Jarak dasar km ${r.service_type}`}
+                          defaultValue={r.base_distance_km ?? 2}
+                          style={{ width: 70, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
+                          onBlur={(e) => handleUpdatePricingRule(r, "base_distance_km", Number(e.target.value))}
                         />
                       </td>
                       <td>
@@ -2246,7 +2653,7 @@ function SettingsPage({
                           type="number"
                           aria-label={`Tarif per km ${r.service_type}`}
                           defaultValue={r.per_km_fare}
-                          style={{ width: 95, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
+                          style={{ width: 90, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
                           onBlur={(e) => handleUpdatePricingRule(r, "per_km_fare", Number(e.target.value))}
                         />
                       </td>
@@ -2255,8 +2662,26 @@ function SettingsPage({
                           type="number"
                           aria-label={`Tarif minimum ${r.service_type}`}
                           defaultValue={r.min_fare}
-                          style={{ width: 95, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
+                          style={{ width: 90, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
                           onBlur={(e) => handleUpdatePricingRule(r, "min_fare", Number(e.target.value))}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          aria-label={`Biaya extra stop ${r.service_type}`}
+                          defaultValue={r.extra_stop_fee ?? 0}
+                          style={{ width: 85, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
+                          onBlur={(e) => handleUpdatePricingRule(r, "extra_stop_fee", Number(e.target.value))}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          aria-label={`Biaya aplikasi ${r.service_type}`}
+                          defaultValue={r.platform_fee_fixed ?? 0}
+                          style={{ width: 85, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
+                          onBlur={(e) => handleUpdatePricingRule(r, "platform_fee_fixed", Number(e.target.value))}
                         />
                       </td>
                       <td>
@@ -2265,7 +2690,7 @@ function SettingsPage({
                           step="0.5"
                           aria-label={`Komisi driver ${r.service_type}`}
                           defaultValue={r.driver_commission_pct}
-                          style={{ width: 75, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
+                          style={{ width: 70, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
                           onBlur={(e) => handleUpdatePricingRule(r, "driver_commission_pct", Number(e.target.value))}
                         />
                       </td>
@@ -2275,7 +2700,7 @@ function SettingsPage({
                           step="0.5"
                           aria-label={`Komisi toko ${r.service_type}`}
                           defaultValue={r.store_commission_pct}
-                          style={{ width: 75, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
+                          style={{ width: 70, padding: "4px 6px", border: "1px solid #dfdbe8", borderRadius: 6 }}
                           onBlur={(e) => handleUpdatePricingRule(r, "store_commission_pct", Number(e.target.value))}
                         />
                       </td>
@@ -2311,6 +2736,403 @@ function SettingsPage({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {subTab === "promos" && (
+        <div className="registration-page">
+          <form className="card-box" onSubmit={handleCreatePromo}>
+            <div>
+              <h3>Terbitkan Kode Promo Baru (`POST /v1/promotions`)</h3>
+              <p>Kode promo aktif langsung dapat digunakan pelanggan pada layanan RideOn.</p>
+            </div>
+            <div className="grid-2col">
+              <div className="form-group">
+                <label htmlFor="promo-code">Kode Promo</label>
+                <input
+                  id="promo-code"
+                  value={promoCode}
+                  onChange={(e) => setPromoCode(e.target.value)}
+                  placeholder="Contoh: HEMAT10"
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="promo-title">Judul Promo</label>
+                <input
+                  id="promo-title"
+                  value={promoTitle}
+                  onChange={(e) => setPromoTitle(e.target.value)}
+                  placeholder="Contoh: Diskon Ongkir Pengguna Baru"
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="promo-type">Tipe Diskon</label>
+                <select
+                  id="promo-type"
+                  value={promoType}
+                  onChange={(e) => setPromoType(e.target.value as "FIXED" | "PERCENTAGE")}
+                >
+                  <option value="FIXED">Potongan Nominal (FIXED)</option>
+                  <option value="PERCENTAGE">Persentase (%)</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label htmlFor="promo-value">Nilai Diskon ({promoType === "PERCENTAGE" ? "%" : "Rp"})</label>
+                <input
+                  id="promo-value"
+                  type="number"
+                  value={promoValue}
+                  onChange={(e) => setPromoValue(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="promo-min">Minimum Belanja (Rp)</label>
+                <input
+                  id="promo-min"
+                  type="number"
+                  value={promoMinOrder}
+                  onChange={(e) => setPromoMinOrder(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="promo-max">Maksimum Potongan (Rp)</label>
+                <input
+                  id="promo-max"
+                  type="number"
+                  value={promoMaxDisc}
+                  onChange={(e) => setPromoMaxDisc(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="promo-quota">Kuota Pemakaian</label>
+                <input
+                  id="promo-quota"
+                  type="number"
+                  value={promoQuota}
+                  onChange={(e) => setPromoQuota(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="promo-service">Target Layanan</label>
+                <select
+                  id="promo-service"
+                  value={promoServiceType}
+                  onChange={(e) => {
+                    const next = e.target.value as "ALL" | "FLEX_FOOD" | "FLEX_RIDE" | "FLEX_SEND";
+                    setPromoServiceType(next);
+                    if (next !== "FLEX_FOOD") setPromoStoreId("");
+                  }}
+                >
+                  <option value="ALL">Semua Layanan (ALL)</option>
+                  <option value="FLEX_FOOD">FlexFood (Kuliner)</option>
+                  <option value="FLEX_RIDE">FlexRide (Motor &amp; Mobil)</option>
+                  <option value="FLEX_SEND">FlexSend (Titip Beli)</option>
+                </select>
+              </div>
+              {promoServiceType === "FLEX_FOOD" && (
+                <div className="form-group">
+                  <label htmlFor="promo-store">Restoran Khusus (Opsional — Deep-Link)</label>
+                  <select
+                    id="promo-store"
+                    value={promoStoreId}
+                    onChange={(e) => setPromoStoreId(e.target.value)}
+                  >
+                    <option value="">Semua Restoran FlexFood</option>
+                    {stores.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div className="form-group">
+                <label htmlFor="promo-banner">URL / Aset Banner Promo (Opsional)</label>
+                <input
+                  id="promo-banner"
+                  value={promoBannerUrl}
+                  onChange={(e) => setPromoBannerUrl(e.target.value)}
+                  placeholder="assets/images/banners/img_promo_1.jpg atau /uploads/..."
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="promo-desc">Deskripsi Singkat</label>
+                <input
+                  id="promo-desc"
+                  value={promoDesc}
+                  onChange={(e) => setPromoDesc(e.target.value)}
+                  placeholder="Syarat & ketentuan promo..."
+                />
+              </div>
+            </div>
+            <div>
+              <button type="submit" className="btn-primary">
+                Buat Promo Baru
+              </button>
+            </div>
+          </form>
+
+          <section className="panel table-panel directory-panel">
+            <div className="panel-head">
+              <div>
+                <h2>Daftar Kode Promo (`promotions`)</h2>
+                <p>Aktifkan, nonaktifkan, atau hapus voucher diskon layanan</p>
+              </div>
+              <span className="row-count">{promotions.length} promo</span>
+            </div>
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>KODE</th>
+                    <th>JUDUL &amp; DESKRIPSI</th>
+                    <th>LAYANAN / RESTO</th>
+                    <th>DISKON</th>
+                    <th>MIN. ORDER</th>
+                    <th>KUOTA</th>
+                    <th>STATUS</th>
+                    <th>AKSI</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {promotions.length ? (
+                    promotions.map((pr) => (
+                      <tr key={pr.id}>
+                        <td className="id-cell">{pr.code}</td>
+                        <td>
+                          <strong>{pr.title}</strong>
+                          {pr.description && (
+                            <>
+                              <br />
+                              <small>{pr.description}</small>
+                            </>
+                          )}
+                        </td>
+                        <td>
+                          <strong>{pr.service_type || "ALL"}</strong>
+                          {pr.store_name && (
+                            <>
+                              <br />
+                              <small>{pr.store_name}</small>
+                            </>
+                          )}
+                        </td>
+                        <td>
+                          {pr.discount_type === "PERCENTAGE" ? `${pr.discount_value}%` : rupiah(pr.discount_value)}
+                        </td>
+                        <td>{rupiah(pr.min_order_amount)}</td>
+                        <td>
+                          {pr.used_count} / {pr.quota}
+                        </td>
+                        <td>
+                          <Status status={pr.is_active ? "Aktif" : "Nonaktif"} />
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <button
+                              type="button"
+                              className={pr.is_active ? "btn-secondary" : "btn-success"}
+                              onClick={() => handleTogglePromo(pr)}
+                            >
+                              {pr.is_active ? "Nonaktifkan" : "Aktifkan"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-danger"
+                              aria-label={`Hapus promo ${pr.code}`}
+                              onClick={() => handleDeletePromo(pr)}
+                            >
+                              Hapus
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={8}>Belum ada promo terdaftar di database.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {subTab === "tourism" && (
+        <div className="registration-page">
+          <form className="card-box" onSubmit={handleCreateTourism}>
+            <div>
+              <h3>Tambah Destinasi Wisata Baru (`POST /v1/admin/tourism`)</h3>
+              <p>Destinasi aktif langsung tampil pada bagian Rekomendasi Wisata di Beranda customer_app.</p>
+            </div>
+            <div className="grid-2col">
+              <div className="form-group">
+                <label htmlFor="tourism-title">Nama Destinasi</label>
+                <input
+                  id="tourism-title"
+                  value={tourismTitle}
+                  onChange={(e) => setTourismTitle(e.target.value)}
+                  placeholder="Contoh: Pantai Ujong Blang"
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="tourism-location">Label Lokasi</label>
+                <input
+                  id="tourism-location"
+                  value={tourismLocation}
+                  onChange={(e) => setTourismLocation(e.target.value)}
+                  placeholder="Contoh: Banda Sakti, Lhokseumawe"
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="tourism-subtitle">Subjudul Singkat</label>
+                <input
+                  id="tourism-subtitle"
+                  value={tourismSubtitle}
+                  onChange={(e) => setTourismSubtitle(e.target.value)}
+                  placeholder="Contoh: Wisata Bahari & Sunset"
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="tourism-image">URL / Path Gambar</label>
+                <input
+                  id="tourism-image"
+                  value={tourismImage}
+                  onChange={(e) => setTourismImage(e.target.value)}
+                  placeholder="assets/images/wisata/wisata_rinjani.png atau /uploads/..."
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="tourism-lat">Latitude</label>
+                <input
+                  id="tourism-lat"
+                  type="number"
+                  step="any"
+                  value={tourismLat}
+                  onChange={(e) => setTourismLat(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="tourism-lng">Longitude</label>
+                <input
+                  id="tourism-lng"
+                  type="number"
+                  step="any"
+                  value={tourismLng}
+                  onChange={(e) => setTourismLng(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="tourism-order">Urutan Tampil</label>
+                <input
+                  id="tourism-order"
+                  type="number"
+                  value={tourismOrder}
+                  onChange={(e) => setTourismOrder(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="tourism-desc">Deskripsi Lengkap</label>
+                <input
+                  id="tourism-desc"
+                  value={tourismDesc}
+                  onChange={(e) => setTourismDesc(e.target.value)}
+                  placeholder="Deskripsi daya tarik dan layanan antar RideOn..."
+                />
+              </div>
+            </div>
+            <div>
+              <button type="submit" className="btn-primary">
+                Simpan Destinasi Wisata
+              </button>
+            </div>
+          </form>
+
+          <section className="panel table-panel directory-panel">
+            <div className="panel-head">
+              <div>
+                <h2>Daftar Destinasi Wisata (`tourism_destinations`)</h2>
+                <p>Kelola destinasi wisata yang direkomendasikan kepada pelanggan</p>
+              </div>
+              <span className="row-count">{tourism.length} destinasi</span>
+            </div>
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>URUTAN</th>
+                    <th>DESTINASI &amp; DESKRIPSI</th>
+                    <th>LOKASI &amp; KOORDINAT</th>
+                    <th>STATUS</th>
+                    <th>AKSI</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tourism.length ? (
+                    tourism.map((t) => (
+                      <tr key={t.id}>
+                        <td className="id-cell">#{t.sort_order}</td>
+                        <td>
+                          <strong>{t.title}</strong>
+                          {t.subtitle && (
+                            <>
+                              <br />
+                              <small>{t.subtitle}</small>
+                            </>
+                          )}
+                          {t.description && (
+                            <>
+                              <br />
+                              <small>{t.description}</small>
+                            </>
+                          )}
+                        </td>
+                        <td>
+                          <strong>{t.location_label || "-"}</strong>
+                          <br />
+                          <small>
+                            {t.lat}, {t.lng}
+                          </small>
+                        </td>
+                        <td>
+                          <Status status={t.is_active ? "Aktif" : "Nonaktif"} />
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <button
+                              type="button"
+                              className={t.is_active ? "btn-secondary" : "btn-success"}
+                              onClick={() => handleToggleTourism(t)}
+                            >
+                              {t.is_active ? "Nonaktifkan" : "Aktifkan"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-danger"
+                              aria-label={`Hapus wisata ${t.title}`}
+                              onClick={() => handleDeleteTourism(t)}
+                            >
+                              Hapus
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={5}>Belum ada destinasi wisata terdaftar di database.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
       )}
 

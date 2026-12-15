@@ -1,17 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/widgets/collapsible_map_sheet.dart';
+import '../shared/flexride_route_card.dart';
 
 class DriverSearchingView extends StatelessWidget {
   final String vehicleName;
   final int vehiclePrice;
+  final String pickupAddress;
   final String destination;
+  final double? distanceKm;
   final VoidCallback onCancel;
 
   const DriverSearchingView({
     super.key,
     required this.vehicleName,
     required this.vehiclePrice,
+    this.pickupAddress = 'lokasi penjemputanmu',
     required this.destination,
+    this.distanceKm,
     required this.onCancel,
   });
 
@@ -28,55 +34,104 @@ class DriverSearchingView extends StatelessWidget {
       left: 0,
       right: 0,
       bottom: 0,
-      child: ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      child: CollapsibleMapSheet(
+        expandedPadding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        collapsedPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        collapsedChild: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: const Color(0xFFC6BCFF).withValues(alpha: 0.85),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x1A000000),
-                blurRadius: 16,
-                offset: Offset(0, -4),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF5B36F5),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Mencari Driver ($vehicleName)...',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF1E143E),
+                      ),
+                    ),
+                    Text(
+                      'Rp ${_formatPrice(vehiclePrice)}'
+                      '${distanceKm != null && distanceKm! > 0 ? ' • ${distanceKm!.toStringAsFixed(1)} km' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.roboto(
+                        fontSize: 11,
+                        color: const Color(0xFF6B48FC),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: onCancel,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFE83535),
+                  side: BorderSide(
+                    color: const Color(0xFFE83535).withValues(alpha: 0.5),
+                  ),
+                  minimumSize: const Size(64, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                child: Text(
+                  'Batal',
+                  style: GoogleFonts.roboto(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             ],
           ),
-          child: Column(
+        ),
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Handle Bar
-            Container(
-              width: 44,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF828282),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-
             // Animated Dual Concentric Radar Icon
             Container(
-              width: 60,
-              height: 60,
+              width: 56,
+              height: 56,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(color: const Color(0xFF5B36F5), width: 3),
               ),
               child: Center(
                 child: Container(
-                  width: 38,
-                  height: 38,
+                  width: 34,
+                  height: 34,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(color: const Color(0xFF5B36F5), width: 2.5),
+                    border:
+                        Border.all(color: const Color(0xFF5B36F5), width: 2.5),
                   ),
                   child: Center(
                     child: Container(
-                      width: 18,
-                      height: 18,
+                      width: 16,
+                      height: 16,
                       decoration: const BoxDecoration(
                         color: Color(0xFF5B36F5),
                         shape: BoxShape.circle,
@@ -86,63 +141,41 @@ class DriverSearchingView extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
             // Title
             Text(
               'Menghubungkan ke Driver...',
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
-                fontSize: 18,
+                fontSize: 17,
                 fontWeight: FontWeight.w700,
                 color: const Color(0xFF1E143E),
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
 
-            // Subtitle
+            // Vehicle + Price Pill
             Text(
-              'Mencari Driver terdekat di sekitar Jl. Brawl\nMohon tunggu sebntar',
+              '$vehicleName • Rp ${_formatPrice(vehiclePrice)}',
               textAlign: TextAlign.center,
-              style: GoogleFonts.roboto(
+              style: GoogleFonts.poppins(
                 fontSize: 12.5,
-                fontWeight: FontWeight.w400,
-                color: const Color(0xFF4A4458),
-                height: 1.35,
-              ),
-            ),
-            const SizedBox(height: 22),
-
-            // Summary Info Pill Card
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x0A000000),
-                    blurRadius: 8,
-                    offset: Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Center(
-                child: Text(
-                  '$vehicleName Tujuan $destination Rp ${_formatPrice(vehiclePrice)}',
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF1E143E),
-                  ),
-                ),
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF5B36F5),
               ),
             ),
             const SizedBox(height: 14),
+
+            // Kartu Rute Jemput - Tujuan + KM
+            FlexRideRouteCard(
+              pickupText: pickupAddress.trim().isNotEmpty
+                  ? pickupAddress.trim()
+                  : 'Titik Penjemputan',
+              destinationText: destination,
+              distanceKm: distanceKm,
+              margin: const EdgeInsets.only(bottom: 12),
+            ),
 
             // Batalkan Pemesanan Button
             GestureDetector(
@@ -150,7 +183,7 @@ class DriverSearchingView extends StatelessWidget {
               onTap: onCancel,
               child: Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 14),
+                padding: const EdgeInsets.symmetric(vertical: 13),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(14),
@@ -175,7 +208,6 @@ class DriverSearchingView extends StatelessWidget {
           ],
         ),
       ),
-    ),
-  );
+    );
   }
 }

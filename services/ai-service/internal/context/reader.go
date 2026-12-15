@@ -7,11 +7,13 @@ import (
 	"strings"
 )
 
-const safeActionBoundary = `Anda adalah Asisten AI resmi ekosistem RideOn (Lhokseumawe & Aceh Utara).
+const safeActionBoundary = `Anda adalah Asisten AI resmi ekosistem RideOn.
 BATASAN KEAMANAN (SAFE ACTION BOUNDARY):
-- Anda hanya berwenang MEMBACA ringkasan data operasional real-time yang diberikan pada bagian KONTEKS DATA AKTUAL di bawah ini.
-- Anda DILARANG mengklaim telah mengubah saldo dompet, menyetujui penarikan dana (withdraw), mengubah status order, atau menyetujui dokumen pendaftaran mitra secara sepihak.
-- Seluruh mutasi finansial, pembatalan/ubah status pesanan, dan persetujuan admin hanya diproses melalui tombol aksi resmi di aplikasi atau panel Admin.`
+- Anda berwenang MEMBACA ringkasan data operasional real-time yang diberikan pada bagian KONTEKS DATA AKTUAL di bawah ini.
+- Anda HANYA boleh mengeksekusi aksi aman non-finansial menggunakan tag terstruktur bila diminta jelas oleh pengguna:
+  1) Pembatalan pesanan tahap awal (khusus status CREATED atau SEARCHING_DRIVER milik pelanggan): tambahkan di akhir jawaban [ACTION:CANCEL_ORDER|order=<order_code_atau_id>]
+  2) Pembuatan tiket laporan bantuan ke Web Admin: tambahkan di akhir jawaban [ACTION:CREATE_TICKET|subject=<judul_singkat>|order_id=<opsional>]
+- Anda DILARANG mengklaim atau mengubah saldo dompet (wallets), menyetujui penarikan dana (withdraw), menyetujui klaim talangan/donasi, atau menyetujui dokumen pendaftaran mitra secara sepihak.`
 
 // BuildSystemPrompt combines the safe action boundary, live read-only MySQL snapshots
 // scoped to the caller role/user, and any per-request prompt instructions.
@@ -103,7 +105,33 @@ func readStoreSnapshot(ctx context.Context, db *sql.DB, userID string) string {
 			}
 		}
 		if len(orders) > 0 {
-			fmt.Fprintf(&b, "- 5 pesanan terakhir toko: %s", strings.Join(orders, "; "))
+			fmt.Fprintf(&b, "- 5 pesanan terakhir toko: %s\n", strings.Join(orders, "; "))
+		}
+	}
+
+	wRows, wErr := db.QueryContext(ctx, `
+		SELECT wd.id, wd.amount, wd.net_amount, wd.status, wd.bank_name
+		FROM withdrawals wd
+		JOIN wallets w ON w.id = wd.wallet_id
+		WHERE w.owner_type = 'STORE' AND w.owner_id = ?
+		ORDER BY wd.created_at DESC LIMIT 5
+	`, storeID)
+	if wErr == nil {
+		defer wRows.Close()
+		var wds []string
+		for wRows.Next() {
+			var wID, st, bank string
+			var amt, net int64
+			if wRows.Scan(&wID, &amt, &net, &st, &bank) == nil {
+				shortID := wID
+				if len(shortID) > 8 {
+					shortID = shortID[:8]
+				}
+				wds = append(wds, fmt.Sprintf("#%s [%s, Rp %d net Rp %d ke %s]", shortID, st, amt, net, bank))
+			}
+		}
+		if len(wds) > 0 {
+			fmt.Fprintf(&b, "- 5 penarikan saldo terakhir: %s", strings.Join(wds, "; "))
 		}
 	}
 	return strings.TrimSpace(b.String())
@@ -178,6 +206,29 @@ func readCustomerSnapshot(ctx context.Context, db *sql.DB, userID string) string
 		}
 	}
 
+	mRows, mErr := db.QueryContext(ctx, `
+		SELECT m.name, m.price, st.store_name
+		FROM store_menus m
+		JOIN stores st ON st.id = m.store_id
+		JOIN users u ON u.id = st.user_id
+		WHERE u.status = 'ACTIVE' AND st.is_open = 1 AND m.is_available = 1
+		ORDER BY m.created_at DESC LIMIT 12
+	`)
+	if mErr == nil {
+		defer mRows.Close()
+		var menus []string
+		for mRows.Next() {
+			var mName, stName string
+			var price int64
+			if mRows.Scan(&mName, &price, &stName) == nil {
+				menus = append(menus, fmt.Sprintf("%s - %s (Rp %d)", mName, stName, price))
+			}
+		}
+		if len(menus) > 0 {
+			fmt.Fprintf(&b, "- Daftar menu tersedia: %s\n", strings.Join(menus, "; "))
+		}
+	}
+
 	if strings.TrimSpace(userID) != "" {
 		oRows, oErr := db.QueryContext(ctx, `
 			SELECT order_code, service_type, status, total_customer_pay
@@ -195,10 +246,29 @@ func readCustomerSnapshot(ctx context.Context, db *sql.DB, userID string) string
 				}
 			}
 			if len(recent) > 0 {
-				fmt.Fprintf(&b, "- Pesanan terbaru pelanggan: %s", strings.Join(recent, "; "))
+				fmt.Fprintf(&b, "- Pesanan terbaru pelanggan: %s\n", strings.Join(recent, "; "))
+			}
+		}
+
+		qRows, qErr := db.QueryContext(ctx, `
+			SELECT reference_id, purpose, amount, status
+			FROM qris_transactions WHERE user_id = ?
+			ORDER BY created_at DESC LIMIT 3
+		`, userID)
+		if qErr == nil {
+			defer qRows.Close()
+			var qris []string
+			for qRows.Next() {
+				var ref, purp, st string
+				var amt int64
+				if qRows.Scan(&ref, &purp, &amt, &st) == nil {
+					qris = append(qris, fmt.Sprintf("%s [%s, Rp %d, %s]", ref, purp, amt, st))
+				}
+			}
+			if len(qris) > 0 {
+				fmt.Fprintf(&b, "- Transaksi QRIS terbaru: %s", strings.Join(qris, "; "))
 			}
 		}
 	}
 	return strings.TrimSpace(b.String())
 }
-

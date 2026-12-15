@@ -2,7 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 
 /// Dialog Menunggu Verifikasi Email dari Gmail (Auto-reload Polling 3 Detik)
 class EmailVerificationDialog extends StatefulWidget {
@@ -36,14 +37,12 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
 
   Future<bool> _checkAndSave({bool isManual = false}) async {
     bool isVerified = false;
-    String? currentUid;
 
     if (widget.onCheckVerification != null) {
       isVerified = await widget.onCheckVerification!();
     } else {
       final currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser == null) return false;
-      currentUid = currentUser.uid;
 
       final targetEmailClean = widget.newEmail.trim().toLowerCase();
 
@@ -63,6 +62,7 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
       }
 
       // 2. Fallback Re-auth: HANYA saat user menekan tombol secara manual!
+      // Mencegah spam signInWithPassword berulang-ulang di background timer yang memicu Recaptcha rate-limit.
       if (!isVerified && isManual && widget.password != null && widget.password!.isNotEmpty) {
         try {
           final cred = await FirebaseAuth.instance.signInWithEmailAndPassword(
@@ -71,7 +71,6 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
           );
           if (cred.user != null) {
             isVerified = true;
-            currentUid = cred.user!.uid;
           }
         } catch (_) {}
       }
@@ -79,27 +78,28 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
 
     if (isVerified) {
       _timer?.cancel();
-
-      try {
-        final uid = currentUid ?? FirebaseAuth.instance.currentUser?.uid;
-        if (uid != null) {
-          await FirebaseFirestore.instance.collection('users').doc(uid).set({
-            'email': widget.newEmail,
-            'emailVerified': true,
-            'authEmail': widget.newEmail,
-            'updatedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
-        }
-      } catch (e) {
-        debugPrint('Firestore update error in dialog: $e');
+      if (widget.onCheckVerification == null || CustomerApiService().hasSession) {
+        unawaited(_persistVerifiedEmail());
       }
-
       if (mounted) {
         Navigator.of(context).pop(true);
       }
       return true;
     }
     return false;
+  }
+
+  Future<void> _persistVerifiedEmail() async {
+    final api = CustomerApiService();
+    if (api.hasSession && !CustomerApiService.enableLocalFallback) {
+      try {
+        await api.updateProfile(email: widget.newEmail);
+      } catch (_) {}
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('customer_user_email', widget.newEmail);
+    } catch (_) {}
   }
 
   void _startPolling() {
@@ -154,25 +154,33 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
             ),
           ),
           const SizedBox(height: 8),
-          Text.rich(
-            TextSpan(
-              style: GoogleFonts.roboto(
-                fontSize: 12,
-                color: const Color(0xFF17152B).withValues(alpha: 0.75),
-                height: 1.45,
-              ),
-              children: [
-                const TextSpan(text: 'Tautan verifikasi telah dikirim ke:\n'),
-                TextSpan(
-                  text: widget.newEmail,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const TextSpan(
-                  text: '\n\nSilakan periksa Kotak Masuk (Inbox) atau folder Spam pada akun Gmail Anda, lalu klik tautan verifikasi yang kami kirimkan.',
-                ),
-              ],
-            ),
+          Text(
+            'Kami telah mengirimkan tautan verifikasi ke:',
             textAlign: TextAlign.center,
+            style: GoogleFonts.roboto(
+              fontSize: 12,
+              color: const Color(0xFF6B6680),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            widget.newEmail,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.roboto(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF6B48FC),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Silakan periksa Kotak Masuk (Inbox) atau folder Spam pada akun Gmail Anda, lalu klik tautan verifikasi yang kami kirimkan.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.roboto(
+              fontSize: 11.5,
+              height: 1.4,
+              color: const Color(0xFF88849E),
+            ),
           ),
           const SizedBox(height: 18),
           Container(
@@ -210,6 +218,7 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
             ),
           ),
           const SizedBox(height: 16),
+          // Tombol Aksi Langsung: SAYA SUDAH VERIFIKASI DI GMAIL
           SizedBox(
             width: double.infinity,
             height: 42,

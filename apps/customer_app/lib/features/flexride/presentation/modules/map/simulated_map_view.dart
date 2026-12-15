@@ -3,7 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart' as latlong;
 
-class SimulatedMapView extends StatelessWidget {
+class SimulatedMapView extends StatefulWidget {
   final bool showRoute;
   final bool showDriver;
   final bool isArrived;
@@ -15,6 +15,9 @@ class SimulatedMapView extends StatelessWidget {
   final double? driverLng;
   final List<latlong.LatLng>? routePoints;
   final bool useLiveOsm;
+  final String? driverLabel;
+  final void Function(double lat, double lng)? onMapMoved;
+  final int cameraMoveTick;
 
   const SimulatedMapView({
     super.key,
@@ -29,33 +32,91 @@ class SimulatedMapView extends StatelessWidget {
     this.driverLng,
     this.routePoints,
     this.useLiveOsm = false,
+    this.driverLabel,
+    this.onMapMoved,
+    this.cameraMoveTick = 0,
   });
 
   @override
+  State<SimulatedMapView> createState() => _SimulatedMapViewState();
+}
+
+class _SimulatedMapViewState extends State<SimulatedMapView> {
+  final MapController _mapController = MapController();
+
+  bool _hasValidCoord(double? lat, double? lng) =>
+      lat != null && lng != null && (lat != 0 || lng != 0);
+
+  @override
+  void didUpdateWidget(covariant SimulatedMapView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.useLiveOsm) return;
+
+    final pickupChanged = widget.pickupLat != oldWidget.pickupLat ||
+        widget.pickupLng != oldWidget.pickupLng;
+    final dropoffChanged = widget.dropoffLat != oldWidget.dropoffLat ||
+        widget.dropoffLng != oldWidget.dropoffLng;
+    final tickChanged = widget.cameraMoveTick != oldWidget.cameraMoveTick;
+
+    if ((tickChanged || pickupChanged || dropoffChanged) &&
+        (_hasValidCoord(widget.pickupLat, widget.pickupLng) ||
+            _hasValidCoord(widget.dropoffLat, widget.dropoffLng))) {
+      final newCenter = _hasValidCoord(widget.pickupLat, widget.pickupLng)
+          ? latlong.LatLng(widget.pickupLat!, widget.pickupLng!)
+          : latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        try {
+          _mapController.move(newCenter, 15.0);
+        } catch (_) {}
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (useLiveOsm) {
-      final pickup = latlong.LatLng(pickupLat ?? 5.2041, pickupLng ?? 97.0638);
-      final dropoff =
-          latlong.LatLng(dropoffLat ?? 5.2015, dropoffLng ?? 97.0619);
-      final driver = latlong.LatLng(
-        driverLat ?? (isArrived ? pickup.latitude : 5.2030),
-        driverLng ?? (isArrived ? pickup.longitude : 97.0628),
-      );
-      final polyline = (routePoints != null && routePoints!.isNotEmpty)
-          ? routePoints!
-          : [pickup, dropoff];
+    if (widget.useLiveOsm) {
+      final hasPickup = _hasValidCoord(widget.pickupLat, widget.pickupLng);
+      final hasDropoff = _hasValidCoord(widget.dropoffLat, widget.dropoffLng);
+      final hasDriver = _hasValidCoord(widget.driverLat, widget.driverLng);
+      final center = hasPickup
+          ? latlong.LatLng(widget.pickupLat!, widget.pickupLng!)
+          : (hasDropoff
+              ? latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!)
+              : const latlong.LatLng(-2.5, 118.0));
+      final pickup =
+          hasPickup ? latlong.LatLng(widget.pickupLat!, widget.pickupLng!) : null;
+      final dropoff = hasDropoff
+          ? latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!)
+          : null;
+      final driver = hasDriver
+          ? latlong.LatLng(widget.driverLat!, widget.driverLng!)
+          : (widget.isArrived && pickup != null ? pickup : null);
+      final polyline =
+          (widget.routePoints != null && widget.routePoints!.isNotEmpty)
+              ? widget.routePoints!
+              : (pickup != null && dropoff != null
+                  ? [pickup, dropoff]
+                  : const <latlong.LatLng>[]);
 
       return FlutterMap(
+        mapController: _mapController,
         options: MapOptions(
-          initialCenter: pickup,
-          initialZoom: 14.5,
+          initialCenter: center,
+          initialZoom: hasPickup || hasDropoff ? 14.5 : 5.0,
+          onPositionChanged: (camera, hasGesture) {
+            if (hasGesture) {
+              widget.onMapMoved
+                  ?.call(camera.center.latitude, camera.center.longitude);
+            }
+          },
         ),
         children: [
           TileLayer(
             urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
             userAgentPackageName: 'app.rideons.customer',
           ),
-          if (showRoute)
+          if (widget.showRoute && polyline.length >= 2)
             PolylineLayer(
               polylines: [
                 Polyline(
@@ -67,27 +128,29 @@ class SimulatedMapView extends StatelessWidget {
             ),
           MarkerLayer(
             markers: [
-              Marker(
-                point: pickup,
-                width: 36,
-                height: 36,
-                child: const Icon(
-                  Icons.location_on_rounded,
-                  color: Color(0xFF27AE60),
-                  size: 32,
+              if (pickup != null)
+                Marker(
+                  point: pickup,
+                  width: 36,
+                  height: 36,
+                  child: const Icon(
+                    Icons.location_on_rounded,
+                    color: Color(0xFF27AE60),
+                    size: 32,
+                  ),
                 ),
-              ),
-              Marker(
-                point: dropoff,
-                width: 36,
-                height: 36,
-                child: const Icon(
-                  Icons.location_pin,
-                  color: Color(0xFFEB5757),
-                  size: 32,
+              if (dropoff != null)
+                Marker(
+                  point: dropoff,
+                  width: 36,
+                  height: 36,
+                  child: const Icon(
+                    Icons.location_pin,
+                    color: Color(0xFFEB5757),
+                    size: 32,
+                  ),
                 ),
-              ),
-              if (showDriver)
+              if (widget.showDriver && driver != null)
                 Marker(
                   point: driver,
                   width: 36,
@@ -148,7 +211,7 @@ class SimulatedMapView extends StatelessWidget {
               children: [
                 Icon(Icons.location_pin, color: Color(0xFFEB5757), size: 28),
                 Text(
-                  'Kota Krukuh',
+                  'Tujuan Pengantaran',
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
@@ -160,10 +223,10 @@ class SimulatedMapView extends StatelessWidget {
           ),
 
           // Driver Moving Marker
-          if (showDriver)
+          if (widget.showDriver)
             Positioned(
-              left: isArrived ? 100 : 130,
-              top: isArrived ? 195 : 140,
+              left: widget.isArrived ? 100 : 130,
+              top: widget.isArrived ? 195 : 140,
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -178,7 +241,9 @@ class SimulatedMapView extends StatelessWidget {
                         color: Colors.white, size: 12),
                     const SizedBox(width: 4),
                     Text(
-                      isArrived ? 'Driver Sampai' : 'Pikri (3 mnt)',
+                      widget.isArrived
+                          ? 'Driver Sampai'
+                          : (widget.driverLabel ?? 'Driver Menuju Lokasi'),
                       style: GoogleFonts.roboto(
                         fontSize: 9.5,
                         fontWeight: FontWeight.w700,

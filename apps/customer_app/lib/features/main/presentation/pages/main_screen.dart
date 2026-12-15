@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../aktivitas/presentation/pages/aktivitas_screen.dart';
 import '../../../../core/services/customer_api_service.dart';
 import '../../../auth/presentation/pages/login_screen.dart';
@@ -12,9 +11,9 @@ import '../../../flexsend/presentation/pages/flexsend_screen.dart';
 import '../../../home/presentation/pages/beranda_screen.dart';
 import '../../../home/presentation/pages/global_search_screen.dart';
 import '../../../pengaturan/presentation/pages/pengaturan_akun_screen.dart';
-import '../widgets/custom_bottom_nav_bar.dart';
+import '../modules/navigation/custom_bottom_nav_bar.dart';
 
-export '../widgets/custom_bottom_nav_bar.dart';
+export '../modules/navigation/custom_bottom_nav_bar.dart';
 
 /// MainScreen containing the BottomNavigationBar strictly matching Figma:
 /// - Tab 0: Beranda
@@ -39,6 +38,10 @@ class _MainScreenState extends State<MainScreen> {
   late int _currentIndex;
   String? _userName;
   String? _photoUrl;
+  int _favoritRefreshTick = 0;
+  int _aktivitasRefreshTick = 0;
+  int _chatRefreshTick = 0;
+  bool _isRedirectingUnauthorized = false;
 
   bool get _isLoggedIn {
     if (widget.isLoggedIn != null) return widget.isLoggedIn!;
@@ -54,52 +57,80 @@ class _MainScreenState extends State<MainScreen> {
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
-    _loadUserData();
+    CustomerApiService.unauthorizedSessionNotifier
+        .addListener(_onUnauthorizedSession);
+    _loadUserData(notify: false);
   }
 
-  void _loadUserData() {
+  @override
+  void dispose() {
+    CustomerApiService.unauthorizedSessionNotifier
+        .removeListener(_onUnauthorizedSession);
+    super.dispose();
+  }
+
+  void _onUnauthorizedSession() {
+    _handleUnauthorizedSession();
+  }
+
+  Future<void> _handleUnauthorizedSession() async {
+    if (_isRedirectingUnauthorized || !mounted) return;
+    _isRedirectingUnauthorized = true;
+    await CustomerApiService().logout();
+    try {
+      await FirebaseAuth.instance.signOut();
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
+  }
+
+  void _loadUserData({bool notify = true}) {
     final api = CustomerApiService();
     if (api.hasSession) {
-      _userName = api.cachedUserName ?? _userName;
+      final nextName = api.cachedUserName ?? _userName;
       final cachedAvt = api.cachedAvatarUrl;
-      if (cachedAvt != null && cachedAvt.isNotEmpty) {
-        _photoUrl = api.resolveUrl(cachedAvt);
+      final nextPhoto = (cachedAvt != null && cachedAvt.isNotEmpty)
+          ? api.resolveUrl(cachedAvt)
+          : _photoUrl;
+      if (notify && mounted) {
+        setState(() {
+          _userName = nextName;
+          _photoUrl = nextPhoto;
+        });
+      } else {
+        _userName = nextName;
+        _photoUrl = nextPhoto;
       }
       api.getMe().then<void>((u) {
         if (!mounted) return;
         setState(() {
           _userName = u.name;
           _photoUrl =
-              u.avatarUrl.isNotEmpty ? api.resolveUrl(u.avatarUrl) : _photoUrl;
+              u.avatarUrl.isNotEmpty ? api.resolveUrl(u.avatarUrl) : null;
         });
-      }).catchError((_) {});
+      }).catchError((Object err) {
+        if (err is CustomerApiException && err.statusCode == 401) {
+          _handleUnauthorizedSession();
+        }
+      });
       return;
     }
 
     try {
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
-        setState(() {
+        if (notify && mounted) {
+          setState(() {
+            _userName = user.displayName;
+            _photoUrl = user.photoURL;
+          });
+        } else {
           _userName = user.displayName;
           _photoUrl = user.photoURL;
-        });
-
-        FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .snapshots()
-            .listen((doc) {
-          if (doc.exists && mounted) {
-            final data = doc.data()!;
-            setState(() {
-              _userName = data['name'] ?? _userName;
-              final pUrl = data['photoUrl'] as String?;
-              if (pUrl != null && pUrl.isNotEmpty) {
-                _photoUrl = pUrl;
-              }
-            });
-          }
-        });
+        }
       }
     } catch (_) {}
   }
@@ -157,6 +188,7 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: IndexedStack(
         index: _currentIndex,
         children: [
@@ -173,12 +205,23 @@ class _MainScreenState extends State<MainScreen> {
                 MaterialPageRoute(
                   builder: (context) => FlexFoodScreen(
                     initialState: FlexFoodState.grid,
+                    initialStoreId:
+                        food.storeId.isNotEmpty ? food.storeId : null,
                     initialFood: {
+                      'menuId': food.menuId,
+                      'storeId': food.storeId,
                       'title': food.title,
                       'desc': food.description,
-                      'resto': food.description,
+                      'resto': food.storeName.isNotEmpty
+                          ? food.storeName
+                          : food.description,
+                      'category': food.category,
                       'price': food.price,
+                      'priceInt': food.priceInt,
                       'image': food.imageAsset,
+                      'customizationJson': food.customizationJson,
+                      'storeLat': food.storeLat,
+                      'storeLng': food.storeLng,
                     },
                   ),
                 ),
@@ -186,13 +229,27 @@ class _MainScreenState extends State<MainScreen> {
             },
           ),
           FavoritScreen(
+            refreshTick: _favoritRefreshTick,
             onBack: () => setState(() => _currentIndex = 0),
-            onSelectFood: (_) => _onServiceTap(1),
+            onSelectFood: (food) {
+              final sid = (food['storeId'] ?? '').toString();
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (context) => FlexFoodScreen(
+                    initialState: FlexFoodState.grid,
+                    initialStoreId: sid.isNotEmpty ? sid : null,
+                    initialFood: food,
+                  ),
+                ),
+              );
+            },
           ),
           AktivitasScreen(
+            refreshTick: _aktivitasRefreshTick,
             onBack: () => setState(() => _currentIndex = 0),
           ),
           ChatScreen(
+            refreshTick: _chatRefreshTick,
             initialShowDetail: false,
             onBack: () => setState(() => _currentIndex = 0),
           ),
@@ -201,8 +258,12 @@ class _MainScreenState extends State<MainScreen> {
       bottomNavigationBar: CustomBottomNavBar(
         currentIndex: _currentIndex,
         onTap: (index) {
+          FocusManager.instance.primaryFocus?.unfocus();
           setState(() {
             _currentIndex = index;
+            if (index == 1) _favoritRefreshTick++;
+            if (index == 2) _aktivitasRefreshTick++;
+            if (index == 3) _chatRefreshTick++;
           });
         },
       ),

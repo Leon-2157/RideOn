@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../services/toko_push_service.dart';
 import '../widgets/toko_bottom_nav.dart';
 import 'home/toko_home_screen.dart';
 import 'orders/toko_orders_screen.dart';
@@ -17,6 +19,26 @@ class MainTokoScreen extends StatefulWidget {
 
 class _MainTokoScreenState extends State<MainTokoScreen> {
   int _currentIndex = 0;
+  StreamSubscription<Map<String, dynamic>>? _pushSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _pushSub = TokoPushService.instance.events.listen((payload) {
+      if (!mounted) return;
+      final title = (payload['title'] ?? 'Notifikasi Toko').toString();
+      final body = (payload['body'] ?? 'Ada pembaruan pesanan untuk toko Anda.').toString();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$title: $body')),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _pushSub?.cancel();
+    super.dispose();
+  }
 
   void _onTabTapped(int index) {
     setState(() {

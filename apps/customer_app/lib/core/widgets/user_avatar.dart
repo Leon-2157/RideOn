@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 
 /// Reusable User Avatar Component for RideOn
 /// Strictly adheres to Figma circular styling with white border.
@@ -107,6 +108,18 @@ class UserAvatar extends StatelessWidget {
       } else if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
         imageContent = Image.network(
           trimmed,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) => _buildPlaceholder(),
+        );
+      } else if (trimmed.startsWith('/uploads/') ||
+          trimmed.startsWith('uploads/')) {
+        final resolvedUrl = CustomerApiService().resolveUrl(
+          trimmed.startsWith('/') ? trimmed : '/$trimmed',
+        );
+        imageContent = Image.network(
+          resolvedUrl,
           width: size,
           height: size,
           fit: BoxFit.cover,

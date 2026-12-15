@@ -1522,9 +1522,10 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (context) => const ChatDetailScreen(
+                      builder: (context) => ChatDetailScreen(
                         customerName: 'Fikri',
                         avatarInitials: 'F',
+                        orderId: widget.orderId,
                       ),
                     ),
                   );

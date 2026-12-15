@@ -270,21 +270,35 @@ class _ClaimDonationScreenState extends State<ClaimDonationScreen> {
     if (DriverApiService().hasSession &&
         widget.claimId != null &&
         widget.claimId!.isNotEmpty) {
+      if (widget.donationRecipient.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nama panti asuhan penerima donasi wajib diisi.')),
+        );
+        return;
+      }
+      if (_donationPhotoPath == null || !File(_donationPhotoPath!).existsSync()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Foto bukti penyerahan donasi wajib diunggah.')),
+        );
+        return;
+      }
       try {
-        var donationUrl = 'mock://donation.jpg';
-        if (_donationPhotoPath != null &&
-            File(_donationPhotoPath!).existsSync()) {
-          donationUrl = await DriverApiService().uploadDocument(
-            _donationPhotoPath!,
-            category: 'talangan_donation',
-          );
-        }
+        final donationUrl = await DriverApiService().uploadDocument(
+          _donationPhotoPath!,
+          category: 'talangan_donation',
+        );
         await DriverApiService().submitTalanganDonation(
           claimId: widget.claimId!,
-          orphanageName: widget.donationRecipient,
+          orphanageName: widget.donationRecipient.trim(),
           donationPhotoUrl: donationUrl,
         );
-      } catch (_) {}
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal mengirim bukti donasi: $e')),
+        );
+        return;
+      }
       if (!mounted) return;
     }
     showDialog(

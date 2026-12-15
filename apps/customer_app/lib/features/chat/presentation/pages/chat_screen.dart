@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import '../modules/call/voice_call_overlay.dart';
 import '../modules/conversation/chat_input_bar.dart';
@@ -17,7 +21,13 @@ class ChatScreen extends StatefulWidget {
   final bool initialShowDetail;
   final bool isCustomerService;
   final String? orderId;
+  final String? driverId;
+  final String? driverName;
+  final String? driverAvatarUrl;
+  final String? driverVehicleInfo;
+  final String? orderStatus;
   final VoidCallback? onBack;
+  final int refreshTick;
 
   const ChatScreen({
     super.key,
@@ -25,7 +35,13 @@ class ChatScreen extends StatefulWidget {
     this.initialShowDetail = true,
     this.isCustomerService = false,
     this.orderId,
+    this.driverId,
+    this.driverName,
+    this.driverAvatarUrl,
+    this.driverVehicleInfo,
+    this.orderStatus,
     this.onBack,
+    this.refreshTick = 0,
   });
 
   @override
@@ -37,16 +53,49 @@ class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
 
-  late final List<Map<String, dynamic>> _messages;
+  late List<Map<String, dynamic>> _messages;
   late List<String> _quickReplies;
+  StreamSubscription<DatabaseEvent>? _rtdbChatSub;
+  StreamSubscription<DatabaseEvent>? _rtdbDriverPresenceSub;
+  StreamSubscription<DatabaseEvent>? _rtdbDriverLocationSub;
   bool _isWaitingAiReply = false;
   bool _isEscalatingTicket = false;
-  bool _isLoadingQuickReplies = false;
+
+  // Live inbox & driver presence state
+  List<CustomerOrder> _inboxDriverOrders = [];
+  bool _isLoadingInbox = false;
+  String? _resolvedDriverId;
+  String? _resolvedDriverName;
+  String? _resolvedDriverAvatarUrl;
+  String? _resolvedDriverVehicleInfo;
+  String? _resolvedOrderStatus;
+  bool _presenceOnline = false;
+  bool _locationOnline = false;
+
+  bool get _isDriverOnline => _presenceOnline || _locationOnline;
+
+  bool get _isOrderClosed {
+    final st = (_resolvedOrderStatus ?? '').toUpperCase();
+    return st == 'COMPLETED' || st == 'CANCELLED';
+  }
+
+  bool get _canCallDriver {
+    if (CustomerApiService.enableLocalFallback) return true;
+    return !widget.isCustomerService &&
+        (widget.orderId ?? '').isNotEmpty &&
+        _isDriverOnline &&
+        !_isOrderClosed;
+  }
 
   @override
   void initState() {
     super.initState();
     _showDetail = widget.initialShowDetail || widget.showBackButton;
+    _resolvedDriverId = widget.driverId;
+    _resolvedDriverName = widget.driverName;
+    _resolvedDriverAvatarUrl = widget.driverAvatarUrl;
+    _resolvedDriverVehicleInfo = widget.driverVehicleInfo;
+    _resolvedOrderStatus = widget.orderStatus;
 
     if (widget.isCustomerService) {
       _messages = [
@@ -63,7 +112,23 @@ class _ChatScreenState extends State<ChatScreen> {
         'Metode Pembayaran',
         'Hubungi Tim Teknis',
       ];
+    } else if (!CustomerApiService.enableLocalFallback) {
+      _messages = [];
+      _quickReplies = [
+        'Sudah di titik jemput',
+        'Mohon ditunggu sebentar',
+        'Terima kasih kak',
+      ];
+      if (!_showDetail) {
+        _loadLiveInboxOrders();
+      } else if (widget.orderId != null && widget.orderId!.isNotEmpty) {
+        _initLiveOrderChat(widget.orderId!);
+      }
+      if ((_resolvedDriverId ?? '').isNotEmpty) {
+        _subscribeDriverPresence(_resolvedDriverId!);
+      }
     } else {
+      _presenceOnline = true;
       _messages = [
         {
           'sender': 'driver',
@@ -111,7 +176,185 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant ChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTick != widget.refreshTick &&
+        !CustomerApiService.enableLocalFallback &&
+        !_showDetail) {
+      _loadLiveInboxOrders();
+    }
+  }
+
+  Future<void> _loadLiveInboxOrders() async {
+    final api = CustomerApiService();
+    if (!api.hasSession || CustomerApiService.enableLocalFallback) return;
+    if (mounted) setState(() => _isLoadingInbox = true);
+    try {
+      final orders = await api.getMyOrders();
+      if (!mounted) return;
+      final withDriver =
+          orders.where((o) => o.driverId.trim().isNotEmpty).toList();
+      setState(() {
+        _inboxDriverOrders = withDriver;
+        _isLoadingInbox = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingInbox = false);
+    }
+  }
+
+  void _subscribeDriverPresence(String driverId) {
+    if (driverId.isEmpty || Firebase.apps.isEmpty) return;
+    _rtdbDriverPresenceSub?.cancel();
+    _rtdbDriverLocationSub?.cancel();
+    try {
+      _rtdbDriverPresenceSub = FirebaseDatabase.instance
+          .ref('driver_presence/$driverId')
+          .onValue
+          .listen((event) {
+        if (!mounted) return;
+        final val = event.snapshot.value;
+        bool online = false;
+        if (val is bool) {
+          online = val;
+        } else if (val is Map) {
+          final m = Map<String, dynamic>.from(val);
+          online = m['online'] == true ||
+              m['is_online'] == true ||
+              (m['status']?.toString().toUpperCase() == 'ONLINE');
+        }
+        setState(() => _presenceOnline = online);
+      });
+
+      _rtdbDriverLocationSub = FirebaseDatabase.instance
+          .ref('driver_locations/$driverId')
+          .onValue
+          .listen((event) {
+        if (!mounted) return;
+        final val = event.snapshot.value;
+        bool online = false;
+        if (val is Map) {
+          final m = Map<String, dynamic>.from(val);
+          final updatedAt = m['updated_at'] ?? m['timestamp'];
+          bool recent = true;
+          if (updatedAt is int) {
+            final ageMs =
+                DateTime.now().millisecondsSinceEpoch - updatedAt;
+            recent = ageMs.abs() < const Duration(minutes: 5).inMilliseconds;
+          }
+          final onlineFlag = m['is_online'] ?? m['online'];
+          online =
+              onlineFlag is bool ? onlineFlag : (m.containsKey('lat') && recent);
+        }
+        if (online != _locationOnline) {
+          setState(() => _locationOnline = online);
+        }
+      });
+    } catch (_) {}
+  }
+
+  String _formatTimestamp(String? createdAt, int? millis) {
+    DateTime? dt = createdAt != null && createdAt.isNotEmpty
+        ? DateTime.tryParse(createdAt)
+        : null;
+    if (dt == null && millis != null) {
+      dt = DateTime.fromMillisecondsSinceEpoch(millis);
+    }
+    if (dt == null) return 'Sekarang';
+    final local = dt.toLocal();
+    return '${local.hour.toString().padLeft(2, '0')}.${local.minute.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _initLiveOrderChat(String orderId) async {
+    final api = CustomerApiService();
+    if (api.hasSession) {
+      try {
+        if ((_resolvedDriverId ?? '').isEmpty ||
+            (_resolvedDriverName ?? '').isEmpty) {
+          final order = await api.getOrder(orderId);
+          if (mounted) {
+            setState(() {
+              _resolvedDriverId = order.driverId;
+              _resolvedDriverName = order.driverName;
+              _resolvedDriverAvatarUrl = order.driverAvatarUrl;
+              final parts = <String>[
+                if (order.driverVehicleBrand.isNotEmpty)
+                  order.driverVehicleBrand,
+                if (order.driverPlate.isNotEmpty) order.driverPlate,
+              ];
+              _resolvedDriverVehicleInfo = parts.join(' • ');
+              _resolvedOrderStatus = order.status;
+            });
+            if (order.driverId.isNotEmpty) {
+              _subscribeDriverPresence(order.driverId);
+            }
+          }
+        }
+      } catch (_) {}
+
+      try {
+        final rows = await api.getOrderMessages(orderId);
+        if (mounted) {
+          setState(() {
+            _messages = rows
+                .map((m) => <String, dynamic>{
+                      'sender': m.isFromCustomer ? 'user' : 'driver',
+                      'text': m.message,
+                      'time': _formatTimestamp(m.createdAt, null),
+                    })
+                .toList();
+          });
+        }
+      } catch (_) {}
+    }
+
+    if (Firebase.apps.isEmpty) return;
+    try {
+      _rtdbChatSub = FirebaseDatabase.instance
+          .ref('order_chats/$orderId')
+          .orderByChild('timestamp')
+          .onValue
+          .listen((event) {
+        final raw = event.snapshot.value;
+        if (raw is! Map || !mounted) return;
+        final list = <Map<String, dynamic>>[];
+        raw.forEach((_, v) {
+          if (v is Map) list.add(Map<String, dynamic>.from(v));
+        });
+        int resolveOrderMsgEpochMs(Map<String, dynamic> m) {
+          final ts = m['timestamp'];
+          if (ts is num && ts > 0) return ts.toInt();
+          final parsed = DateTime.tryParse((m['created_at'] ?? '').toString());
+          return parsed?.millisecondsSinceEpoch ?? 0;
+        }
+        list.sort((a, b) =>
+            resolveOrderMsgEpochMs(a).compareTo(resolveOrderMsgEpochMs(b)));
+        if (list.isNotEmpty) {
+          setState(() {
+            _messages = list
+                .map((m) => <String, dynamic>{
+                      'sender': (m['sender_role'] ?? '').toString().toUpperCase() ==
+                              'CUSTOMER'
+                          ? 'user'
+                          : 'driver',
+                      'text': (m['message'] ?? m['text'] ?? '').toString(),
+                      'time': _formatTimestamp(
+                        m['created_at']?.toString(),
+                        m['timestamp'] is num ? (m['timestamp'] as num).toInt() : null,
+                      ),
+                    })
+                .toList();
+          });
+        }
+      });
+    } catch (_) {}
+  }
+
+  @override
   void dispose() {
+    _rtdbChatSub?.cancel();
+    _rtdbDriverPresenceSub?.cancel();
+    _rtdbDriverLocationSub?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -139,6 +382,17 @@ class _ChatScreenState extends State<ChatScreen> {
         );
       }
     });
+
+    if (!widget.isCustomerService &&
+        widget.orderId != null &&
+        widget.orderId!.isNotEmpty &&
+        CustomerApiService().hasSession &&
+        !CustomerApiService.enableLocalFallback) {
+      CustomerApiService()
+          .sendOrderMessage(orderId: widget.orderId!, message: text)
+          .catchError((_) => OrderChatMessage(senderRole: 'CUSTOMER', message: text));
+      return;
+    }
 
     if (widget.isCustomerService &&
         CustomerApiService().hasSession &&
@@ -212,32 +466,8 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _fetchAiQuickReplies() async {
-    if (_isLoadingQuickReplies) return;
-    setState(() => _isLoadingQuickReplies = true);
-    try {
-      final api = CustomerApiService();
-      final reply = await api.aiChat(
-        sessionId: 'qr_${api.cachedUserId ?? 'guest'}',
-        message:
-            'Berikan 3 balasan singkat Bahasa Indonesia (pisahkan dengan |) untuk customer menjawab driver ojol/kurir.',
-      );
-      final parsed = reply
-          .split('|')
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty && s.length <= 45)
-          .take(3)
-          .toList();
-      if (mounted && parsed.isNotEmpty) {
-        setState(() => _quickReplies = parsed);
-      }
-    } catch (_) {
-    } finally {
-      if (mounted) setState(() => _isLoadingQuickReplies = false);
-    }
-  }
-
   void _showCallModal() {
+    if (!_canCallDriver) return;
     showGeneralDialog(
       context: context,
       barrierDismissible: true,
@@ -245,7 +475,13 @@ class _ChatScreenState extends State<ChatScreen> {
       barrierColor: Colors.black.withValues(alpha: 0.35),
       transitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (dialogContext, anim1, anim2) {
-        return VoiceCallOverlay(orderId: widget.orderId);
+        return VoiceCallOverlay(
+          orderId: widget.orderId,
+          peerName: (_resolvedDriverName ?? '').isNotEmpty
+              ? '${_resolvedDriverName!} (Driver)'
+              : null,
+          peerAvatarUrl: _resolvedDriverAvatarUrl,
+        );
       },
     );
   }
@@ -255,6 +491,28 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!_showDetail) {
       return ChatInboxView(
         onBack: widget.onBack,
+        driverOrders: _inboxDriverOrders,
+        isLoading: _isLoadingInbox,
+        onOpenOrderConversation: (order) {
+          final vehicleParts = <String>[
+            if (order.driverVehicleBrand.isNotEmpty) order.driverVehicleBrand,
+            if (order.driverPlate.isNotEmpty) order.driverPlate,
+          ];
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (context) => ChatScreen(
+                showBackButton: true,
+                initialShowDetail: true,
+                orderId: order.id,
+                driverId: order.driverId,
+                driverName: order.driverName,
+                driverAvatarUrl: order.driverAvatarUrl,
+                driverVehicleInfo: vehicleParts.join(' • '),
+                orderStatus: order.status,
+              ),
+            ),
+          );
+        },
         onOpenConversation: () {
           Navigator.of(context).push(
             MaterialPageRoute(
@@ -281,12 +539,32 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     }
 
+    final String? driverSubtitle = widget.isCustomerService
+        ? null
+        : (CustomerApiService.enableLocalFallback
+            ? null
+            : (_isOrderClosed
+                ? 'Pesanan Selesai'
+                : (_isDriverOnline
+                    ? ((_resolvedDriverVehicleInfo ?? '').isNotEmpty
+                        ? 'Online • $_resolvedDriverVehicleInfo'
+                        : 'Online')
+                    : 'Offline')));
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: Column(
         children: [
           ConversationHeader(
             isCustomerService: widget.isCustomerService,
+            customTitle: !widget.isCustomerService &&
+                    (_resolvedDriverName ?? '').isNotEmpty
+                ? '${_resolvedDriverName!} (Driver)'
+                : null,
+            customSubtitle: driverSubtitle,
+            avatarUrl: _resolvedDriverAvatarUrl,
+            isOnline: widget.isCustomerService ? true : _isDriverOnline,
+            canCall: _canCallDriver,
             onBack: () {
               if (widget.showBackButton) {
                 Navigator.of(context).pop();
@@ -294,6 +572,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 setState(() {
                   _showDetail = false;
                 });
+                _loadLiveInboxOrders();
               }
             },
             onCall: _showCallModal,
@@ -368,28 +647,6 @@ class _ChatScreenState extends State<ChatScreen> {
                       fontWeight: FontWeight.w600,
                       color: const Color(0xFF6B48FC),
                     ),
-                  ),
-                ),
-              ),
-            ),
-
-          if (!widget.isCustomerService &&
-              CustomerApiService().hasSession &&
-              !CustomerApiService.enableLocalFallback)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  key: const ValueKey('btn_ai_quick_replies'),
-                  onPressed:
-                      _isLoadingQuickReplies ? null : _fetchAiQuickReplies,
-                  icon: const Icon(Icons.auto_awesome_rounded, size: 14),
-                  label: Text(
-                    _isLoadingQuickReplies
-                        ? 'Menyiapkan Saran...'
-                        : 'Saran Balasan AI',
-                    style: GoogleFonts.roboto(fontSize: 11),
                   ),
                 ),
               ),

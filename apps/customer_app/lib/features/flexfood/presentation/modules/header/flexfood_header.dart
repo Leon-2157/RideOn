@@ -45,6 +45,24 @@ class FlexFoodHeader extends StatelessWidget {
           child: Stack(
             alignment: Alignment.center,
             children: [
+              // Title FlexFood Center Tengah (Horizontal & Vertikal)
+              if (title.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 60),
+                  child: Center(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF1E143E),
+                      ),
+                    ),
+                  ),
+                ),
+
               // Tombol Back Squircle presisi Figma
               Positioned(
                 left: 16,
@@ -72,19 +90,6 @@ class FlexFoodHeader extends StatelessWidget {
                   ),
                 ),
               ),
-
-              // Title FlexFood Center Tengah (Horizontal & Vertikal)
-              if (title.isNotEmpty)
-                Center(
-                  child: Text(
-                    title,
-                    style: GoogleFonts.poppins(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF1E143E),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),

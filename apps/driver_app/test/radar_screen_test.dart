@@ -166,8 +166,8 @@ void main() {
       expect(find.text('16 Detik'), findsOneWidget);
       expect(find.text('M.Topik'), findsOneWidget);
       expect(find.text('Ongkir: Rp 35.000'), findsOneWidget);
-      expect(find.textContaining('Titik jemput : Jl.Seulawah no 10 PIM'), findsOneWidget);
-      expect(find.textContaining('Tujuan: Suzuya Mall Lhokseumawe'), findsOneWidget);
+      expect(find.textContaining('Titik jemput : Titik Jemput Pelanggan'), findsOneWidget);
+      expect(find.textContaining('Tujuan: Tujuan Pelanggan'), findsOneWidget);
       expect(find.text('Klik Maps'), findsNWidgets(2));
       expect(
         find.text('Jarak Jemput: 2.9km Jarak Antar: 18 km Estimasi: 25 mnt'),
@@ -233,12 +233,12 @@ void main() {
       // Tap tombol Klik Maps titik jemput
       await tester.tap(find.byKey(const Key('btn_maps_pickup')));
       await tester.pumpAndSettle();
-      expect(openedMaps, contains('Jl.Seulawah no 10 PIM'));
+      expect(openedMaps, contains('Titik Jemput Pelanggan'));
 
       // Tap tombol Klik Maps tujuan
       await tester.tap(find.byKey(const Key('btn_maps_destination')));
       await tester.pumpAndSettle();
-      expect(openedMaps, contains('Suzuya Mall Lhokseumawe'));
+      expect(openedMaps, contains('Tujuan Pelanggan'));
     });
 
     testWidgets('Tapping Reject order returns to searching state',

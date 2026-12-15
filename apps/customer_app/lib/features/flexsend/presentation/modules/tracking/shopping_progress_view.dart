@@ -2,6 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/adaptive_scroll_text.dart';
+import 'package:rideon/core/widgets/collapsible_map_sheet.dart';
 import '../header/flexsend_header.dart';
 import '../models/flexsend_item_model.dart';
 import 'driver_card_widget.dart';
@@ -10,12 +13,28 @@ class ShoppingProgressView extends StatefulWidget {
   final List<FlexSendLocation> locations;
   final VoidCallback onBack;
   final VoidCallback onAdvanceToDelivering;
+  final String? orderId;
+  final String? driverId;
+  final String? driverName;
+  final String? driverPlate;
+  final String? driverVehicleBrand;
+  final String? driverRating;
+  final String? driverAvatarUrl;
+  final String? orderStatus;
 
   const ShoppingProgressView({
     super.key,
     this.locations = const [],
     required this.onBack,
     required this.onAdvanceToDelivering,
+    this.orderId,
+    this.driverId,
+    this.driverName,
+    this.driverPlate,
+    this.driverVehicleBrand,
+    this.driverRating,
+    this.driverAvatarUrl,
+    this.orderStatus,
   });
 
   @override
@@ -30,7 +49,9 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
   @override
   void initState() {
     super.initState();
-    _startShoppingSimulation();
+    if (CustomerApiService.enableLocalFallback) {
+      _startShoppingSimulation();
+    }
   }
 
   void _startShoppingSimulation() {
@@ -266,7 +287,7 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
     );
     final String currentStoreName = widget.locations.isNotEmpty
         ? widget.locations.first.name
-        : 'Pasar Pagi Batuphat';
+        : 'Lokasi Belanja';
     final int storeCount =
         widget.locations.isNotEmpty ? widget.locations.length : 1;
 
@@ -293,45 +314,66 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
             ),
           ),
 
-          // Bottom Shopping Card Semi-Transparan Konsisten FlexRide (Color 0xFFC6BCFF 85% opacity)
+          // Bottom Shopping Card Semi-Transparan Konsisten FlexRide (bisa di-minimize)
           Positioned(
             bottom: 0,
             left: 0,
             right: 0,
-            child: ClipRRect(
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(28)),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            child: CollapsibleMapSheet(
+              expandedPadding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+              collapsedPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              collapsedChild: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFC6BCFF).withValues(alpha: 0.85),
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(28)),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x1A000000),
-                      blurRadius: 16,
-                      offset: Offset(0, -4),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.shopping_cart_rounded,
+                        size: 18, color: Color(0xFFB45309)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Driver Sedang Belanja ($_purchasedItemsCount/$totalItems Item)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF17152B),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => _showItemsListSheet(context),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF2EFFF),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'Lihat Item',
+                          style: GoogleFonts.roboto(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF6B48FC),
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Handle Bar
-                      Container(
-                        width: 44,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF828282),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-
-                      // Status Banner: Driver Sedang Membelanjakan Barang
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Status Banner: Driver Sedang Membelanjakan Barang
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(12),
@@ -401,14 +443,13 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
                                     ],
                                   ),
                                   const SizedBox(height: 2),
-                                  Text(
+                                  AdaptiveScrollText(
                                     'Di $currentStoreName (Toko 1 dari $storeCount)',
+                                    maxVisibleLines: 2,
                                     style: GoogleFonts.roboto(
                                       fontSize: 11,
                                       color: const Color(0xFF6B6680),
                                     ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ],
                               ),
@@ -447,12 +488,19 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
                       const SizedBox(height: 10),
 
                       // Driver Profile Card
-                      const DriverCardWidget(),
+                      DriverCardWidget(
+                        orderId: widget.orderId,
+                        driverId: widget.driverId,
+                        driverName: widget.driverName,
+                        driverPlate: widget.driverPlate,
+                        driverVehicleBrand: widget.driverVehicleBrand,
+                        driverRating: widget.driverRating,
+                        driverAvatarUrl: widget.driverAvatarUrl,
+                        orderStatus: widget.orderStatus,
+                      ),
                     ],
                   ),
                 ),
-              ),
-            ),
           ),
         ],
       ),

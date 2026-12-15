@@ -1,20 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_colors.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 
 /// Delivery route and address card in Activity Summary
 class ActivityDeliveryDetails extends StatelessWidget {
   final String restaurantAddress;
   final String destinationAddress;
+  final String? pickupLabel;
+  final String? dropoffLabel;
+  final double? distanceKm;
 
   const ActivityDeliveryDetails({
     super.key,
-    this.restaurantAddress = 'Nasi Goreng Mas Fuad, Kreung Geukueh',
-    this.destinationAddress = 'Kos Dokter Gufran, Kreung Geukueh',
+    this.restaurantAddress = 'Lokasi Penjemputan',
+    this.destinationAddress = 'Alamat Pengantaran',
+    this.pickupLabel,
+    this.dropoffLabel,
+    this.distanceKm,
   });
 
   @override
   Widget build(BuildContext context) {
+    final distSuffix = (distanceKm != null && distanceKm! > 0)
+        ? ' • ${distanceKm!.toStringAsFixed(1)} km'
+        : (CustomerApiService.enableLocalFallback ? ' • 1 km' : '');
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -70,7 +81,7 @@ class ActivityDeliveryDetails extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Alamat restoran',
+                    pickupLabel ?? 'Alamat restoran / jemput',
                     style: GoogleFonts.roboto(
                       fontSize: 11,
                       color: AppColors.textMuted,
@@ -86,7 +97,7 @@ class ActivityDeliveryDetails extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   Text(
-                    'Alamat pengiriman • 1 km',
+                    '${dropoffLabel ?? 'Alamat pengiriman'}$distSuffix',
                     style: GoogleFonts.roboto(
                       fontSize: 11,
                       color: AppColors.textMuted,

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/collapsible_map_sheet.dart';
 import '../header/flexsend_header.dart';
 import '../models/flexsend_item_model.dart';
 import 'driver_card_widget.dart';
@@ -10,12 +12,28 @@ class DeliveringProgressView extends StatefulWidget {
   final List<FlexSendLocation> locations;
   final VoidCallback onBack;
   final VoidCallback onAdvanceToArrived;
+  final String? orderId;
+  final String? driverId;
+  final String? driverName;
+  final String? driverPlate;
+  final String? driverVehicleBrand;
+  final String? driverRating;
+  final String? driverAvatarUrl;
+  final String? orderStatus;
 
   const DeliveringProgressView({
     super.key,
     this.locations = const [],
     required this.onBack,
     required this.onAdvanceToArrived,
+    this.orderId,
+    this.driverId,
+    this.driverName,
+    this.driverPlate,
+    this.driverVehicleBrand,
+    this.driverRating,
+    this.driverAvatarUrl,
+    this.orderStatus,
   });
 
   @override
@@ -28,12 +46,13 @@ class _DeliveringProgressViewState extends State<DeliveringProgressView> {
   @override
   void initState() {
     super.initState();
-    // Otomatis sampai ke rumah setelah 4.5 detik perjalanan
-    _arrivedTimer = Timer(const Duration(milliseconds: 4500), () {
-      if (mounted) {
-        widget.onAdvanceToArrived();
-      }
-    });
+    if (CustomerApiService.enableLocalFallback) {
+      _arrivedTimer = Timer(const Duration(milliseconds: 4500), () {
+        if (mounted) {
+          widget.onAdvanceToArrived();
+        }
+      });
+    }
   }
 
   @override
@@ -72,45 +91,45 @@ class _DeliveringProgressViewState extends State<DeliveringProgressView> {
             ),
           ),
 
-          // Bottom Delivering Card Semi-Transparan Konsisten FlexRide (Color 0xFFC6BCFF 85% opacity)
+          // Bottom Delivering Card Semi-Transparan Konsisten FlexRide (bisa di-minimize)
           Positioned(
             bottom: 0,
             left: 0,
             right: 0,
-            child: ClipRRect(
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(28)),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            child: CollapsibleMapSheet(
+              expandedPadding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+              collapsedPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              collapsedChild: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFC6BCFF).withValues(alpha: 0.85),
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(28)),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x1A000000),
-                      blurRadius: 16,
-                      offset: Offset(0, -4),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.motorcycle_rounded,
+                        size: 20, color: Color(0xFF1E7E34)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Driver Menuju Rumah Anda ($totalItems item)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF1E7E34),
+                        ),
+                      ),
                     ),
                   ],
                 ),
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Handle Bar
-                      Container(
-                        width: 44,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF828282),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-
-                      // Status Banner (Green: Menuju rumah anda)
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Status Banner (Green: Menuju rumah anda)
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(12),
@@ -180,7 +199,9 @@ class _DeliveringProgressViewState extends State<DeliveringProgressView> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                '~5 mnt',
+                                CustomerApiService.enableLocalFallback
+                                    ? '~5 mnt'
+                                    : 'Diantar',
                                 style: GoogleFonts.poppins(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
@@ -194,12 +215,19 @@ class _DeliveringProgressViewState extends State<DeliveringProgressView> {
                       const SizedBox(height: 10),
 
                       // Driver Profile Card
-                      const DriverCardWidget(),
+                      DriverCardWidget(
+                        orderId: widget.orderId,
+                        driverId: widget.driverId,
+                        driverName: widget.driverName,
+                        driverPlate: widget.driverPlate,
+                        driverVehicleBrand: widget.driverVehicleBrand,
+                        driverRating: widget.driverRating,
+                        driverAvatarUrl: widget.driverAvatarUrl,
+                        orderStatus: widget.orderStatus,
+                      ),
                     ],
                   ),
                 ),
-              ),
-            ),
           ),
         ],
       ),

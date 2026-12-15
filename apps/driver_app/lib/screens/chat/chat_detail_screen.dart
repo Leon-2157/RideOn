@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
+import '../../services/driver_api_service.dart';
+import 'call_screen.dart';
 
-/// Model pesan chat lokal untuk slicing UI
+/// Model pesan chat lokal dan RTDB/API untuk ruang obrolan order.
 class ChatMessage {
   final String text;
   final String time;
@@ -17,26 +21,46 @@ class ChatMessage {
     this.isCallStatus = false,
     this.callStatusText,
   });
+
+  factory ChatMessage.fromMap(Map<String, dynamic> map) {
+    final role = (map['sender_role'] ?? '').toString().toUpperCase();
+    final createdRaw = (map['created_at'] ?? '').toString();
+    var timeLabel = '';
+    final dt = DateTime.tryParse(createdRaw);
+    if (dt != null) {
+      final local = dt.toLocal();
+      timeLabel =
+          '${local.hour.toString().padLeft(2, '0')}.${local.minute.toString().padLeft(2, '0')}';
+    } else if (map['timestamp'] is int) {
+      final local =
+          DateTime.fromMillisecondsSinceEpoch(map['timestamp'] as int).toLocal();
+      timeLabel =
+          '${local.hour.toString().padLeft(2, '0')}.${local.minute.toString().padLeft(2, '0')}';
+    } else {
+      timeLabel = 'Baru saja';
+    }
+    return ChatMessage(
+      text: (map['message'] ?? map['text'] ?? '').toString(),
+      time: timeLabel,
+      isFromDriver: role == 'DRIVER',
+    );
+  }
 }
 
-/// [ChatDetailScreen]
-/// Implementasi Layar Ruang Obrolan Driver & Pelanggan sesuai desain Figma:
-/// - Figma/HalamanFlexSend/chat.png
-/// - Figma/HalamanFlexSend/chat-1.png & telpon berlangsung.png (Panggilan Telepon Aktif)
-/// - Figma/HalamanFlexSend/chat-2.png (Panggilan berakhir)
-/// - Figma/HalamanFlexSend/chat-3.png & chat-4.png (Chat Melisa & Panggilan ditolak)
 class ChatDetailScreen extends StatefulWidget {
   final String customerName;
   final String avatarInitials;
   final bool isOnline;
   final List<ChatMessage>? initialMessages;
+  final String? orderId;
 
   const ChatDetailScreen({
     super.key,
-    this.customerName = 'M.topik',
-    this.avatarInitials = 'MT',
+    this.customerName = 'Pelanggan',
+    this.avatarInitials = 'PL',
     this.isOnline = true,
     this.initialMessages,
+    this.orderId,
   });
 
   @override
@@ -47,12 +71,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   late List<ChatMessage> _messages;
+  StreamSubscription<DatabaseEvent>? _rtdbChatSub;
 
-  // State untuk overlay panggilan telepon
+  // State untuk overlay panggilan telepon fallback (mode tanpa orderId)
   bool _isInCall = false;
   bool _isMuted = false;
   bool _isSpeakerOn = false;
-  int _callDurationSeconds = 83; // 01:23 sesuai Figma
+  int _callDurationSeconds = 0;
   Timer? _callTimer;
 
   @override
@@ -60,66 +85,76 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     super.initState();
     if (widget.initialMessages != null) {
       _messages = List.from(widget.initialMessages!);
-    } else if (widget.customerName.toLowerCase().contains('melisa') ||
-        widget.customerName.toLowerCase().contains('melissa')) {
-      _messages = [
-        const ChatMessage(
-          text: 'Hi kak, saya sudah sesuai titik lokasi',
-          time: '10.11',
-          isFromDriver: false,
-        ),
-        const ChatMessage(
-          text: 'Kak',
-          time: '10.12',
-          isFromDriver: false,
-        ),
-        const ChatMessage(
-          text: '',
-          time: '10.13',
-          isCallStatus: true,
-          callStatusText: 'Panggilan Ditolak',
-        ),
-        const ChatMessage(
-          text: 'Bang gantung saja di pagar uang nya nanti saya tf',
-          time: '10.14',
-          isFromDriver: false,
-        ),
-        const ChatMessage(
-          text: 'Baik',
-          time: '10.15',
-          isFromDriver: true,
-        ),
-      ];
+    } else if (widget.orderId != null && widget.orderId!.isNotEmpty) {
+      _messages = [];
+      unawaited(_initLiveOrderChat(widget.orderId!));
     } else {
-      // Default M.topik sesuai Figma
       _messages = [
         const ChatMessage(
           text: 'Hi bang, saya sudah sesuai titik penjemputan',
           time: '10.11',
           isFromDriver: false,
         ),
-        const ChatMessage(
-          text: 'Bang dimana ya? saya sudah sesuai titik',
-          time: '10.15',
-          isFromDriver: false,
-        ),
-        const ChatMessage(
-          text: 'BANGG',
-          time: '10.17',
-          isFromDriver: false,
-        ),
-        const ChatMessage(
-          text: '',
-          time: '10.20',
-          isCallStatus: true,
-          callStatusText: 'Panggilan berakhir',
-        ),
       ];
     }
   }
 
+  Future<void> _initLiveOrderChat(String orderId) async {
+    if (DriverApiService().hasSession) {
+      try {
+        final rows = await DriverApiService().getOrderMessages(orderId);
+        if (mounted && rows.isNotEmpty) {
+          setState(() {
+            _messages = rows.map(ChatMessage.fromMap).toList();
+          });
+          _scrollToBottom();
+        }
+      } catch (_) {}
+    }
+
+    if (Firebase.apps.isEmpty) return;
+    try {
+      _rtdbChatSub = FirebaseDatabase.instance
+          .ref('order_chats/$orderId')
+          .orderByChild('timestamp')
+          .onValue
+          .listen((event) {
+        final raw = event.snapshot.value;
+        if (raw is! Map || !mounted) return;
+        final parsed = <Map<String, dynamic>>[];
+        raw.forEach((_, value) {
+          if (value is Map) parsed.add(Map<String, dynamic>.from(value));
+        });
+        parsed.sort((a, b) {
+          final ta = (a['timestamp'] is int) ? a['timestamp'] as int : 0;
+          final tb = (b['timestamp'] is int) ? b['timestamp'] as int : 0;
+          return ta.compareTo(tb);
+        });
+        if (parsed.isNotEmpty) {
+          setState(() {
+            _messages = parsed.map(ChatMessage.fromMap).toList();
+          });
+          _scrollToBottom();
+        }
+      });
+    } catch (_) {}
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
   @override
   void dispose() {
+    _rtdbChatSub?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     _callTimer?.cancel();
@@ -144,23 +179,35 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       );
       _messageController.clear();
     });
+    _scrollToBottom();
 
-    // Auto-scroll ke pesan terbaru
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
-    });
+    final orderId = widget.orderId;
+    if (orderId != null && orderId.isNotEmpty && DriverApiService().hasSession) {
+      unawaited(
+        DriverApiService()
+            .sendOrderMessage(orderId: orderId, message: text)
+            .catchError((_) => <String, dynamic>{}),
+      );
+    }
   }
 
   void _startCall() {
+    final orderId = widget.orderId;
+    if (orderId != null && orderId.isNotEmpty) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (context) => CallScreen(
+            customerName: widget.customerName,
+            avatarInitials: widget.avatarInitials,
+            orderId: orderId,
+          ),
+        ),
+      );
+      return;
+    }
     setState(() {
       _isInCall = true;
-      _callDurationSeconds = 83; // 01:23
+      _callDurationSeconds = 0;
     });
     _callTimer?.cancel();
     _callTimer = Timer.periodic(const Duration(seconds: 1), (timer) {

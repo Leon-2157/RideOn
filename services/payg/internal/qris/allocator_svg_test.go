@@ -1,6 +1,8 @@
 package qris
 
 import (
+	"bytes"
+	"encoding/base64"
 	"strings"
 	"testing"
 )
@@ -43,6 +45,18 @@ func TestRenderSVGProducesValidSVG(t *testing.T) {
 	}
 	if !strings.Contains(svg, `<path fill="#111111" d="M`) {
 		t.Fatalf("expected path modules in SVG")
+	}
+
+	b64, err := RenderPNGBase64(payload)
+	if err != nil {
+		t.Fatalf("RenderPNGBase64 error: %v", err)
+	}
+	raw, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		t.Fatalf("invalid base64 PNG: %v", err)
+	}
+	if !bytes.HasPrefix(raw, []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}) {
+		t.Fatalf("expected valid PNG magic header")
 	}
 }
 

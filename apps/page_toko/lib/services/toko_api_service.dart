@@ -168,6 +168,23 @@ class TokoApiService {
     return user;
   }
 
+  Future<bool> updateFcmToken(String fcmToken) async {
+    final trimmed = fcmToken.trim();
+    if (!hasSession || trimmed.isEmpty) return false;
+    try {
+      final res = await _requestWithFallback(
+        (base, headers) => _client.patch(
+          Uri.parse('$base/v1/auth/me'),
+          headers: headers,
+          body: jsonEncode({'fcm_token': trimmed}),
+        ),
+      );
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<StoreUser> getMe() async {
     final res = await _requestWithFallback(
       (base, headers) => _client.get(Uri.parse('$base/v1/auth/me'), headers: headers),
@@ -235,9 +252,13 @@ class TokoApiService {
     return (data['url'] ?? '').toString();
   }
 
+  static String normalizeGeocodeQuery(String address) => address.trim();
+
   Future<Map<String, double>> geocodeAddress(String address) async {
+    final cleaned = normalizeGeocodeQuery(address);
+    if (cleaned.isEmpty) return {'lat': 0.0, 'lng': 0.0};
     try {
-      final q = Uri.encodeQueryComponent('$address, Lhokseumawe, Aceh, Indonesia');
+      final q = Uri.encodeQueryComponent(cleaned);
       final res = await _client
           .get(
             Uri.parse('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=$q'),
@@ -256,7 +277,7 @@ class TokoApiService {
         }
       }
     } catch (_) {}
-    return {'lat': 5.1801, 'lng': 97.1507};
+    return {'lat': 0.0, 'lng': 0.0};
   }
 
   Future<StoreUser> registerStore({

@@ -17,6 +17,7 @@ class CallScreen extends StatefulWidget {
   final int initialDurationSeconds;
   final VoidCallback? onEndCall;
   final String? orderId;
+  final bool isIncoming;
 
   const CallScreen({
     super.key,
@@ -24,9 +25,10 @@ class CallScreen extends StatefulWidget {
     this.avatarInitials = 'MT',
     this.avatarAsset,
     this.isOnline = true,
-    this.initialDurationSeconds = 83, // 01:23 sesuai Figma telpon berlangsung.png
+    this.initialDurationSeconds = 83,
     this.onEndCall,
     this.orderId,
+    this.isIncoming = false,
   });
 
   @override
@@ -55,10 +57,12 @@ class _CallScreenState extends State<CallScreen> {
     if (widget.orderId != null && widget.orderId!.isNotEmpty) {
       _webrtcService = WebRtcCallService();
       unawaited(
-        _webrtcService!.startCall(
-          orderId: widget.orderId!,
-          callerRole: 'DRIVER',
-        ),
+        widget.isIncoming
+            ? _webrtcService!.answerCall(orderId: widget.orderId!)
+            : _webrtcService!.startCall(
+                orderId: widget.orderId!,
+                callerRole: 'DRIVER',
+              ),
       );
     }
   }
@@ -204,6 +208,7 @@ class _CallScreenState extends State<CallScreen> {
                               builder: (context) => ChatDetailScreen(
                                 customerName: widget.customerName,
                                 avatarInitials: widget.avatarInitials,
+                                orderId: widget.orderId,
                               ),
                             ),
                           );

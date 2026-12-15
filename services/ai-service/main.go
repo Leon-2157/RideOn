@@ -15,14 +15,17 @@ import (
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
+	"rideon-ai-service/internal/actions"
+	aiauth "rideon-ai-service/internal/auth"
 	aicontext "rideon-ai-service/internal/context"
 	"rideon-ai-service/internal/crypto"
 	"rideon-ai-service/internal/router"
 )
 
 type Server struct {
-	db     *sql.DB
-	encKey []byte
+	db        *sql.DB
+	encKey    []byte
+	jwtSecret string
 }
 
 func main() {
@@ -51,16 +54,17 @@ func main() {
 	db.SetConnMaxLifetime(5 * time.Minute)
 
 	srv := &Server{
-		db:     db,
-		encKey: encKey,
+		db:        db,
+		encKey:    encKey,
+		jwtSecret: getEnv("JWT_SECRET", "change-me-rideon-jwt-secret-key-min-32-chars"),
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ai/health", srv.handleHealth)
 	mux.HandleFunc("/health", srv.handleHealth)
 	mux.HandleFunc("/ai/chat", srv.handleChat)
-	mux.HandleFunc("/ai/providers", srv.handleProvidersCollection)
-	mux.HandleFunc("/ai/providers/", srv.handleProviderByID)
+	mux.HandleFunc("/ai/providers", srv.requireAdmin(srv.handleProvidersCollection))
+	mux.HandleFunc("/ai/providers/", srv.requireAdmin(srv.handleProviderByID))
 
 	log.Printf("[AI-SERVICE] listening on 0.0.0.0:%s", port)
 	if err := http.ListenAndServe("0.0.0.0:"+port, corsMiddleware(mux)); err != nil {
@@ -99,12 +103,28 @@ type chatMessageInput struct {
 }
 
 type chatRequest struct {
-	SessionID    string             `json:"session_id"`
-	UserID       string             `json:"user_id"`
-	AppRole      string             `json:"app_role"`
-	Message      string             `json:"message"`
-	SystemPrompt string             `json:"system_prompt"`
-	Messages     []chatMessageInput `json:"messages"`
+	SessionID    string                  `json:"session_id"`
+	UserID       string                  `json:"user_id"`
+	AppRole      string                  `json:"app_role"`
+	Message      string                  `json:"message"`
+	SystemPrompt string                  `json:"system_prompt"`
+	Messages     []chatMessageInput      `json:"messages"`
+	Action       *actions.ExplicitAction `json:"action,omitempty"`
+}
+
+func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		claims, err := aiauth.ClaimsFromRequest(r, s.jwtSecret)
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized: " + err.Error()})
+			return
+		}
+		if !strings.EqualFold(claims.Role, "ADMIN") {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: membutuhkan akses ADMIN"})
+			return
+		}
+		next(w, r)
+	}
 }
 
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +191,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userID := strings.TrimSpace(req.UserID)
+	if claims, err := aiauth.ClaimsFromRequest(r, s.jwtSecret); err == nil && strings.TrimSpace(claims.UserID) != "" {
+		userID = strings.TrimSpace(claims.UserID)
+	}
 	validUserID := s.resolveValidUserID(r.Context(), userID)
+	actionUserID := s.resolveExactUserID(r.Context(), userID)
 
 	userMsgID := newUUIDv4()
 	_, err := s.db.ExecContext(r.Context(), `
@@ -193,7 +217,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	if roleForContext == "" {
 		roleForContext = dbRole
 	}
-	enrichedPrompt := aicontext.BuildSystemPrompt(r.Context(), s.db, roleForContext, userID, customSystem)
+	enrichedPrompt := aicontext.BuildSystemPrompt(r.Context(), s.db, roleForContext, actionUserID, customSystem)
 	for i := range providers {
 		baseSys := strings.TrimSpace(providers[i].SystemPrompt)
 		if baseSys != "" {
@@ -213,25 +237,46 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	cleanedReply, executedActions := actions.ExecuteSafeActions(r.Context(), s.db, actionUserID, roleForContext, msgText, result.Reply, req.Action)
+	if cleanedReply == "" && len(executedActions) > 0 {
+		cleanedReply = executedActions[0].Detail
+	}
+	if executedActions == nil {
+		executedActions = []actions.ExecutedAction{}
+	}
+
 	assistantMsgID := newUUIDv4()
 	_, err = s.db.ExecContext(r.Context(), `
 		INSERT INTO ai_chat_messages (id, session_id, user_id, app_role, sender, message_text, provider_used, latency_ms)
 		VALUES (?, ?, ?, ?, 'ASSISTANT', ?, ?, ?)
-	`, assistantMsgID, sessionID, validUserID, dbRole, result.Reply, result.ProviderUsed, result.LatencyMs)
+	`, assistantMsgID, sessionID, validUserID, dbRole, cleanedReply, result.ProviderUsed, result.LatencyMs)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to store assistant chat message: " + err.Error()})
 		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"session_id":    sessionID,
-		"user_id":       validUserID,
-		"app_role":      roleForContext,
-		"reply":         result.Reply,
-		"provider_used": result.ProviderUsed,
-		"latency_ms":    result.LatencyMs,
-		"simulated":     result.Simulated,
+		"session_id":       sessionID,
+		"user_id":          validUserID,
+		"app_role":         roleForContext,
+		"reply":            cleanedReply,
+		"actions_executed": executedActions,
+		"provider_used":    result.ProviderUsed,
+		"latency_ms":       result.LatencyMs,
+		"simulated":        result.Simulated,
 	})
+}
+
+func (s *Server) resolveExactUserID(ctx context.Context, requestedID string) string {
+	requestedID = strings.TrimSpace(requestedID)
+	if requestedID == "" || s.db == nil {
+		return ""
+	}
+	var id string
+	if s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE id = ? LIMIT 1`, requestedID).Scan(&id) == nil {
+		return id
+	}
+	return ""
 }
 
 func (s *Server) resolveValidUserID(ctx context.Context, requestedID string) string {
@@ -373,7 +418,7 @@ func (s *Server) handleProvidersCollection(w http.ResponseWriter, r *http.Reques
 		if in.ModelName != nil && strings.TrimSpace(*in.ModelName) != "" {
 			modelName = strings.TrimSpace(*in.ModelName)
 		}
-		sysPrompt := "Anda adalah asisten layanan ekosistem RideOn Lhokseumawe & Aceh Utara. Jawab dengan sopan, ringkas, dan jelas dalam Bahasa Indonesia."
+		sysPrompt := "Anda adalah asisten layanan ekosistem RideOn. Jawab dengan sopan, ringkas, dan jelas dalam Bahasa Indonesia."
 		if in.SystemPrompt != nil {
 			sysPrompt = *in.SystemPrompt
 		}
@@ -429,14 +474,28 @@ func (s *Server) handleProvidersCollection(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleProviderByID(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPut {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
-		return
-	}
-
 	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/ai/providers/"), "/")
 	if id == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "provider id is required"})
+		return
+	}
+
+	if r.Method == http.MethodDelete {
+		res, err := s.db.ExecContext(r.Context(), `DELETE FROM ai_providers WHERE id = ?`, id)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		if aff, _ := res.RowsAffected(); aff == 0 {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "AI provider not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
+		return
+	}
+
+	if r.Method != http.MethodPut {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
 		return
 	}
 

@@ -46,6 +46,7 @@ class AppAssets {
       'assets/images/food/img_food_rendang_si_ujang.png';
   static const String foodBaksoBakar =
       'assets/images/food/img_food_bakso_bakar.png';
+  static const String drinkKopiSusu = 'assets/images/drink/image.png';
 
   // Wisata Bestseller
   static const String wisataRinjani = 'assets/images/wisata/wisata_rinjani.png';

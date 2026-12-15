@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_colors.dart';
+import 'package:rideon/core/widgets/rideon_network_image.dart';
 import 'wisata_item_model.dart';
 
 /// Kartu wisata tunggal — vertikal, hero image full-width + badge Bestseller.
@@ -52,9 +53,11 @@ class WisataCardItem extends StatelessWidget {
                   child: SizedBox(
                     width: double.infinity,
                     height: 95,
-                    child: Image.asset(
-                      item.imageAsset,
+                    child: RideOnNetworkImage(
+                      imageUrl: item.imageAsset,
                       fit: BoxFit.cover,
+                      fallbackIcon: Icons.landscape_rounded,
+                      fallbackIconSize: 32,
                     ),
                   ),
                 ),

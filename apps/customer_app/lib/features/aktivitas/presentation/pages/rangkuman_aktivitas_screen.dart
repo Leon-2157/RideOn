@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../modules/receipt/activity_delivery_details.dart';
@@ -15,10 +16,12 @@ export '../modules/receipt/activity_rating_card.dart';
 
 class RangkumanAktivitasScreen extends StatefulWidget {
   final Map<String, dynamic> activity;
+  final CustomerOrder? order;
 
   const RangkumanAktivitasScreen({
     super.key,
     required this.activity,
+    this.order,
   });
 
   @override
@@ -31,18 +34,259 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
   late int _driverRating;
   bool _isSubmittingRating = false;
   bool _ratingSent = false;
+  CustomerOrder? _order;
+  bool _isStoreFavorite = false;
+  String? _storeFavoriteId;
+  String? _favoriteLoadedForStoreId;
+  bool _isLoadingFavorite = false;
+  bool _isTogglingFavorite = false;
+  int _favoriteRequestSeq = 0;
 
-  String get _orderId => (widget.activity['id'] ?? '').toString();
-  String get _orderCode =>
-      (widget.activity['orderCode'] ?? 'F-120707').toString();
+  String get _orderId => _order?.id ?? (widget.activity['id'] ?? '').toString();
+  String get _storeId => (_order?.storeId ?? '').trim();
+  String get _orderCode {
+    final fromOrder = _order?.orderCode ?? '';
+    if (fromOrder.isNotEmpty) return fromOrder;
+    return (widget.activity['orderCode'] ?? '-').toString();
+  }
+
   String get _dateLabel =>
-      (widget.activity['date'] ?? '28 Sep, 08.13').toString();
+      (widget.activity['date'] ?? _order?.createdAt ?? '-').toString();
 
   @override
   void initState() {
     super.initState();
-    _foodRating = widget.activity['foodRating'] as int? ?? 5;
-    _driverRating = widget.activity['driverRating'] as int? ?? 5;
+    _order = widget.order ?? widget.activity['order'] as CustomerOrder?;
+    final existingDriverRating = _order?.ratingDriverScore ?? 0;
+    final existingStoreRating = _order?.ratingStoreScore ?? 0;
+    _foodRating = existingStoreRating > 0
+        ? existingStoreRating
+        : (widget.activity['foodRating'] as int? ?? 5);
+    _driverRating = existingDriverRating > 0
+        ? existingDriverRating
+        : (widget.activity['driverRating'] as int? ?? 5);
+    _ratingSent = existingDriverRating > 0;
+    if (CustomerApiService.enableLocalFallback) {
+      _isStoreFavorite = widget.activity['isFav'] == true;
+    } else if (_storeId.isNotEmpty) {
+      _loadStoreFavoriteState(_storeId);
+    }
+    _refreshOrderDetailIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant RangkumanAktivitasScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.order != widget.order) {
+      final prevStoreId = _storeId;
+      _order = widget.order ?? widget.activity['order'] as CustomerOrder?;
+      if (!CustomerApiService.enableLocalFallback && _storeId != prevStoreId) {
+        _isStoreFavorite = false;
+        _storeFavoriteId = null;
+        _favoriteLoadedForStoreId = null;
+        _isLoadingFavorite = false;
+        _favoriteRequestSeq++;
+        if (_storeId.isNotEmpty) {
+          _loadStoreFavoriteState(_storeId);
+        }
+      }
+    }
+  }
+
+  Future<void> _loadStoreFavoriteState(String storeId) async {
+    if (CustomerApiService.enableLocalFallback) return;
+    final sid = storeId.trim();
+    if (sid.isEmpty || _favoriteLoadedForStoreId == sid) return;
+    final api = CustomerApiService();
+    if (!api.hasSession) return;
+    _favoriteLoadedForStoreId = sid;
+    final seq = ++_favoriteRequestSeq;
+    _isLoadingFavorite = true;
+    try {
+      final favs = await api.getFavorites();
+      if (!mounted || seq != _favoriteRequestSeq || _storeId != sid) return;
+      String? favId;
+      for (final f in favs) {
+        if (f.targetType == 'STORE' && f.storeId == sid) {
+          favId = f.id;
+          break;
+        }
+      }
+      setState(() {
+        _storeFavoriteId = favId;
+        _isStoreFavorite = favId != null && favId.isNotEmpty;
+        _isLoadingFavorite = false;
+      });
+    } catch (_) {
+      if (seq == _favoriteRequestSeq) {
+        _favoriteLoadedForStoreId = null;
+        if (mounted) {
+          setState(() => _isLoadingFavorite = false);
+        } else {
+          _isLoadingFavorite = false;
+        }
+      }
+    }
+  }
+
+  Future<void> _toggleStoreFavorite() async {
+    if (_isTogglingFavorite || _isLoadingFavorite) return;
+    if (CustomerApiService.enableLocalFallback) {
+      final next = !_isStoreFavorite;
+      setState(() {
+        _isStoreFavorite = next;
+        try {
+          widget.activity['isFav'] = next;
+        } catch (_) {}
+      });
+      return;
+    }
+    final sid = _storeId;
+    if (sid.isEmpty) return;
+    final api = CustomerApiService();
+    if (!api.hasSession) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Masuk ke akun terlebih dahulu untuk menyimpan restoran favorit.',
+          ),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    final seq = ++_favoriteRequestSeq;
+    setState(() => _isTogglingFavorite = true);
+    try {
+      if (_isStoreFavorite) {
+        String? favId = _storeFavoriteId;
+        if (favId == null || favId.isEmpty) {
+          final favs = await api.getFavorites();
+          for (final f in favs) {
+            if (f.targetType == 'STORE' && f.storeId == sid) {
+              favId = f.id;
+              break;
+            }
+          }
+        }
+        if (favId != null && favId.isNotEmpty) {
+          await api.deleteFavorite(favId);
+        }
+        if (!mounted || seq != _favoriteRequestSeq) return;
+        setState(() {
+          _isStoreFavorite = false;
+          _storeFavoriteId = null;
+          _isTogglingFavorite = false;
+        });
+      } else {
+        final res = await api.addFavorite(targetType: 'STORE', storeId: sid);
+        if (!mounted || seq != _favoriteRequestSeq) return;
+        final rawId = res['id'] ??
+            (res['favorite'] is Map ? (res['favorite'] as Map)['id'] : null);
+        setState(() {
+          _isStoreFavorite = true;
+          _storeFavoriteId = (rawId ?? '').toString();
+          _isTogglingFavorite = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted || seq != _favoriteRequestSeq) return;
+      setState(() => _isTogglingFavorite = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal memperbarui favorit restoran: $e')),
+      );
+    }
+  }
+
+  Future<void> _refreshOrderDetailIfNeeded() async {
+    if (CustomerApiService.enableLocalFallback) return;
+    final id = _orderId;
+    if (id.isEmpty || !CustomerApiService().hasSession) return;
+    try {
+      final detailed = await CustomerApiService().getOrder(id);
+      if (!mounted) return;
+      final prevStoreId = _storeId;
+      final nextStoreId = detailed.storeId.trim();
+      setState(() {
+        _order = detailed;
+        if (detailed.ratingDriverScore > 0) {
+          _driverRating = detailed.ratingDriverScore;
+          _ratingSent = true;
+        }
+        if (detailed.ratingStoreScore > 0) {
+          _foodRating = detailed.ratingStoreScore;
+        }
+        if (nextStoreId != prevStoreId) {
+          _isStoreFavorite = false;
+          _storeFavoriteId = null;
+          _favoriteLoadedForStoreId = null;
+          _isLoadingFavorite = nextStoreId.isNotEmpty;
+          _favoriteRequestSeq++;
+        }
+      });
+      if (nextStoreId.isNotEmpty) {
+        _loadStoreFavoriteState(nextStoreId);
+      }
+    } catch (_) {}
+  }
+
+  bool get _canSubmitRating {
+    final st = (_order?.status ?? widget.activity['status'] ?? '')
+        .toString()
+        .toUpperCase();
+    return st == 'COMPLETED' || st == 'DELIVERED';
+  }
+
+  String _statusSubtitle(String service) {
+    final st = (_order?.status ?? widget.activity['status'] ?? '')
+        .toString()
+        .toUpperCase();
+    switch (st) {
+      case 'COMPLETED':
+      case 'DELIVERED':
+        if (service == 'FlexFood') return 'Makanan sudah diantar';
+        if (service == 'FlexSend') return 'Titip belanja selesai';
+        return 'Perjalanan selesai';
+      case 'CANCELLED':
+        return 'Pesanan dibatalkan';
+      case 'CREATED':
+        return 'Menunggu pembayaran / konfirmasi';
+      case 'WAITING_STORE_CONFIRM':
+        return 'Menunggu konfirmasi restoran';
+      case 'STORE_PREPARING':
+        return 'Restoran sedang menyiapkan pesanan';
+      case 'SEARCHING_DRIVER':
+        return 'Mencari mitra driver terdekat';
+      case 'DRIVER_ASSIGNED':
+        return 'Driver ditemukan & menuju lokasi';
+      case 'DRIVER_AT_PICKUP':
+        return service == 'FlexSend'
+            ? 'Driver sedang membelanjakan pesanan'
+            : (service == 'FlexFood'
+                ? 'Driver sudah di restoran'
+                : 'Driver tiba di titik jemput');
+      case 'TALANGAN_CLAIMED':
+        return 'Nota belanja tercatat & siap diantar';
+      case 'IN_TRANSIT':
+      case 'ON_WAY':
+      case 'DELIVERING':
+        return service == 'FlexRide'
+            ? 'Sedang dalam perjalanan ke tujuan'
+            : 'Driver sedang mengantar pesanan';
+      case 'ACCEPTED':
+      case 'COOKING':
+      case 'SHOPPING':
+        return 'Sedang dalam proses';
+      default:
+        return st.isEmpty
+            ? (service == 'FlexFood'
+                ? 'Makanan sudah diantar'
+                : (service == 'FlexSend'
+                    ? 'Titip belanja selesai'
+                    : 'Perjalanan selesai'))
+            : 'Sedang dalam proses ($st)';
+    }
   }
 
   @override
@@ -103,37 +347,34 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                         ),
                       ),
                       const SizedBox(width: 14),
-                      Text(
-                        'Rangkuman Aktivitas',
-                        style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF1E143E),
+                      Expanded(
+                        child: Text(
+                          'Rangkuman Aktivitas',
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF1E143E),
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      StatefulBuilder(
-                        builder: (context, setFavState) {
-                          final bool isFav =
-                              widget.activity['isFav'] == true;
-                          return IconButton(
-                            icon: Icon(
-                              isFav
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              color: isFav
-                                  ? const Color(0xFF6B48FC)
-                                  : const Color(0xFF1E143E),
-                              size: 24,
-                            ),
-                            onPressed: () {
-                              setFavState(() {
-                                widget.activity['isFav'] = !isFav;
-                              });
-                            },
-                          );
-                        },
-                      ),
+                      if (CustomerApiService.enableLocalFallback ||
+                          _storeId.isNotEmpty)
+                        IconButton(
+                          key: const Key('btn_activity_favorite_store'),
+                          icon: Icon(
+                            _isStoreFavorite
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            color: _isStoreFavorite
+                                ? const Color(0xFF6B48FC)
+                                : const Color(0xFF1E143E),
+                            size: 24,
+                          ),
+                          onPressed: (_isTogglingFavorite || _isLoadingFavorite)
+                              ? null
+                              : _toggleStoreFavorite,
+                        ),
                       const SizedBox(width: 8),
                     ],
                   ),
@@ -167,68 +408,80 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.activity['service'] as String,
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF17152B),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.activity['service'] as String,
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF17152B),
+                              ),
                             ),
-                          ),
-                          Text(
-                            'Makanan sudah diantar',
-                            style: GoogleFonts.roboto(
-                              fontSize: 11,
-                              color: AppColors.textMuted,
+                            Text(
+                              _statusSubtitle(
+                                widget.activity['service'] as String? ??
+                                    'FlexRide',
+                              ),
+                              style: GoogleFonts.roboto(
+                                fontSize: 11,
+                                color: AppColors.textMuted,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                      const Spacer(),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            _dateLabel,
-                            style: GoogleFonts.roboto(
-                              fontSize: 11,
-                              color: const Color(0xFF17152B),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              _dateLabel,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.roboto(
+                                fontSize: 11,
+                                color: const Color(0xFF17152B),
+                              ),
                             ),
-                          ),
-                          Row(
-                            children: [
-                              Text(
-                                'Transaksi $_orderCode',
-                                style: GoogleFonts.roboto(
-                                  fontSize: 11,
-                                  color: const Color(0xFF17152B),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              GestureDetector(
-                                onTap: () {
-                                  Clipboard.setData(
-                                      ClipboardData(text: _orderCode));
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content:
-                                          Text('ID Transaksi berhasil disalin!'),
-                                      duration: Duration(seconds: 1),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'Transaksi $_orderCode',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.roboto(
+                                      fontSize: 11,
+                                      color: const Color(0xFF17152B),
                                     ),
-                                  );
-                                },
-                                child: const Icon(
-                                  Icons.copy_rounded,
-                                  size: 13,
-                                  color: Color(0xFF17152B),
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ],
+                                const SizedBox(width: 4),
+                                GestureDetector(
+                                  onTap: () {
+                                    Clipboard.setData(
+                                        ClipboardData(text: _orderCode));
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                            'ID Transaksi berhasil disalin!'),
+                                        duration: Duration(seconds: 1),
+                                      ),
+                                    );
+                                  },
+                                  child: const Icon(
+                                    Icons.copy_rounded,
+                                    size: 13,
+                                    color: Color(0xFF17152B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -238,16 +491,24 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                   ActivityRatingCard(
                     foodRating: _foodRating,
                     driverRating: _driverRating,
-                    driverName: widget.activity['driver'] as String,
-                    vehicleInfo: widget.activity['vehicle'] as String,
-                    serviceType: widget.activity['service'] as String,
-                    isReadOnly: _orderId.isEmpty || _ratingSent,
+                    driverName: (_order?.driverName.isNotEmpty ?? false)
+                        ? _order!.driverName
+                        : (widget.activity['driver'] as String? ??
+                            'Mitra Driver RideOn'),
+                    driverAvatarUrl: (_order?.driverAvatarUrl.isNotEmpty ?? false)
+                        ? _order!.driverAvatarUrl
+                        : widget.activity['driverAvatarUrl'] as String?,
+                    vehicleInfo: _buildVehicleInfo(),
+                    serviceType: widget.activity['service'] as String? ??
+                        'FlexRide',
+                    isReadOnly: _orderId.isEmpty || _ratingSent || !_canSubmitRating,
                     onFoodRatingChanged: (v) => setState(() => _foodRating = v),
                     onDriverRatingChanged: (v) =>
                         setState(() => _driverRating = v),
                   ),
                   if (_orderId.isNotEmpty &&
                       !_ratingSent &&
+                      _canSubmitRating &&
                       CustomerApiService().hasSession &&
                       !CustomerApiService.enableLocalFallback) ...[
                     const SizedBox(height: 10),
@@ -302,17 +563,41 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                   ],
                   const SizedBox(height: 18),
 
-                  // Loyalty Card
-                  const ActivityLoyaltyCard(),
-                  const SizedBox(height: 20),
+                  if (CustomerApiService.enableLocalFallback) ...[
+                    const ActivityLoyaltyCard(),
+                    const SizedBox(height: 20),
+                  ],
 
                   // Detail Pengantaran
-                  const ActivityDeliveryDetails(),
+                  ActivityDeliveryDetails(
+                    pickupLabel:
+                        (widget.activity['service'] == 'FlexFood')
+                            ? 'Alamat restoran'
+                            : 'Titik penjemputan',
+                    dropoffLabel:
+                        (widget.activity['service'] == 'FlexRide')
+                            ? 'Tujuan perjalanan'
+                            : 'Alamat pengiriman',
+                    restaurantAddress:
+                        (_order?.pickupAddress.isNotEmpty ?? false)
+                            ? _order!.pickupAddress
+                            : (widget.activity['pickup'] as String? ??
+                                widget.activity['title'] as String? ??
+                                'Lokasi Penjemputan'),
+                    destinationAddress:
+                        (_order?.dropoffAddress.isNotEmpty ?? false)
+                            ? _order!.dropoffAddress
+                            : (widget.activity['destination'] as String? ??
+                                'Alamat Pengantaran'),
+                    distanceKm: _order?.distanceKm,
+                  ),
                   const Divider(height: 32, color: Color(0xFFE2E8F0)),
 
                   // Pembelian & Pembayaran
                   ActivityPaymentDetails(
-                    paymentMethod: widget.activity['metode'] as String,
+                    paymentMethod: widget.activity['metode'] as String? ??
+                        'Bayar Pakai Cash',
+                    order: _order,
                   ),
                 ],
               ),
@@ -321,5 +606,18 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
         ],
       ),
     );
+  }
+
+  String _buildVehicleInfo() {
+    final o = _order;
+    if (o != null) {
+      final parts = <String>[
+        if (o.driverVehicleBrand.trim().isNotEmpty) o.driverVehicleBrand.trim(),
+        if (o.driverPlate.trim().isNotEmpty) o.driverPlate.trim(),
+      ];
+      if (parts.isNotEmpty) return parts.join(' | ');
+      if (o.vehicleType.trim().isNotEmpty) return o.vehicleType.trim();
+    }
+    return widget.activity['vehicle'] as String? ?? '-';
   }
 }

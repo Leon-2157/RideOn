@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:rideon/core/constants/app_colors.dart';
-import 'package:rideon/features/flexride/presentation/pages/flexride_screen.dart';
 import '../modules/header_banner/header_banner_view.dart';
 import '../modules/services_header/services_header_section.dart';
 import '../modules/pilihan_terlaris/food_section_view.dart';
 import '../modules/cek_promo/promo_section_view.dart';
 import '../modules/rekomendasi_wisata/wisata_section_view.dart';
 import 'global_search_screen.dart';
+import 'promo_detail_screen.dart';
+import 'wisata_detail_screen.dart';
 
 export '../modules/header_banner/header_banner_view.dart';
 export '../modules/header_banner/search_bar_widget.dart';
@@ -54,6 +55,7 @@ class BerandaScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       backgroundColor: AppColors.white,
       body: CustomScrollView(
         slivers: [
@@ -87,15 +89,23 @@ class BerandaScreen extends StatelessWidget {
               },
             ),
           ),
-          const SliverToBoxAdapter(child: CekPromoSection()),
+          SliverToBoxAdapter(
+            child: CekPromoSection(
+              onPromoTap: (promo) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => PromoDetailScreen(promo: promo),
+                  ),
+                );
+              },
+            ),
+          ),
           SliverToBoxAdapter(
             child: RekomendasiWisataSection(
               onWisataTap: (wisata) {
                 Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (context) => FlexRideScreen(
-                      initialDestination: wisata.title,
-                    ),
+                    builder: (_) => WisataDetailScreen(wisata: wisata),
                   ),
                 );
               },

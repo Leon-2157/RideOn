@@ -10,8 +10,10 @@ import '../../models/order_model.dart';
 import '../../services/driver_service.dart';
 import '../../services/driver_api_service.dart';
 import '../../services/location_service.dart';
+import '../../services/webrtc_call_service.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
+import '../chat/call_screen.dart';
 import '../chat/chat_detail_screen.dart';
 import '../chat/chat_history_screen.dart';
 import '../wallet/wallet_screen.dart';
@@ -119,6 +121,7 @@ class _RadarScreenState extends State<RadarScreen>
   // Polling fallback when Firebase is unavailable (every 10 s)
   Timer? _pollTimer;
   StreamSubscription<DatabaseEvent>? _rtdbOfferSub;
+  StreamSubscription<DatabaseEvent>? _rtdbCallSub;
   bool _isPendingApproval = false;
   OrderModel? _liveIncomingOrder;
   OrderModel? _activeLiveOrder;
@@ -142,8 +145,8 @@ class _RadarScreenState extends State<RadarScreen>
       badgeTextColor: Color(0xFF4C2DF2),
       customerName: 'M.Topik',
       fareText: 'Ongkir: Rp 35.000',
-      pickupAddress: 'Jl.Seulawah no 10 PIM',
-      destinationAddress: 'Suzuya Mall Lhokseumawe',
+      pickupAddress: 'Titik Jemput Pelanggan',
+      destinationAddress: 'Tujuan Pelanggan',
       tripDetails: 'Jarak Jemput: 2.9km Jarak Antar: 18 km Estimasi: 25 mnt',
       serviceType: 'FLEXRIDE',
       safetyReminder:
@@ -293,7 +296,7 @@ class _RadarScreenState extends State<RadarScreen>
     final shouldTrack =
         widget.enableGpsTracking ?? widget.enableRadarAnimation;
     if (_isOnline && shouldTrack) {
-      _driverService.setDriverPresence(true);
+      _driverService.setDriverPresence(true, driverId: _effectiveDriverId);
       _startLocationTracking();
     }
 
@@ -304,6 +307,13 @@ class _RadarScreenState extends State<RadarScreen>
     }
   }
 
+  String? get _effectiveDriverId {
+    final wId = widget.driverId;
+    if (wId != null && wId.isNotEmpty) return wId;
+    final cached = DriverApiService().cachedDriverId;
+    return (cached != null && cached.isNotEmpty) ? cached : null;
+  }
+
   @override
   void dispose() {
     _pulseController.dispose();
@@ -311,14 +321,59 @@ class _RadarScreenState extends State<RadarScreen>
     _autoOrderTimer?.cancel();
     _pollTimer?.cancel();
     _rtdbOfferSub?.cancel();
+    _rtdbCallSub?.cancel();
     _locationService.stopLocationUpdates();
     super.dispose();
+  }
+
+  void _subscribeIncomingCall(String orderId) {
+    _rtdbCallSub?.cancel();
+    _rtdbCallSub = WebRtcCallService.listenIncomingCalls(
+      orderId: orderId,
+      localRole: 'DRIVER',
+      onIncomingCall: (_) {
+        if (!mounted) return;
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogCtx) => AlertDialog(
+            title: const Text('Panggilan Suara Masuk'),
+            content: Text('${_currentOrder.customerName} memanggil Anda via aplikasi.'),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.of(dialogCtx).pop();
+                  unawaited(WebRtcCallService.rejectCall(orderId));
+                },
+                child: const Text('Tolak'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.of(dialogCtx).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => CallScreen(
+                        customerName: _currentOrder.customerName,
+                        avatarInitials: _getInitials(_currentOrder.customerName),
+                        orderId: orderId,
+                        isIncoming: true,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Terima'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _subscribeRtdbOffers() async {
     if (_rtdbOfferSub != null || Firebase.apps.isEmpty) return;
     final driverId =
-        widget.driverId ?? await DriverApiService().getSavedDriverId();
+        _effectiveDriverId ?? await DriverApiService().getSavedDriverId();
     if (driverId == null || driverId.isEmpty || !mounted) return;
     try {
       _rtdbOfferSub = FirebaseDatabase.instance
@@ -420,6 +475,7 @@ class _RadarScreenState extends State<RadarScreen>
           _currentPosition = position;
         });
         _driverService.updateDriverLocation(
+          driverId: _effectiveDriverId,
           latitude: position.latitude,
           longitude: position.longitude,
           heading: position.heading,
@@ -477,17 +533,21 @@ class _RadarScreenState extends State<RadarScreen>
         _autoOrderTimer?.cancel();
         _pollTimer?.cancel();
         _stopLocationTracking();
-        _driverService.setDriverPresence(false);
-        _driverService.updateDriverLocation(
-          latitude: _currentPosition?.latitude ?? 0.0,
-          longitude: _currentPosition?.longitude ?? 0.0,
-          heading: _currentPosition?.heading ?? 0.0,
-          isOnline: false,
-          serviceType: _currentOrder.serviceType,
-        );
+        _driverService.setDriverPresence(false, driverId: _effectiveDriverId);
+        if (_effectiveDriverId != null) {
+          _driverService.setDriverOffline(_effectiveDriverId!);
+        } else {
+          _driverService.updateDriverLocation(
+            latitude: _currentPosition?.latitude ?? 0.0,
+            longitude: _currentPosition?.longitude ?? 0.0,
+            heading: _currentPosition?.heading ?? 0.0,
+            isOnline: false,
+            serviceType: _currentOrder.serviceType,
+          );
+        }
         _apiToggleOnline(false);
       } else {
-        _driverService.setDriverPresence(true);
+        _driverService.setDriverPresence(true, driverId: _effectiveDriverId);
         _apiToggleOnline(true);
         if (widget.enableRadarAnimation &&
             _orderState != RadarOrderState.dashboard) {
@@ -521,6 +581,7 @@ class _RadarScreenState extends State<RadarScreen>
         if (!mounted) return;
         _activeLiveOrder = live;
         _liveIncomingOrder = null;
+        _subscribeIncomingCall(live.id);
       } on ApiException catch (e) {
         if (!mounted) return;
         _rejectedOrderIds.add(live.id);
@@ -3397,6 +3458,7 @@ class _RadarScreenState extends State<RadarScreen>
                             builder: (context) => ChatDetailScreen(
                               customerName: _currentOrder.customerName,
                               avatarInitials: _getInitials(_currentOrder.customerName),
+                              orderId: _activeLiveOrder?.id,
                             ),
                           ),
                         );

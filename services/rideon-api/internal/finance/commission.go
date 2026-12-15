@@ -55,19 +55,30 @@ func CheckDriverCashEligibility(currentBalance int64, negativeLimitPositive int6
 	return nil
 }
 
-// ComputeFare calculates delivery_fee from distanceKm and pricing_rules.
-// BaseFare applies for the first 2 km; distance above 2 km adds PerKmFare per km.
+// ComputeFare calculates delivery_fee for the default 2 km base distance.
 func ComputeFare(distanceKm float64, baseFare, perKmFare, minFare, platformFeeFixed int64) int64 {
+	return ComputeDeliveryFee(distanceKm, 2.0, baseFare, perKmFare, minFare, 0, 0) + platformFeeFixed
+}
+
+// ComputeDeliveryFee calculates delivery_fee from distanceKm, configurable baseDistanceKm,
+// and optional FlexSend intermediate stops (extraStops * extraStopFee).
+func ComputeDeliveryFee(distanceKm, baseDistanceKm float64, baseFare, perKmFare, minFare int64, extraStops int, extraStopFee int64) int64 {
 	if distanceKm < 0 {
 		distanceKm = 0
 	}
-	extraKm := distanceKm - 2.0
+	if baseDistanceKm <= 0 {
+		baseDistanceKm = 2.0
+	}
+	extraKm := distanceKm - baseDistanceKm
 	if extraKm < 0 {
 		extraKm = 0
 	}
-	fare := baseFare + int64(math.Ceil(extraKm)*float64(perKmFare)) + platformFeeFixed
+	fare := baseFare + int64(math.Ceil(extraKm))*perKmFare
 	if fare < minFare {
 		fare = minFare
+	}
+	if extraStops > 0 && extraStopFee > 0 {
+		fare += int64(extraStops) * extraStopFee
 	}
 	return fare
 }

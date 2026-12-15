@@ -149,7 +149,7 @@ func (s *Server) handleGetStoreDetail(w http.ResponseWriter, r *http.Request, st
 
 func (s *Server) fetchMenusForStore(r *http.Request, storeID string) []map[string]any {
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT id, store_id, name, COALESCE(description, ''), category, price, COALESCE(photo_url, ''), is_available, stock
+		SELECT id, store_id, name, COALESCE(description, ''), category, price, COALESCE(photo_url, ''), COALESCE(customization_json, ''), is_available, stock
 		FROM store_menus
 		WHERE store_id = ?
 		ORDER BY updated_at DESC, created_at DESC
@@ -162,23 +162,28 @@ func (s *Server) fetchMenusForStore(r *http.Request, storeID string) []map[strin
 	var menus []map[string]any
 	for rows.Next() {
 		var (
-			id, sID, name, desc, cat, photo string
-			price                           int64
-			isAvail, stock                  int
+			id, sID, name, desc, cat, photo, customJSON string
+			price                                       int64
+			isAvail, stock                              int
 		)
-		if err := rows.Scan(&id, &sID, &name, &desc, &cat, &price, &photo, &isAvail, &stock); err != nil {
+		if err := rows.Scan(&id, &sID, &name, &desc, &cat, &price, &photo, &customJSON, &isAvail, &stock); err != nil {
 			continue
 		}
+		var customOut any
+		if strings.TrimSpace(customJSON) != "" {
+			customOut = customJSON
+		}
 		menus = append(menus, map[string]any{
-			"id":           id,
-			"store_id":     sID,
-			"name":         name,
-			"description":  desc,
-			"category":     cat,
-			"price":        price,
-			"photo_url":    photo,
-			"is_available": isAvail == 1,
-			"stock":        stock,
+			"id":                 id,
+			"store_id":           sID,
+			"name":               name,
+			"description":        desc,
+			"category":           cat,
+			"price":              price,
+			"photo_url":          photo,
+			"customization_json": customOut,
+			"is_available":       isAvail == 1,
+			"stock":              stock,
 		})
 	}
 	if menus == nil {
@@ -209,7 +214,7 @@ func (s *Server) handlePublicMenus(w http.ResponseWriter, r *http.Request) {
 		args = append(args, like, like, like, like)
 	}
 	if cat != "" && !strings.EqualFold(cat, "Semua") {
-		where = append(where, "m.category = ?")
+		where = append(where, "LOWER(m.category) = LOWER(?)")
 		args = append(args, cat)
 	}
 	if storeID != "" {
@@ -219,7 +224,7 @@ func (s *Server) handlePublicMenus(w http.ResponseWriter, r *http.Request) {
 
 	query := `
 		SELECT m.id, m.store_id, m.name, COALESCE(m.description, ''), m.category, m.price,
-		       COALESCE(m.photo_url, ''), m.is_available, m.stock,
+		       COALESCE(m.photo_url, ''), COALESCE(m.customization_json, ''), m.is_available, m.stock,
 		       st.store_name, st.address, st.lat, st.lng, st.is_open, st.rating_avg,
 		       COALESCE((SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.menu_id = m.id AND o.status = 'COMPLETED'), 0) AS sold_count
 		FROM store_menus m
@@ -239,31 +244,36 @@ func (s *Server) handlePublicMenus(w http.ResponseWriter, r *http.Request) {
 	var menus []map[string]any
 	for rows.Next() {
 		var (
-			id, sID, name, desc, category, photo, storeName, storeAddr string
-			price, soldCount                                           int64
-			isAvail, stock, isOpen                                     int
-			lat, lng, ratingAvg                                        float64
+			id, sID, name, desc, category, photo, customJSON, storeName, storeAddr string
+			price, soldCount                                                       int64
+			isAvail, stock, isOpen                                                 int
+			lat, lng, ratingAvg                                                    float64
 		)
-		if err := rows.Scan(&id, &sID, &name, &desc, &category, &price, &photo, &isAvail, &stock, &storeName, &storeAddr, &lat, &lng, &isOpen, &ratingAvg, &soldCount); err != nil {
+		if err := rows.Scan(&id, &sID, &name, &desc, &category, &price, &photo, &customJSON, &isAvail, &stock, &storeName, &storeAddr, &lat, &lng, &isOpen, &ratingAvg, &soldCount); err != nil {
 			continue
 		}
+		var customOut any
+		if strings.TrimSpace(customJSON) != "" {
+			customOut = customJSON
+		}
 		menus = append(menus, map[string]any{
-			"id":            id,
-			"store_id":      sID,
-			"name":          name,
-			"description":   desc,
-			"category":      category,
-			"price":         price,
-			"photo_url":     photo,
-			"is_available":  isAvail == 1,
-			"stock":         stock,
-			"store_name":    storeName,
-			"store_address": storeAddr,
-			"store_lat":     lat,
-			"store_lng":     lng,
-			"store_is_open": isOpen == 1,
-			"rating_avg":    ratingAvg,
-			"sold_count":    soldCount,
+			"id":                 id,
+			"store_id":           sID,
+			"name":               name,
+			"description":        desc,
+			"category":           category,
+			"price":              price,
+			"photo_url":          photo,
+			"customization_json": customOut,
+			"is_available":       isAvail == 1,
+			"stock":              stock,
+			"store_name":         storeName,
+			"store_address":      storeAddr,
+			"store_lat":          lat,
+			"store_lng":          lng,
+			"store_is_open":      isOpen == 1,
+			"rating_avg":         ratingAvg,
+			"sold_count":         soldCount,
 		})
 	}
 	if menus == nil {
@@ -273,13 +283,14 @@ func (s *Server) handlePublicMenus(w http.ResponseWriter, r *http.Request) {
 }
 
 type menuInput struct {
-	Name        string  `json:"name"`
-	Description string  `json:"description"`
-	Category    string  `json:"category"`
-	Price       int64   `json:"price"`
-	PhotoURL    *string `json:"photo_url"`
-	IsAvailable *bool   `json:"is_available"`
-	Stock       *int    `json:"stock"`
+	Name              string  `json:"name"`
+	Description       string  `json:"description"`
+	Category          string  `json:"category"`
+	Price             int64   `json:"price"`
+	PhotoURL          *string `json:"photo_url"`
+	CustomizationJSON *string `json:"customization_json"`
+	IsAvailable       *bool   `json:"is_available"`
+	Stock             *int    `json:"stock"`
 }
 
 func (s *Server) handleCreateStoreMenu(w http.ResponseWriter, r *http.Request, storeID string) {
@@ -309,26 +320,31 @@ func (s *Server) handleCreateStoreMenu(w http.ResponseWriter, r *http.Request, s
 	if in.PhotoURL != nil && strings.TrimSpace(*in.PhotoURL) != "" {
 		photoVal = strings.TrimSpace(*in.PhotoURL)
 	}
+	var customVal any = nil
+	if in.CustomizationJSON != nil && strings.TrimSpace(*in.CustomizationJSON) != "" {
+		customVal = strings.TrimSpace(*in.CustomizationJSON)
+	}
 
 	menuID := newUUIDv4()
 	_, err := s.db.ExecContext(r.Context(), `
-		INSERT INTO store_menus (id, store_id, name, description, category, price, photo_url, is_available, stock)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, menuID, storeID, name, in.Description, cat, in.Price, photoVal, isAvail, stock)
+		INSERT INTO store_menus (id, store_id, name, description, category, price, photo_url, customization_json, is_available, stock)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, menuID, storeID, name, in.Description, cat, in.Price, photoVal, customVal, isAvail, stock)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"id":           menuID,
-		"store_id":     storeID,
-		"name":         name,
-		"description":  in.Description,
-		"category":     cat,
-		"price":        in.Price,
-		"photo_url":    photoVal,
-		"is_available": isAvail == 1,
-		"stock":        stock,
+		"id":                 menuID,
+		"store_id":           storeID,
+		"name":               name,
+		"description":        in.Description,
+		"category":           cat,
+		"price":              in.Price,
+		"photo_url":          photoVal,
+		"customization_json": customVal,
+		"is_available":       isAvail == 1,
+		"stock":              stock,
 	})
 }
 
@@ -340,14 +356,14 @@ func (s *Server) handleUpdateStoreMenu(w http.ResponseWriter, r *http.Request, s
 	}
 
 	var (
-		name, desc, cat, photo string
-		price                  int64
-		isAvail, stock         int
+		name, desc, cat, photo, customJSON string
+		price                              int64
+		isAvail, stock                     int
 	)
 	err := s.db.QueryRowContext(r.Context(), `
-		SELECT name, COALESCE(description, ''), category, price, COALESCE(photo_url, ''), is_available, stock
+		SELECT name, COALESCE(description, ''), category, price, COALESCE(photo_url, ''), COALESCE(customization_json, ''), is_available, stock
 		FROM store_menus WHERE id = ? AND store_id = ?
-	`, menuID, storeID).Scan(&name, &desc, &cat, &price, &photo, &isAvail, &stock)
+	`, menuID, storeID).Scan(&name, &desc, &cat, &price, &photo, &customJSON, &isAvail, &stock)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Menu not found"})
 		return
@@ -372,6 +388,9 @@ func (s *Server) handleUpdateStoreMenu(w http.ResponseWriter, r *http.Request, s
 	if in.PhotoURL != nil {
 		photo = strings.TrimSpace(*in.PhotoURL)
 	}
+	if in.CustomizationJSON != nil {
+		customJSON = strings.TrimSpace(*in.CustomizationJSON)
+	}
 	if in.IsAvailable != nil {
 		if *in.IsAvailable {
 			isAvail = 1
@@ -383,25 +402,31 @@ func (s *Server) handleUpdateStoreMenu(w http.ResponseWriter, r *http.Request, s
 		stock = *in.Stock
 	}
 
+	var customVal any = nil
+	if customJSON != "" {
+		customVal = customJSON
+	}
+
 	_, err = s.db.ExecContext(r.Context(), `
 		UPDATE store_menus
-		SET name = ?, description = ?, category = ?, price = ?, photo_url = ?, is_available = ?, stock = ?
+		SET name = ?, description = ?, category = ?, price = ?, photo_url = ?, customization_json = ?, is_available = ?, stock = ?
 		WHERE id = ? AND store_id = ?
-	`, name, desc, cat, price, photo, isAvail, stock, menuID, storeID)
+	`, name, desc, cat, price, photo, customVal, isAvail, stock, menuID, storeID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":           menuID,
-		"store_id":     storeID,
-		"name":         name,
-		"description":  desc,
-		"category":     cat,
-		"price":        price,
-		"photo_url":    photo,
-		"is_available": isAvail == 1,
-		"stock":        stock,
+		"id":                 menuID,
+		"store_id":           storeID,
+		"name":               name,
+		"description":        desc,
+		"category":           cat,
+		"price":              price,
+		"photo_url":          photo,
+		"customization_json": customVal,
+		"is_available":       isAvail == 1,
+		"stock":              stock,
 	})
 }
 
@@ -458,56 +483,105 @@ func (s *Server) handlePatchStoreOpenStatus(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{"id": storeID, "is_open": body.IsOpen})
 }
 
+func normalizePromoServiceType(raw string) string {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case "FLEX_FOOD", "FLEX_RIDE", "FLEX_SEND", "ALL":
+		return strings.ToUpper(strings.TrimSpace(raw))
+	default:
+		return "ALL"
+	}
+}
+
 func (s *Server) handlePromotions(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		rows, err := s.db.QueryContext(r.Context(), `
-			SELECT id, code, title, COALESCE(description, ''), discount_type, discount_value,
-			       min_order_amount, COALESCE(max_discount_amount, 0), quota, used_count, is_active
-			FROM promotions
-			ORDER BY is_active DESC, created_at DESC
-		`)
+		if s.db == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"promotions": []any{}})
+			return
+		}
+		isAdminPath := strings.HasPrefix(r.URL.Path, "/v1/admin/")
+		query := `
+			SELECT p.id, p.code, p.title, COALESCE(p.description, ''),
+			       COALESCE(p.service_type, 'ALL'), COALESCE(p.store_id, ''), COALESCE(st.store_name, ''),
+			       COALESCE(p.banner_url, ''), p.discount_type, p.discount_value,
+			       p.min_order_amount, COALESCE(p.max_discount_amount, 0), p.quota, p.used_count,
+			       p.start_at, p.end_at, p.is_active
+			FROM promotions p
+			LEFT JOIN stores st ON st.id = p.store_id
+		`
+		if !isAdminPath {
+			query += `
+			WHERE p.is_active = 1
+			  AND (p.start_at IS NULL OR p.start_at <= NOW())
+			  AND (p.end_at IS NULL OR p.end_at >= NOW())
+			  AND (p.quota = 0 OR p.used_count < p.quota)
+			`
+		}
+		query += ` ORDER BY p.is_active DESC, p.created_at DESC`
+		rows, err := s.db.QueryContext(r.Context(), query)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
 		defer rows.Close()
-		var list []map[string]any
+		list := []map[string]any{}
 		for rows.Next() {
 			var (
-				id, code, title, desc, dType          string
-				dVal, minOrd, maxDisc                 int64
-				quota, usedCount, isActive            int
+				id, code, title, desc, serviceType, storeID, storeName, bannerURL, dType string
+				dVal, minOrd, maxDisc                                                    int64
+				quota, usedCount, isActive                                               int
+				startAt                                                                  time.Time
+				endAt                                                                    sql.NullTime
 			)
-			if err := rows.Scan(&id, &code, &title, &desc, &dType, &dVal, &minOrd, &maxDisc, &quota, &usedCount, &isActive); err != nil {
+			if err := rows.Scan(&id, &code, &title, &desc, &serviceType, &storeID, &storeName, &bannerURL, &dType, &dVal, &minOrd, &maxDisc, &quota, &usedCount, &startAt, &endAt, &isActive); err != nil {
 				continue
+			}
+			var storeIDOut any
+			if storeID != "" {
+				storeIDOut = storeID
+			}
+			var endAtOut any
+			if endAt.Valid {
+				endAtOut = endAt.Time.Format(time.RFC3339)
 			}
 			list = append(list, map[string]any{
 				"id":                  id,
 				"code":                code,
 				"title":               title,
 				"description":         desc,
+				"service_type":        normalizePromoServiceType(serviceType),
+				"store_id":            storeIDOut,
+				"store_name":          storeName,
+				"banner_url":          bannerURL,
 				"discount_type":       dType,
 				"discount_value":      dVal,
 				"min_order_amount":    minOrd,
 				"max_discount_amount": maxDisc,
 				"quota":               quota,
 				"used_count":          usedCount,
+				"start_at":            startAt.Format(time.RFC3339),
+				"end_at":              endAtOut,
 				"is_active":           isActive == 1,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"promotions": list})
 
 	case http.MethodPost:
+		if !s.checkAdminRequest(w, r) {
+			return
+		}
 		var in struct {
-			Code              string `json:"code"`
-			Title             string `json:"title"`
-			Description       string `json:"description"`
-			DiscountType      string `json:"discount_type"`
-			DiscountValue     int64  `json:"discount_value"`
-			MinOrderAmount    int64  `json:"min_order_amount"`
-			MaxDiscountAmount int64  `json:"max_discount_amount"`
-			Quota             int    `json:"quota"`
+			Code              string  `json:"code"`
+			Title             string  `json:"title"`
+			Description       string  `json:"description"`
+			ServiceType       string  `json:"service_type"`
+			StoreID           *string `json:"store_id"`
+			BannerURL         string  `json:"banner_url"`
+			DiscountType      string  `json:"discount_type"`
+			DiscountValue     int64   `json:"discount_value"`
+			MinOrderAmount    int64   `json:"min_order_amount"`
+			MaxDiscountAmount int64   `json:"max_discount_amount"`
+			Quota             int     `json:"quota"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -523,19 +597,38 @@ func (s *Server) handlePromotions(w http.ResponseWriter, r *http.Request) {
 		if dType != "PERCENTAGE" {
 			dType = "FIXED"
 		}
+		serviceType := normalizePromoServiceType(in.ServiceType)
+		var storeIDVal any = nil
+		if in.StoreID != nil && strings.TrimSpace(*in.StoreID) != "" {
+			storeIDVal = strings.TrimSpace(*in.StoreID)
+			if serviceType == "ALL" {
+				serviceType = "FLEX_FOOD"
+			}
+		}
+		var bannerVal any = nil
+		if strings.TrimSpace(in.BannerURL) != "" {
+			bannerVal = strings.TrimSpace(in.BannerURL)
+		}
 		if in.Quota <= 0 {
 			in.Quota = 100
 		}
 		id := newUUIDv4()
 		_, err := s.db.ExecContext(r.Context(), `
-			INSERT INTO promotions (id, code, title, description, discount_type, discount_value, min_order_amount, max_discount_amount, quota, used_count, start_at, end_at, is_active)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NOW(), DATE_ADD(NOW(), INTERVAL 90 DAY), 1)
-		`, id, code, title, in.Description, dType, in.DiscountValue, in.MinOrderAmount, in.MaxDiscountAmount, in.Quota)
+			INSERT INTO promotions (id, code, title, description, service_type, store_id, banner_url, discount_type, discount_value, min_order_amount, max_discount_amount, quota, used_count, start_at, end_at, is_active)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NOW(), DATE_ADD(NOW(), INTERVAL 90 DAY), 1)
+		`, id, code, title, in.Description, serviceType, storeIDVal, bannerVal, dType, in.DiscountValue, in.MinOrderAmount, in.MaxDiscountAmount, in.Quota)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]any{"id": id, "code": code, "title": title})
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"id":           id,
+			"code":         code,
+			"title":        title,
+			"service_type": serviceType,
+			"store_id":     storeIDVal,
+			"banner_url":   bannerVal,
+		})
 
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
@@ -543,40 +636,146 @@ func (s *Server) handlePromotions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePromotionByID(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPut {
+	path := r.URL.Path
+	path = strings.TrimPrefix(path, "/v1/admin/promotions/")
+	path = strings.TrimPrefix(path, "/v1/promotions/")
+	id := strings.Trim(path, "/")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "promotion id is required"})
+		return
+	}
+	if r.Method == http.MethodDelete {
+		if !s.checkAdminRequest(w, r) {
+			return
+		}
+		res, err := s.db.ExecContext(r.Context(), `DELETE FROM promotions WHERE id = ?`, id)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		if aff, _ := res.RowsAffected(); aff == 0 {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "Promotion not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": id, "deleted": true})
+		return
+	}
+	if r.Method != http.MethodPut && r.Method != http.MethodPatch {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
 		return
 	}
-	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/promotions/"), "/")
+	if !s.checkAdminRequest(w, r) {
+		return
+	}
 	var in struct {
-		Title         *string `json:"title"`
-		DiscountValue *int64  `json:"discount_value"`
-		IsActive      *bool   `json:"is_active"`
+		Title             *string `json:"title"`
+		Description       *string `json:"description"`
+		ServiceType       *string `json:"service_type"`
+		StoreID           *string `json:"store_id"`
+		BannerURL         *string `json:"banner_url"`
+		DiscountValue     *int64  `json:"discount_value"`
+		MinOrderAmount    *int64  `json:"min_order_amount"`
+		MaxDiscountAmount *int64  `json:"max_discount_amount"`
+		Quota             *int    `json:"quota"`
+		IsActive          *bool   `json:"is_active"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
 		return
 	}
+	if s.db == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "database unavailable"})
+		return
+	}
+	var exists int
+	if err := s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM promotions WHERE id = ?`, id).Scan(&exists); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if exists == 0 {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Promotion not found"})
+		return
+	}
+
+	var sets []string
+	var args []any
 	if in.Title != nil {
-		_, _ = s.db.ExecContext(r.Context(), `UPDATE promotions SET title = ? WHERE id = ?`, *in.Title, id)
+		sets = append(sets, "title = ?")
+		args = append(args, strings.TrimSpace(*in.Title))
+	}
+	if in.Description != nil {
+		sets = append(sets, "description = ?")
+		args = append(args, strings.TrimSpace(*in.Description))
+	}
+	serviceTypeSet := false
+	if in.ServiceType != nil {
+		st := normalizePromoServiceType(*in.ServiceType)
+		if in.StoreID != nil && strings.TrimSpace(*in.StoreID) != "" && st == "ALL" {
+			st = "FLEX_FOOD"
+		}
+		sets = append(sets, "service_type = ?")
+		args = append(args, st)
+		serviceTypeSet = true
+	}
+	if in.StoreID != nil {
+		var sVal any = nil
+		if strings.TrimSpace(*in.StoreID) != "" {
+			sVal = strings.TrimSpace(*in.StoreID)
+			if !serviceTypeSet {
+				sets = append(sets, "service_type = 'FLEX_FOOD'")
+			}
+		}
+		sets = append(sets, "store_id = ?")
+		args = append(args, sVal)
+	}
+	if in.BannerURL != nil {
+		var bVal any = nil
+		if strings.TrimSpace(*in.BannerURL) != "" {
+			bVal = strings.TrimSpace(*in.BannerURL)
+		}
+		sets = append(sets, "banner_url = ?")
+		args = append(args, bVal)
 	}
 	if in.DiscountValue != nil {
-		_, _ = s.db.ExecContext(r.Context(), `UPDATE promotions SET discount_value = ? WHERE id = ?`, *in.DiscountValue, id)
+		sets = append(sets, "discount_value = ?")
+		args = append(args, *in.DiscountValue)
+	}
+	if in.MinOrderAmount != nil {
+		sets = append(sets, "min_order_amount = ?")
+		args = append(args, *in.MinOrderAmount)
+	}
+	if in.MaxDiscountAmount != nil {
+		sets = append(sets, "max_discount_amount = ?")
+		args = append(args, *in.MaxDiscountAmount)
+	}
+	if in.Quota != nil {
+		sets = append(sets, "quota = ?")
+		args = append(args, *in.Quota)
 	}
 	if in.IsActive != nil {
 		val := 0
 		if *in.IsActive {
 			val = 1
 		}
-		_, _ = s.db.ExecContext(r.Context(), `UPDATE promotions SET is_active = ? WHERE id = ?`, val, id)
+		sets = append(sets, "is_active = ?")
+		args = append(args, val)
+	}
+	if len(sets) > 0 {
+		args = append(args, id)
+		if _, err := s.db.ExecContext(r.Context(), "UPDATE promotions SET "+strings.Join(sets, ", ")+" WHERE id = ?", args...); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "updated": true})
 }
 
 func (s *Server) handleFavorites(w http.ResponseWriter, r *http.Request) {
 	userID := strings.TrimSpace(r.URL.Query().Get("user_id"))
-	if claims, err := s.extractClaims(r); err == nil && userID == "" {
-		userID = claims.UserID
+	if claims, err := s.extractClaims(r); err == nil {
+		if !strings.EqualFold(claims.Role, "ADMIN") || userID == "" {
+			userID = claims.UserID
+		}
 	}
 
 	switch r.Method {
@@ -634,6 +833,11 @@ func (s *Server) handleFavorites(w http.ResponseWriter, r *http.Request) {
 		tType := strings.ToUpper(strings.TrimSpace(in.TargetType))
 		if userID == "" || (tType != "STORE" && tType != "MENU") {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "user_id and target_type (STORE or MENU) are required"})
+			return
+		}
+		var userExists int
+		if err := s.db.QueryRowContext(r.Context(), `SELECT 1 FROM users WHERE id = ? LIMIT 1`, userID).Scan(&userExists); errors.Is(err, sql.ErrNoRows) {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Sesi pengguna tidak valid atau sudah kedaluwarsa, silakan login kembali"})
 			return
 		}
 		sID := ""

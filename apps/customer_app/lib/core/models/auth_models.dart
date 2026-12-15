@@ -1,0 +1,85 @@
+class CustomerUser {
+  final String id;
+  final String name;
+  final String email;
+  final String phone;
+  final String role;
+  final String status;
+  final String avatarUrl;
+  final bool hasPassword;
+
+  const CustomerUser({
+    required this.id,
+    required this.name,
+    required this.email,
+    required this.phone,
+    required this.role,
+    required this.status,
+    this.avatarUrl = '',
+    this.hasPassword = true,
+  });
+
+  factory CustomerUser.fromJson(Map<String, dynamic> j) => CustomerUser(
+        id: (j['id'] ?? '').toString(),
+        name: (j['name'] ?? '').toString(),
+        email: (j['email'] ?? '').toString(),
+        phone: (j['phone'] ?? '').toString(),
+        role: (j['role'] ?? 'CUSTOMER').toString(),
+        status: (j['status'] ?? 'ACTIVE').toString(),
+        avatarUrl: (j['avatar_url'] ?? '').toString(),
+        hasPassword:
+            j.containsKey('has_password') ? j['has_password'] == true : true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'email': email,
+        'phone': phone,
+        'role': role,
+        'status': status,
+        'avatar_url': avatarUrl,
+        'has_password': hasPassword,
+      };
+}
+
+class SavedAddress {
+  final String id;
+  final String label;
+  final String address;
+  final String note;
+  final double lat;
+  final double lng;
+  final bool isDefault;
+
+  const SavedAddress({
+    this.id = '',
+    required this.label,
+    required this.address,
+    this.note = '',
+    this.lat = 0,
+    this.lng = 0,
+    this.isDefault = false,
+  });
+
+  factory SavedAddress.fromJson(Map<String, dynamic> j) => SavedAddress(
+        id: (j['id'] ?? '').toString(),
+        label: (j['label'] ?? 'Alamat').toString(),
+        address: (j['address'] ?? '').toString(),
+        note: (j['note'] ?? '').toString(),
+        lat: (j['lat'] as num?)?.toDouble() ?? 0,
+        lng: (j['lng'] as num?)?.toDouble() ?? 0,
+        isDefault: j['is_default'] == true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'address': address,
+        'note': note,
+        'lat': lat,
+        'lng': lng,
+        'is_default': isDefault,
+      };
+}
+

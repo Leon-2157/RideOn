@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/constants/app_colors.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/user_avatar.dart';
 
-/// Rating card for food/service and driver in Activity Summary (Read-Only / Fixed)
+/// Rating card for food/service and driver in Activity Summary
 class ActivityRatingCard extends StatelessWidget {
   final int foodRating;
   final int driverRating;
   final ValueChanged<int>? onFoodRatingChanged;
   final ValueChanged<int>? onDriverRatingChanged;
   final String driverName;
+  final String? driverAvatarUrl;
   final String vehicleInfo;
   final String serviceType;
   final bool isReadOnly;
@@ -21,6 +24,7 @@ class ActivityRatingCard extends StatelessWidget {
     this.onFoodRatingChanged,
     this.onDriverRatingChanged,
     required this.driverName,
+    this.driverAvatarUrl,
     required this.vehicleInfo,
     this.serviceType = 'FlexFood',
     this.isReadOnly = true,
@@ -29,6 +33,12 @@ class ActivityRatingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool isFoodService = serviceType.toLowerCase().contains('food');
+    final String? effectiveAvatar =
+        (driverAvatarUrl != null && driverAvatarUrl!.trim().isNotEmpty)
+            ? driverAvatarUrl
+            : (CustomerApiService.enableLocalFallback
+                ? AppAssets.driverGufran
+                : null);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -49,10 +59,11 @@ class ActivityRatingCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          // Bagian Rating Makanan hanya muncul jika service adalah FlexFood
           if (isFoodService) ...[
             Text(
-              'Rating Makanan Diberikan',
+              isReadOnly
+                  ? 'Rating Makanan Diberikan'
+                  : 'Beri Rating Makanan / Restoran',
               style: GoogleFonts.roboto(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -64,14 +75,20 @@ class ActivityRatingCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(5, (index) {
                 final filled = index < foodRating;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                  child: Icon(
-                    filled ? Icons.star_rounded : Icons.star_outline_rounded,
-                    size: 28,
-                    color: filled
-                        ? const Color(0xFFFFCC00)
-                        : const Color(0xFFD1D5DB),
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: isReadOnly
+                      ? null
+                      : () => onFoodRatingChanged?.call(index + 1),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4.0),
+                    child: Icon(
+                      filled ? Icons.star_rounded : Icons.star_outline_rounded,
+                      size: 28,
+                      color: filled
+                          ? const Color(0xFFFFCC00)
+                          : const Color(0xFFD1D5DB),
+                    ),
                   ),
                 );
               }),
@@ -81,9 +98,8 @@ class ActivityRatingCard extends StatelessWidget {
             const SizedBox(height: 14),
           ],
 
-          // Rating Driver (FlexRide, FlexFood, FlexSend)
           Text(
-            'Rating Driver Diberikan',
+            isReadOnly ? 'Rating Driver Diberikan' : 'Beri Rating Driver',
             style: GoogleFonts.roboto(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -95,14 +111,20 @@ class ActivityRatingCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: List.generate(5, (index) {
               final filled = index < driverRating;
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                child: Icon(
-                  filled ? Icons.star_rounded : Icons.star_outline_rounded,
-                  size: 28,
-                  color: filled
-                      ? const Color(0xFFFFCC00)
-                      : const Color(0xFFD1D5DB),
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: isReadOnly
+                    ? null
+                    : () => onDriverRatingChanged?.call(index + 1),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4.0),
+                  child: Icon(
+                    filled ? Icons.star_rounded : Icons.star_outline_rounded,
+                    size: 28,
+                    color: filled
+                        ? const Color(0xFFFFCC00)
+                        : const Color(0xFFD1D5DB),
+                  ),
                 ),
               );
             }),
@@ -110,38 +132,39 @@ class ActivityRatingCard extends StatelessWidget {
           const SizedBox(height: 16),
           Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.primary, width: 1.5),
-                  image: const DecorationImage(
-                    image: AssetImage(AppAssets.driverGufran),
-                    fit: BoxFit.cover,
-                  ),
-                ),
+              UserAvatar(
+                photoUrl: effectiveAvatar,
+                name: driverName,
+                size: 44,
+                borderColor: AppColors.primary,
+                borderWidth: 1.5,
               ),
               const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    driverName,
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF17152B),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      driverName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF17152B),
+                      ),
                     ),
-                  ),
-                  Text(
-                    vehicleInfo,
-                    style: GoogleFonts.roboto(
-                      fontSize: 11,
-                      color: AppColors.textMuted,
+                    Text(
+                      vehicleInfo,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.roboto(
+                        fontSize: 11,
+                        color: AppColors.textMuted,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),

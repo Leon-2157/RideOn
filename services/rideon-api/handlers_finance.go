@@ -398,10 +398,12 @@ func (s *Server) handleTalanganClaimSubtree(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		if strings.TrimSpace(body.OrphanageName) == "" {
-			body.OrphanageName = "Panti Asuhan Muhammadiyah Lhokseumawe"
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "orphanage_name is required"})
+			return
 		}
 		if strings.TrimSpace(body.DonationPhotoURL) == "" {
-			body.DonationPhotoURL = "/uploads/talangan/donation-proof.jpg"
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "donation_photo_url is required"})
+			return
 		}
 		_, err := s.db.ExecContext(r.Context(), `
 			UPDATE talangan_claims

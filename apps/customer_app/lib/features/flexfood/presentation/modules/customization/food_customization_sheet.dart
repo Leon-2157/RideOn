@@ -1,30 +1,96 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/constants/app_colors.dart';
+import 'package:rideon/core/models/customer_models.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/rideon_network_image.dart';
+
+class FoodCustomizationSelection {
+  final int quantity;
+  final int unitExtraPrice;
+  final int totalPrice;
+  final int? variantIndex;
+  final String? selectedVariantTitle;
+  final String? selectedVariantLabel;
+  final List<String> selectedAddons;
+  final String kitchenNotes;
+  final String composedNotes;
+
+  const FoodCustomizationSelection({
+    required this.quantity,
+    required this.unitExtraPrice,
+    required this.totalPrice,
+    this.variantIndex,
+    this.selectedVariantTitle,
+    this.selectedVariantLabel,
+    this.selectedAddons = const [],
+    this.kitchenNotes = '',
+    this.composedNotes = '',
+  });
+}
+
+MenuCustomization _fallbackFoodCustomization() => const MenuCustomization(
+      variantGroup: MenuVariantGroup(
+        title: 'Tingkat Kepedasan',
+        required: true,
+        options: [
+          MenuCustomizationOption(label: 'Level 1 (Tidak Pedas)', price: 0),
+          MenuCustomizationOption(label: 'Level 2 (Pedas Sedang)', price: 0),
+          MenuCustomizationOption(label: 'Level 3 (Pedas Banget)', price: 0),
+        ],
+      ),
+      addons: [
+        MenuCustomizationOption(label: 'Tambah Telur Dadar', price: 4000),
+        MenuCustomizationOption(label: 'Ekstra Kerupuk Kaleng', price: 2000),
+      ],
+    );
+
+String _formatRp(int amount) {
+  return 'Rp ${amount.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]}.')}';
+}
 
 void showFoodCustomizationSheet({
   required BuildContext context,
   required int initialCartQuantity,
   int? initialSpicyLevel,
-  required bool initialExtraEgg,
-  required bool initialExtraCrackers,
+  bool initialExtraEgg = false,
+  bool initialExtraCrackers = false,
   required TextEditingController kitchenNotesController,
-  String foodTitle = 'Nasi Goreng Spesial',
-  String foodDesc = 'Nasi goreng + telur mata sapi',
-  String foodImage = AppAssets.foodNasiGoreng,
-  int foodPrice = 10000,
-  required Function({
+  String foodTitle = 'Menu Pilihan',
+  String foodDesc = '',
+  String foodImage = '',
+  int foodPrice = 0,
+  MenuCustomization? customization,
+  Function({
     required int quantity,
     required int spicyLevel,
     required bool extraEgg,
     required bool extraCrackers,
-  }) onConfirmOrder,
+  })? onConfirmOrder,
+  ValueChanged<FoodCustomizationSelection>? onConfirmDynamic,
 }) {
-  int cartQuantity = initialCartQuantity;
-  int? spicyLevel = initialSpicyLevel;
-  bool extraEgg = initialExtraEgg;
-  bool extraCrackers = initialExtraCrackers;
+  final MenuCustomization? effectiveCustomization = customization ??
+      (CustomerApiService.enableLocalFallback
+          ? _fallbackFoodCustomization()
+          : null);
+
+  final variantGroup = effectiveCustomization?.variantGroup;
+  final addons = effectiveCustomization?.addons ?? const [];
+
+  int cartQuantity = initialCartQuantity < 1 ? 1 : initialCartQuantity;
+  int? selectedVariantIdx =
+      (initialSpicyLevel != null &&
+              variantGroup != null &&
+              initialSpicyLevel >= 1 &&
+              initialSpicyLevel <= variantGroup.options.length)
+          ? initialSpicyLevel - 1
+          : null;
+  final Set<int> selectedAddonIndices = {};
+  if (CustomerApiService.enableLocalFallback && customization == null) {
+    if (initialExtraEgg && addons.isNotEmpty) selectedAddonIndices.add(0);
+    if (initialExtraCrackers && addons.length > 1) selectedAddonIndices.add(1);
+  }
+
   final int itemPrice = foodPrice;
 
   showModalBottomSheet(
@@ -34,276 +100,356 @@ void showFoodCustomizationSheet({
     builder: (context) {
       return StatefulBuilder(
         builder: (context, setSheetState) {
-          final int addonsPrice =
-              (extraEgg ? 4000 : 0) + (extraCrackers ? 2000 : 0);
-          final int calculatedTotal = (itemPrice * cartQuantity) + addonsPrice;
-          final bool isFormValid = spicyLevel != null;
+          final int variantPrice = (variantGroup != null &&
+                  selectedVariantIdx != null &&
+                  selectedVariantIdx! < variantGroup.options.length)
+              ? variantGroup.options[selectedVariantIdx!].price
+              : 0;
+          int addonsUnitPrice = 0;
+          for (final idx in selectedAddonIndices) {
+            if (idx >= 0 && idx < addons.length) {
+              addonsUnitPrice += addons[idx].price;
+            }
+          }
+          final int unitExtra = variantPrice + addonsUnitPrice;
+          final int calculatedTotal = (itemPrice + unitExtra) * cartQuantity;
 
-          return Container(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          final bool requiresVariant =
+              variantGroup != null && variantGroup.options.isNotEmpty && variantGroup.required;
+          final bool isFormValid = !requiresVariant || selectedVariantIdx != null;
+
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(context).viewInsets.bottom,
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Drag Handle
-                Center(
-                  child: Container(
-                    width: 48,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.divider,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Header Item info
-                Row(
+            child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.88,
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.asset(
-                        foodImage,
-                        width: 60,
-                        height: 60,
-                        fit: BoxFit.cover,
+                    Center(
+                      child: Container(
+                        width: 48,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: AppColors.divider,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: 16),
+
+                    // Header Item info
+                    Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: RideOnNetworkImage(
+                            imageUrl: foodImage,
+                            width: 60,
+                            height: 60,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                foodTitle,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF17152B),
+                                ),
+                              ),
+                              if (foodDesc.trim().isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  foodDesc,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.roboto(
+                                    fontSize: 11,
+                                    color: const Color(0xFF6B6680),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 4),
+                              Text(
+                                _formatRp(itemPrice),
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const Divider(height: 1, color: Color(0xFFE2DCFE)),
+                    const SizedBox(height: 14),
+
+                    // Dynamic Variant Group from DB customization_json
+                    if (variantGroup != null &&
+                        variantGroup.options.isNotEmpty) ...[
+                      Row(
                         children: [
                           Text(
-                            foodTitle,
+                            '${variantGroup.title} ',
                             style: GoogleFonts.poppins(
-                              fontSize: 14,
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: const Color(0xFF17152B),
                             ),
                           ),
-                          const SizedBox(height: 2),
                           Text(
-                            foodDesc,
+                            variantGroup.required
+                                ? '(Wajib pilih 1)'
+                                : '(Opsional)',
                             style: GoogleFonts.roboto(
-                              fontSize: 11,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: variantGroup.required
+                                  ? const Color(0xFFE83535)
+                                  : const Color(0xFF6B6680),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      for (int i = 0; i < variantGroup.options.length; i++)
+                        _VariantOptionTile(
+                          title: variantGroup.options[i].label,
+                          extraPriceLabel: variantGroup.options[i].price > 0
+                              ? '+${_formatRp(variantGroup.options[i].price)}'
+                              : null,
+                          isSelected: selectedVariantIdx == i,
+                          onTap: () =>
+                              setSheetState(() => selectedVariantIdx = i),
+                        ),
+                      const SizedBox(height: 14),
+                      const Divider(height: 1, color: Color(0xFFE2DCFE)),
+                      const SizedBox(height: 14),
+                    ],
+
+                    // Dynamic Addons / Topping from DB customization_json
+                    if (addons.isNotEmpty) ...[
+                      Row(
+                        children: [
+                          Text(
+                            'Tambahan Topping ',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF17152B),
+                            ),
+                          ),
+                          Text(
+                            '(Opsional)',
+                            style: GoogleFonts.roboto(
+                              fontSize: 10.5,
                               color: const Color(0xFF6B6680),
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Rp ${itemPrice.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]}.')}',
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
-                            ),
-                          ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const Divider(height: 1, color: Color(0xFFE2DCFE)),
-                const SizedBox(height: 14),
+                      const SizedBox(height: 8),
+                      for (int i = 0; i < addons.length; i++)
+                        _ToppingCheckboxTile(
+                          title: addons[i].label,
+                          price: addons[i].price > 0
+                              ? '+${_formatRp(addons[i].price)}'
+                              : 'Gratis',
+                          isSelected: selectedAddonIndices.contains(i),
+                          onChanged: (val) => setSheetState(() {
+                            if (val == true) {
+                              selectedAddonIndices.add(i);
+                            } else {
+                              selectedAddonIndices.remove(i);
+                            }
+                          }),
+                        ),
+                      const SizedBox(height: 14),
+                      const Divider(height: 1, color: Color(0xFFE2DCFE)),
+                      const SizedBox(height: 14),
+                    ],
 
-                // Tingkat Kepedasan (Wajib pilih 1)
-                Row(
-                  children: [
+                    // Catatan Khusus untuk Dapur
                     Text(
-                      'Tingkat Kepedasan ',
+                      'Catatan Khusus untuk Dapur',
                       style: GoogleFonts.poppins(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: const Color(0xFF17152B),
                       ),
                     ),
-                    Text(
-                      '(Wajib pilih 1)',
-                      style: GoogleFonts.roboto(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFFE83535),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                _SpicyOptionTile(
-                  title: 'Level 1 (Tidak Pedas)',
-                  isSelected: spicyLevel == 1,
-                  onTap: () => setSheetState(() => spicyLevel = 1),
-                ),
-                _SpicyOptionTile(
-                  title: 'Level 2 (Pedas Sedang)',
-                  isSelected: spicyLevel == 2,
-                  onTap: () => setSheetState(() => spicyLevel = 2),
-                ),
-                _SpicyOptionTile(
-                  title: 'Level 3 (Pedas Banget)',
-                  isSelected: spicyLevel == 3,
-                  onTap: () => setSheetState(() => spicyLevel = 3),
-                ),
-                const SizedBox(height: 14),
-                const Divider(height: 1, color: Color(0xFFE2DCFE)),
-                const SizedBox(height: 14),
-
-                // Tambahan Topping (Opsional)
-                Row(
-                  children: [
-                    Text(
-                      'Tambahan Topping ',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF17152B),
-                      ),
-                    ),
-                    Text(
-                      '(Opsional)',
-                      style: GoogleFonts.roboto(
-                        fontSize: 10.5,
-                        color: const Color(0xFF6B6680),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                _ToppingCheckboxTile(
-                  title: 'Tambah Telur Dadar',
-                  price: '+Rp 4.000',
-                  isSelected: extraEgg,
-                  onChanged: (val) =>
-                      setSheetState(() => extraEgg = val ?? false),
-                ),
-                _ToppingCheckboxTile(
-                  title: 'Ekstra Kerupuk Kaleng',
-                  price: '+Rp 2.000',
-                  isSelected: extraCrackers,
-                  onChanged: (val) =>
-                      setSheetState(() => extraCrackers = val ?? false),
-                ),
-                const SizedBox(height: 14),
-                const Divider(height: 1, color: Color(0xFFE2DCFE)),
-                const SizedBox(height: 14),
-
-                // Catatan Khusus untuk Dapur
-                Text(
-                  'Catatan Khusus untuk Dapur',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF17152B),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF7F7FA),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2DCFE)),
-                  ),
-                  child: TextField(
-                    controller: kitchenNotesController,
-                    style: GoogleFonts.roboto(
-                        fontSize: 12, color: const Color(0xFF17152B)),
-                    decoration: InputDecoration(
-                      border: InputBorder.none,
-                      hintText: 'Contoh: Jangan pakai seledri ya mas',
-                      hintStyle: GoogleFonts.roboto(
-                        fontSize: 12,
-                        color: const Color(0xFFA6A3B3),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-
-                // Counter & Confirmation Button
-                Row(
-                  children: [
+                    const SizedBox(height: 6),
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF1EEFF),
+                        color: const Color(0xFFF7F7FA),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: const Color(0xFFE2DCFE)),
                       ),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.remove, size: 18),
-                            onPressed: () {
-                              if (cartQuantity > 1) {
-                                setSheetState(() => cartQuantity--);
-                              }
-                            },
+                      child: TextField(
+                        controller: kitchenNotesController,
+                        style: GoogleFonts.roboto(
+                          fontSize: 12,
+                          color: const Color(0xFF17152B),
+                        ),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          hintText: 'Masukan request khusus anda ....',
+                          hintStyle: GoogleFonts.roboto(
+                            fontSize: 12,
+                            color: const Color(0xFFA6A3B3),
                           ),
-                          Text(
-                            '$cartQuantity',
-                            style: GoogleFonts.poppins(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF17152B),
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.add,
-                                size: 18, color: AppColors.primary),
-                            onPressed: () {
-                              setSheetState(() => cartQuantity++);
-                            },
-                          ),
-                        ],
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: isFormValid
-                            ? () {
-                                Navigator.of(context).pop();
-                                onConfirmOrder(
-                                  quantity: cartQuantity,
-                                  spicyLevel: spicyLevel!,
-                                  extraEgg: extraEgg,
-                                  extraCrackers: extraCrackers,
-                                );
-                              }
-                            : null,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF1B1832),
-                          disabledBackgroundColor: const Color(0xFFE2E0EA),
-                          foregroundColor: Colors.white,
-                          disabledForegroundColor: const Color(0xFF8E8A9E),
-                          elevation: isFormValid ? 2 : 0,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                    const SizedBox(height: 18),
+
+                    // Counter & Confirmation Button
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1EEFF),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFE2DCFE)),
+                          ),
+                          child: Row(
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.remove, size: 18),
+                                onPressed: () {
+                                  if (cartQuantity > 1) {
+                                    setSheetState(() => cartQuantity--);
+                                  }
+                                },
+                              ),
+                              Text(
+                                '$cartQuantity',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF17152B),
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.add,
+                                  size: 18,
+                                  color: AppColors.primary,
+                                ),
+                                onPressed: () {
+                                  setSheetState(() => cartQuantity++);
+                                },
+                              ),
+                            ],
                           ),
                         ),
-                        child: Text(
-                          isFormValid
-                              ? 'Konfirmasi Pesanan Rp $calculatedTotal'
-                              : 'Pilih Tingkat Kepedasan',
-                          style: GoogleFonts.roboto(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: isFormValid
+                                ? () {
+                                    final selectedVariantLabel =
+                                        (variantGroup != null &&
+                                                selectedVariantIdx != null &&
+                                                selectedVariantIdx! <
+                                                    variantGroup.options.length)
+                                            ? variantGroup
+                                                .options[selectedVariantIdx!]
+                                                .label
+                                            : null;
+                                    final selectedAddonsLabels = <String>[
+                                      for (final idx
+                                          in selectedAddonIndices.toList()
+                                            ..sort())
+                                        if (idx >= 0 && idx < addons.length)
+                                          addons[idx].label,
+                                    ];
+                                    final noteRaw =
+                                        kitchenNotesController.text.trim();
+                                    final noteParts = <String>[
+                                      if (variantGroup != null &&
+                                          selectedVariantLabel != null)
+                                        '${variantGroup.title}: $selectedVariantLabel',
+                                      ...selectedAddonsLabels,
+                                      if (noteRaw.isNotEmpty) noteRaw,
+                                    ];
+                                    final selection =
+                                        FoodCustomizationSelection(
+                                      quantity: cartQuantity,
+                                      unitExtraPrice: unitExtra,
+                                      totalPrice: calculatedTotal,
+                                      variantIndex: selectedVariantIdx,
+                                      selectedVariantTitle: variantGroup?.title,
+                                      selectedVariantLabel:
+                                          selectedVariantLabel,
+                                      selectedAddons: selectedAddonsLabels,
+                                      kitchenNotes: noteRaw,
+                                      composedNotes: noteParts.join(' • '),
+                                    );
+                                    Navigator.of(context).pop();
+                                    onConfirmDynamic?.call(selection);
+                                    onConfirmOrder?.call(
+                                      quantity: cartQuantity,
+                                      spicyLevel:
+                                          (selectedVariantIdx ?? 0) + 1,
+                                      extraEgg:
+                                          selectedAddonIndices.contains(0),
+                                      extraCrackers:
+                                          selectedAddonIndices.contains(1),
+                                    );
+                                  }
+                                : null,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF1B1832),
+                              disabledBackgroundColor: const Color(0xFFE2E0EA),
+                              foregroundColor: Colors.white,
+                              disabledForegroundColor: const Color(0xFF8E8A9E),
+                              elevation: isFormValid ? 2 : 0,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: Text(
+                              isFormValid
+                                  ? 'Konfirmasi Pesanan ${_formatRp(calculatedTotal)}'
+                                  : 'Pilih ${variantGroup.title}',
+                              style: GoogleFonts.roboto(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
           );
         },
@@ -312,13 +458,15 @@ void showFoodCustomizationSheet({
   );
 }
 
-class _SpicyOptionTile extends StatelessWidget {
+class _VariantOptionTile extends StatelessWidget {
   final String title;
+  final String? extraPriceLabel;
   final bool isSelected;
   final VoidCallback onTap;
 
-  const _SpicyOptionTile({
+  const _VariantOptionTile({
     required this.title,
+    this.extraPriceLabel,
     required this.isSelected,
     required this.onTap,
   });
@@ -326,6 +474,7 @@ class _SpicyOptionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4.0),
@@ -336,9 +485,7 @@ class _SpicyOptionTile extends StatelessWidget {
               height: 18,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: isSelected
-                    ? AppColors.primary
-                    : const Color(0xFFC6BCFF),
+                color: isSelected ? AppColors.primary : const Color(0xFFC6BCFF),
                 border: Border.all(
                   color: isSelected
                       ? AppColors.primary
@@ -353,16 +500,26 @@ class _SpicyOptionTile extends StatelessWidget {
                   : null,
             ),
             const SizedBox(width: 10),
-            Text(
-              title,
-              style: GoogleFonts.roboto(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w400,
-                color: isSelected
-                    ? AppColors.primary
-                    : const Color(0xFF17152B),
+            Expanded(
+              child: Text(
+                title,
+                style: GoogleFonts.roboto(
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w400,
+                  color:
+                      isSelected ? AppColors.primary : const Color(0xFF17152B),
+                ),
               ),
             ),
+            if (extraPriceLabel != null)
+              Text(
+                extraPriceLabel!,
+                style: GoogleFonts.roboto(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
+              ),
           ],
         ),
       ),
@@ -385,40 +542,44 @@ class _ToppingCheckboxTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4.0),
-      child: Row(
-        children: [
-          Checkbox(
-            value: isSelected,
-            activeColor: AppColors.primary,
-            onChanged: onChanged,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(4)),
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              title,
-              style: GoogleFonts.roboto(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                color: isSelected
-                    ? AppColors.primary
-                    : const Color(0xFF17152B),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onChanged(!isSelected),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4.0),
+        child: Row(
+          children: [
+            Checkbox(
+              value: isSelected,
+              activeColor: AppColors.primary,
+              onChanged: onChanged,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(4),
+              ),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                title,
+                style: GoogleFonts.roboto(
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                  color:
+                      isSelected ? AppColors.primary : const Color(0xFF17152B),
+                ),
               ),
             ),
-          ),
-          Text(
-            price,
-            style: GoogleFonts.roboto(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: AppColors.primary,
+            Text(
+              price,
+              style: GoogleFonts.roboto(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

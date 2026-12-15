@@ -3,8 +3,9 @@ SET time_zone = '+07:00';
 
 USE `rideon_db`;
 
--- Demo seed data for Lhokseumawe & Aceh Utara (Bukit Indah, Blang Pulo, Reuleut, Muara Batu).
--- Admin bcrypt hash = RideOnAdmin2026!, demo user hash = RideOnDemo2026!, store PIN hash = 123456.
+-- Seed data katalog real bergaya Figma untuk ekosistem RideOn (Lhokseumawe & Aceh Utara).
+-- Admin bcrypt hash = RideOnAdmin2026!, demo user hash = RideOnDemo2026!, store PIN & password hash = 123456.
+-- Tabel transaksi (user_favorites, orders, order_messages) sengaja dibiarkan KOSONG (0 baris).
 
 INSERT INTO `users` (`id`, `email`, `phone`, `password_hash`, `google_uid`, `firebase_uid`, `name`, `role`, `status`, `avatar_url`)
 VALUES
@@ -16,13 +17,16 @@ VALUES
   ('00000000-0000-4000-8000-000000000203', 'muhammad.mobil@rideons.app', '6285260000203', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-203', 'Muhammad Rizal Reuleut', 'DRIVER', 'ACTIVE', NULL),
   ('00000000-0000-4000-8000-000000000204', 'syahrul.mobil@rideons.app', '6285260000204', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-204', 'Syahrul Ramadhan Muara Batu', 'DRIVER', 'ACTIVE', NULL),
   ('00000000-0000-4000-8000-000000000205', 'fauzi.pending@rideons.app', '6285260000205', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-205', 'Ahmad Fauzi Krueng Geukueh', 'DRIVER', 'PENDING_APPROVAL', NULL),
-  ('00000000-0000-4000-8000-000000000301', 'mieaceh.bukitindah@rideons.app', '6285260000301', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-301', 'Bang Joni Mie Aceh', 'STORE', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000302', 'kopi.blangpulo@rideons.app', '6285260000302', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-302', 'Tgk. Maimun Kopi Sanger', 'STORE', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000303', 'geprek.unimal@rideons.app', '6285260000303', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-303', 'Kak Nisa Geprek Kampus', 'STORE', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000304', 'naspad.reuleut@rideons.app', '6285260000304', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-304', 'Uda Hendra Minang Reuleut', 'STORE', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000305', 'martabak.muarabatu@rideons.app', '6285260000305', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-305', 'Bang Dedi Martabak Krueng Mane', 'STORE', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000306', 'dimsum.pending@rideons.app', '6285260000306', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-306', 'Rina Dimsum Blang Pulo', 'STORE', 'PENDING_APPROVAL', NULL)
+  ('00000000-0000-4000-8000-000000000301', 'bankucity@gmail.com', '6285260000301', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', NULL, 'fb-str-301', 'Pengelola Banku City Resto & Cafe', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000302', 'baksopakde@gmail.com', '6285260000302', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', NULL, 'fb-str-302', 'Pak De Bakso Urat', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000303', 'kebabturki@gmail.com', '6285260000303', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', NULL, 'fb-str-303', 'Chef Istanbul Kebab Turki', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000304', 'padangsiujang@gmail.com', '6285260000304', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', NULL, 'fb-str-304', 'Uda Ujang Padang', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000305', 'ayammadusolo@gmail.com', '6285260000305', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', NULL, 'fb-str-305', 'Mas Solo Ayam Bakar Madu', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000306', 'pempekcekmolek@gmail.com', '6285260000306', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', NULL, 'fb-str-306', 'Cek Molek Pempek Palembang', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000307', 'mieaceh@gmail.com', '6285260000307', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', NULL, 'fb-str-307', 'Mie Aceh & Martabak Bukit Indah', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000308', 'warkopsanger@gmail.com', '6285260000308', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', NULL, 'fb-str-308', 'Warkop Sanger & Kopi Khop Blang Pulo', 'STORE', 'ACTIVE', NULL)
 ON DUPLICATE KEY UPDATE
+  `email` = VALUES(`email`),
   `name` = VALUES(`name`),
   `password_hash` = VALUES(`password_hash`),
   `role` = VALUES(`role`),
@@ -42,16 +46,22 @@ ON DUPLICATE KEY UPDATE
   `last_lat` = VALUES(`last_lat`),
   `last_lng` = VALUES(`last_lng`);
 
-INSERT INTO `stores` (`id`, `user_id`, `store_name`, `category`, `description`, `address`, `lat`, `lng`, `is_open`, `open_time`, `close_time`, `pin_hash`, `rating_avg`, `approved_by`, `approved_at`)
+INSERT INTO `stores` (`id`, `user_id`, `store_name`, `category`, `description`, `address`, `lat`, `lng`, `banner_url`, `logo_url`, `is_open`, `open_time`, `close_time`, `pin_hash`, `rating_avg`, `approved_by`, `approved_at`)
 VALUES
-  ('20000000-0000-4000-8000-000000000301', '00000000-0000-4000-8000-000000000301', 'Mie Aceh & Martabak Bukit Indah', 'Mie & Seafood', 'Spesialis Mie Aceh Kepiting, Daging Sapi, dan Martabak Telur depan Gerbang Kampus Unimal Bukit Indah.', 'Jl. Kampus Unimal Bukit Indah, Blang Pulo, Kec. Muara Satu, Kota Lhokseumawe', 5.2041000, 97.0638000, 1, '09:00', '23:30', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.91, '00000000-0000-4000-8000-000000000001', NOW()),
-  ('20000000-0000-4000-8000-000000000302', '00000000-0000-4000-8000-000000000302', 'Warkop Sanger & Kopi Khop Blang Pulo', 'Kopi & Minuman', 'Kopi Sanger Arabika Gayo, Kopi Khop, Timphan, dan Cane Susu favorit mahasiswa Blang Pulo.', 'Jl. Medan - Banda Aceh, Gampong Blang Pulo, Kec. Muara Satu, Kota Lhokseumawe', 5.2015000, 97.0619000, 1, '07:00', '23:59', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.95, '00000000-0000-4000-8000-000000000001', NOW()),
-  ('20000000-0000-4000-8000-000000000303', '00000000-0000-4000-8000-000000000303', 'Ayam Geprek & Lalapan Kampus Unimal', 'Ayam & Bebek', 'Ayam Geprek Sambal Bawang & Sambal Ijo level 1-10 gratis es teh untuk mahasiswa.', 'Lorong Merpati II, Bukit Indah, Blang Pulo, Kota Lhokseumawe', 5.2052000, 97.0651000, 1, '10:00', '22:00', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.87, '00000000-0000-4000-8000-000000000001', NOW()),
-  ('20000000-0000-4000-8000-000000000304', '00000000-0000-4000-8000-000000000304', 'RM Minang & Kuah Beulangong Reuleut', 'Nasi & Lauk', 'Nasi Padang Rendang Sapi, Ayam Pop, dan Kuah Beulangong khas Aceh Utara dekat Kampus Unimal Reuleut.', 'Jl. Kampus Unimal Reuleut Timu, Kec. Muara Batu, Kab. Aceh Utara', 5.2218000, 96.9535000, 1, '08:00', '21:30', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.89, '00000000-0000-4000-8000-000000000001', NOW()),
-  ('20000000-0000-4000-8000-000000000305', '00000000-0000-4000-8000-000000000305', 'Martabak Durian & Roti Cane Muara Batu', 'Jajanan & Dessert', 'Martabak Durian Asli Aceh Utara, Roti Cane Coklat Keju, dan Sate Matang Krueng Mane.', 'Simpang Pasar Krueng Mane, Kec. Muara Batu, Kab. Aceh Utara', 5.2401000, 96.9308000, 1, '15:00', '23:30', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.93, '00000000-0000-4000-8000-000000000001', NOW()),
-  ('20000000-0000-4000-8000-000000000306', '00000000-0000-4000-8000-000000000306', 'Dimsum Mentai & Seblak Blang Pulo', 'Jajanan & Dessert', 'Dimsum Ayam Udang saus mentai bakar dan Seblak Prasmanan.', 'Jl. Darussalam Blang Pulo, Kec. Muara Satu, Kota Lhokseumawe', 5.2028000, 97.0627000, 0, '11:00', '22:00', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 5.00, NULL, NULL)
+  ('20000000-0000-4000-8000-000000000301', '00000000-0000-4000-8000-000000000301', 'Banku City Resto & Cafe', 'Aneka Nasi, Burger & Kopi', 'Resto & Cafe modern favorit pelanggan dengan Es Kopi Susu Gula Aren, Nasi Goreng spesial, dan Burger Daging.', 'Jl. Kampus Unimal Bukit Indah, Blang Pulo, Kec. Muara Satu, Kota Lhokseumawe', 5.2041000, 97.0638000, '/uploads/restoran/20000000-0000-4000-8000-000000000301.Banku-City-Resto-Cafe/banner.png', '/uploads/restoran/20000000-0000-4000-8000-000000000301.Banku-City-Resto-Cafe/logo.png', 1, '08:00', '23:00', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.90, '00000000-0000-4000-8000-000000000001', NOW()),
+  ('20000000-0000-4000-8000-000000000302', '00000000-0000-4000-8000-000000000302', 'Bakso Urat & Bakso Bakar Pak De', 'Bakso & Mie', 'Spesialis Bakso Urat kuah kaldu sapi gurih, Bakso Bakar bumbu kecap pedas, dan Mie Ayam Mang Joni.', 'Jl. Medan - Banda Aceh, Gampong Blang Pulo, Kec. Muara Satu, Kota Lhokseumawe', 5.2015000, 97.0619000, '/uploads/restoran/20000000-0000-4000-8000-000000000302.Bakso-Urat-Bakso-Bakar-Pak-De/banner.png', '/uploads/restoran/20000000-0000-4000-8000-000000000302.Bakso-Urat-Bakso-Bakar-Pak-De/logo.png', 1, '09:00', '22:30', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.92, '00000000-0000-4000-8000-000000000001', NOW()),
+  ('20000000-0000-4000-8000-000000000303', '00000000-0000-4000-8000-000000000303', 'Kebab Turki Istanbul Express', 'Cepat Saji', 'Kebab daging panggang rempah khas Turki dengan tortilla lembut dan saus keju spesial.', 'Lorong Merpati II, Bukit Indah, Blang Pulo, Kota Lhokseumawe', 5.2052000, 97.0651000, '/uploads/restoran/20000000-0000-4000-8000-000000000303.Kebab-Turki-Istanbul-Express/banner.png', '/uploads/restoran/20000000-0000-4000-8000-000000000303.Kebab-Turki-Istanbul-Express/logo.png', 1, '10:00', '23:00', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.80, '00000000-0000-4000-8000-000000000001', NOW()),
+  ('20000000-0000-4000-8000-000000000304', '00000000-0000-4000-8000-000000000304', 'Warung Padang Si Ujang', 'Ayam & Nasi', 'Masakan Minang otentik dengan Rendang Sapi empuk bumbu rempah pilihan dan sambal ijo segar.', 'Jl. Kampus Unimal Reuleut Timu, Kec. Muara Batu, Kab. Aceh Utara', 5.2218000, 96.9535000, '/uploads/restoran/20000000-0000-4000-8000-000000000304.Warung-Padang-Si-Ujang/banner.png', '/uploads/restoran/20000000-0000-4000-8000-000000000304.Warung-Padang-Si-Ujang/logo.png', 1, '08:00', '21:30', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.90, '00000000-0000-4000-8000-000000000001', NOW()),
+  ('20000000-0000-4000-8000-000000000305', '00000000-0000-4000-8000-000000000305', 'Ayam Bakar Madu Solo Juara', 'Ayam & Nasi', 'Nasi Ayam Bakar olesan madu asli lengkap dengan lalapan segar dan sambal terasi rumahan.', 'Jl. Darussalam Blang Pulo, Kec. Muara Satu, Kota Lhokseumawe', 5.2028000, 97.0627000, '/uploads/restoran/20000000-0000-4000-8000-000000000305.Ayam-Bakar-Madu-Solo-Juara/banner.png', '/uploads/restoran/20000000-0000-4000-8000-000000000305.Ayam-Bakar-Madu-Solo-Juara/logo.png', 1, '10:00', '22:00', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.88, '00000000-0000-4000-8000-000000000001', NOW()),
+  ('20000000-0000-4000-8000-000000000306', '00000000-0000-4000-8000-000000000306', 'Pempek Cek Molek', 'Cepat Saji', 'Pempek ikan tenggiri asli khas Palembang disajikan dengan cuko asam pedas manis segar.', 'Simpang Pasar Krueng Mane, Kec. Muara Batu, Kab. Aceh Utara', 5.2401000, 96.9308000, '/uploads/restoran/20000000-0000-4000-8000-000000000306.Pempek-Cek-Molek/banner.png', '/uploads/restoran/20000000-0000-4000-8000-000000000306.Pempek-Cek-Molek/logo.png', 1, '10:00', '22:00', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.91, '00000000-0000-4000-8000-000000000001', NOW()),
+  ('20000000-0000-4000-8000-000000000307', '00000000-0000-4000-8000-000000000307', 'Mie Aceh & Martabak Bukit Indah', 'Aneka Mie & Martabak', 'Kuliner khas Aceh otentik dengan Mie Aceh Goreng kaya rempah dan Martabak Telur kuah cuka gurih.', 'Jl. Kampus Unimal Bukit Indah, Blang Pulo, Kec. Muara Satu, Kota Lhokseumawe', 5.2045000, 97.0645000, '/uploads/restoran/20000000-0000-4000-8000-000000000307.Mie-Aceh-Martabak-Bukit-Indah/banner.png', '/uploads/restoran/20000000-0000-4000-8000-000000000307.Mie-Aceh-Martabak-Bukit-Indah/logo.png', 1, '11:00', '23:30', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.93, '00000000-0000-4000-8000-000000000001', NOW()),
+  ('20000000-0000-4000-8000-000000000308', '00000000-0000-4000-8000-000000000308', 'Warkop Sanger & Kopi Khop Blang Pulo', 'Kopi & Cemilan', 'Warkop legendaris tempat santai mahasiswa & warga, sedia Kopi Sanger dingin khas Aceh dan Donat coklat empuk.', 'Jl. Medan - Banda Aceh, Blang Pulo, Kec. Muara Satu, Kota Lhokseumawe', 5.2020000, 97.0625000, '/uploads/restoran/20000000-0000-4000-8000-000000000308.Warkop-Sanger-Kopi-Khop-Blang-Pulo/banner.png', '/uploads/restoran/20000000-0000-4000-8000-000000000308.Warkop-Sanger-Kopi-Khop-Blang-Pulo/logo.png', 1, '07:00', '24:00', '$2a$10$00ni90beHZP24B50xekufuu3riVgl8SlIJ97mFQk09mS9fQRlRNO2', 4.89, '00000000-0000-4000-8000-000000000001', NOW())
 ON DUPLICATE KEY UPDATE
   `store_name` = VALUES(`store_name`),
+  `category` = VALUES(`category`),
+  `description` = VALUES(`description`),
+  `banner_url` = VALUES(`banner_url`),
+  `logo_url` = VALUES(`logo_url`),
   `pin_hash` = VALUES(`pin_hash`),
   `is_open` = VALUES(`is_open`),
   `lat` = VALUES(`lat`),
@@ -64,16 +74,19 @@ VALUES
   ('30000000-0000-4000-8000-000000000203', '00000000-0000-4000-8000-000000000203', 'DRIVER', 'APPROVED', JSON_OBJECT('vehicle_type', 'MOBIL', 'vehicle_brand', 'Toyota Avanza Veloz Putih', 'vehicle_plate', 'BL 1284 K', 'area', 'Reuleut'), '00000000-0000-4000-8000-000000000001', NOW()),
   ('30000000-0000-4000-8000-000000000204', '00000000-0000-4000-8000-000000000204', 'DRIVER', 'APPROVED', JSON_OBJECT('vehicle_type', 'MOBIL', 'vehicle_brand', 'Daihatsu Sigra Silver', 'vehicle_plate', 'BL 1892 Z', 'area', 'Muara Batu'), '00000000-0000-4000-8000-000000000001', NOW()),
   ('30000000-0000-4000-8000-000000000205', '00000000-0000-4000-8000-000000000205', 'DRIVER', 'PENDING', JSON_OBJECT('vehicle_type', 'MOTOR', 'vehicle_brand', 'Honda Vario 160 Hitam', 'vehicle_plate', 'BL 5521 NB', 'area', 'Krueng Geukueh'), NULL, NULL),
-  ('30000000-0000-4000-8000-000000000301', '00000000-0000-4000-8000-000000000301', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Mie Aceh & Martabak Bukit Indah', 'area', 'Bukit Indah'), '00000000-0000-4000-8000-000000000001', NOW()),
-  ('30000000-0000-4000-8000-000000000302', '00000000-0000-4000-8000-000000000302', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Warkop Sanger & Kopi Khop Blang Pulo', 'area', 'Blang Pulo'), '00000000-0000-4000-8000-000000000001', NOW()),
-  ('30000000-0000-4000-8000-000000000303', '00000000-0000-4000-8000-000000000303', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Ayam Geprek & Lalapan Kampus Unimal', 'area', 'Bukit Indah'), '00000000-0000-4000-8000-000000000001', NOW()),
-  ('30000000-0000-4000-8000-000000000304', '00000000-0000-4000-8000-000000000304', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'RM Minang & Kuah Beulangong Reuleut', 'area', 'Reuleut'), '00000000-0000-4000-8000-000000000001', NOW()),
-  ('30000000-0000-4000-8000-000000000305', '00000000-0000-4000-8000-000000000305', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Martabak Durian & Roti Cane Muara Batu', 'area', 'Muara Batu'), '00000000-0000-4000-8000-000000000001', NOW()),
-  ('30000000-0000-4000-8000-000000000306', '00000000-0000-4000-8000-000000000306', 'STORE', 'PENDING', JSON_OBJECT('store_name', 'Dimsum Mentai & Seblak Blang Pulo', 'area', 'Blang Pulo'), NULL, NULL)
+  ('30000000-0000-4000-8000-000000000301', '00000000-0000-4000-8000-000000000301', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Banku City Resto & Cafe', 'area', 'Bukit Indah'), '00000000-0000-4000-8000-000000000001', NOW()),
+  ('30000000-0000-4000-8000-000000000302', '00000000-0000-4000-8000-000000000302', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Bakso Urat & Bakso Bakar Pak De', 'area', 'Blang Pulo'), '00000000-0000-4000-8000-000000000001', NOW()),
+  ('30000000-0000-4000-8000-000000000303', '00000000-0000-4000-8000-000000000303', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Kebab Turki Istanbul Express', 'area', 'Bukit Indah'), '00000000-0000-4000-8000-000000000001', NOW()),
+  ('30000000-0000-4000-8000-000000000304', '00000000-0000-4000-8000-000000000304', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Warung Padang Si Ujang', 'area', 'Reuleut'), '00000000-0000-4000-8000-000000000001', NOW()),
+  ('30000000-0000-4000-8000-000000000305', '00000000-0000-4000-8000-000000000305', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Ayam Bakar Madu Solo Juara', 'area', 'Blang Pulo'), '00000000-0000-4000-8000-000000000001', NOW()),
+  ('30000000-0000-4000-8000-000000000306', '00000000-0000-4000-8000-000000000306', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Pempek Cek Molek', 'area', 'Muara Batu'), '00000000-0000-4000-8000-000000000001', NOW()),
+  ('30000000-0000-4000-8000-000000000307', '00000000-0000-4000-8000-000000000307', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Mie Aceh & Martabak Bukit Indah', 'area', 'Bukit Indah'), '00000000-0000-4000-8000-000000000001', NOW()),
+  ('30000000-0000-4000-8000-000000000308', '00000000-0000-4000-8000-000000000308', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Warkop Sanger & Kopi Khop Blang Pulo', 'area', 'Blang Pulo'), '00000000-0000-4000-8000-000000000001', NOW())
 ON DUPLICATE KEY UPDATE
-  `status` = VALUES(`status`);
+  `status` = VALUES(`status`),
+  `payload_json` = VALUES(`payload_json`);
 
--- Driver wallets must start at balance = 0 (tolerance down to -20000 for cash commissions).
+-- Driver wallets start at balance = 0 (tolerance down to -20000 for cash commissions).
 INSERT INTO `wallets` (`id`, `owner_type`, `owner_id`, `balance`, `bank_name`, `bank_account_number`, `bank_account_holder`)
 VALUES
   ('40000000-0000-4000-8000-000000000001', 'PLATFORM', '00000000-0000-4000-8000-000000000001', 0, 'Bank Aceh Syariah', '01001020009991', 'PT RideOn Lhokseumawe Nusantara'),
@@ -84,75 +97,98 @@ VALUES
   ('40000000-0000-4000-8000-000000000203', 'DRIVER', '10000000-0000-4000-8000-000000000203', 0, 'Bank Aceh Syariah', '0300203000203', 'Muhammad Rizal'),
   ('40000000-0000-4000-8000-000000000204', 'DRIVER', '10000000-0000-4000-8000-000000000204', 0, 'BSI (Bank Syariah Indonesia)', '7182930204', 'Syahrul Ramadhan'),
   ('40000000-0000-4000-8000-000000000205', 'DRIVER', '10000000-0000-4000-8000-000000000205', 0, 'Bank Aceh Syariah', '0300203000205', 'Ahmad Fauzi'),
-  ('40000000-0000-4000-8000-000000000301', 'STORE', '20000000-0000-4000-8000-000000000301', 0, 'Bank Aceh Syariah', '0300204000301', 'Bang Joni Mie Aceh'),
-  ('40000000-0000-4000-8000-000000000302', 'STORE', '20000000-0000-4000-8000-000000000302', 0, 'BSI (Bank Syariah Indonesia)', '7182940302', 'Tgk. Maimun'),
-  ('40000000-0000-4000-8000-000000000303', 'STORE', '20000000-0000-4000-8000-000000000303', 0, 'BSI (Bank Syariah Indonesia)', '7182940303', 'Kak Nisa'),
-  ('40000000-0000-4000-8000-000000000304', 'STORE', '20000000-0000-4000-8000-000000000304', 0, 'Bank Aceh Syariah', '0300204000304', 'Uda Hendra'),
-  ('40000000-0000-4000-8000-000000000305', 'STORE', '20000000-0000-4000-8000-000000000305', 0, 'BSI (Bank Syariah Indonesia)', '7182940305', 'Bang Dedi'),
-  ('40000000-0000-4000-8000-000000000306', 'STORE', '20000000-0000-4000-8000-000000000306', 0, 'BSI (Bank Syariah Indonesia)', '7182940306', 'Rina Dimsum')
+  ('40000000-0000-4000-8000-000000000301', 'STORE', '20000000-0000-4000-8000-000000000301', 0, 'Bank Aceh Syariah', '0300204000301', 'Banku City Resto & Cafe'),
+  ('40000000-0000-4000-8000-000000000302', 'STORE', '20000000-0000-4000-8000-000000000302', 0, 'BSI (Bank Syariah Indonesia)', '7182940302', 'Bakso Urat Pak De'),
+  ('40000000-0000-4000-8000-000000000303', 'STORE', '20000000-0000-4000-8000-000000000303', 0, 'BSI (Bank Syariah Indonesia)', '7182940303', 'Kebab Turki Istanbul'),
+  ('40000000-0000-4000-8000-000000000304', 'STORE', '20000000-0000-4000-8000-000000000304', 0, 'Bank Aceh Syariah', '0300204000304', 'Warung Padang Si Ujang'),
+  ('40000000-0000-4000-8000-000000000305', 'STORE', '20000000-0000-4000-8000-000000000305', 0, 'BSI (Bank Syariah Indonesia)', '7182940305', 'Ayam Bakar Madu Solo'),
+  ('40000000-0000-4000-8000-000000000306', 'STORE', '20000000-0000-4000-8000-000000000306', 0, 'BSI (Bank Syariah Indonesia)', '7182940306', 'Pempek Cek Molek'),
+  ('40000000-0000-4000-8000-000000000307', 'STORE', '20000000-0000-4000-8000-000000000307', 0, 'Bank Aceh Syariah', '0300204000307', 'Mie Aceh & Martabak Bukit Indah'),
+  ('40000000-0000-4000-8000-000000000308', 'STORE', '20000000-0000-4000-8000-000000000308', 0, 'BSI (Bank Syariah Indonesia)', '7182940308', 'Warkop Sanger Blang Pulo')
 ON DUPLICATE KEY UPDATE
   `bank_name` = VALUES(`bank_name`),
-  `bank_account_number` = VALUES(`bank_account_number`);
+  `bank_account_number` = VALUES(`bank_account_number`),
+  `bank_account_holder` = VALUES(`bank_account_holder`);
 
-INSERT INTO `store_menus` (`id`, `store_id`, `name`, `description`, `category`, `price`, `is_available`, `stock`)
+INSERT INTO `store_menus` (`id`, `store_id`, `name`, `description`, `category`, `price`, `photo_url`, `customization_json`, `is_available`, `stock`)
 VALUES
-  ('50000000-0000-4000-8000-000000000101', '20000000-0000-4000-8000-000000000301', 'Mie Aceh Goreng Daging Sapi Spesial', 'Mie Aceh goreng rempah khas Lhokseumawe dengan potongan daging sapi empuk, emping, dan acar bawang.', 'Makanan Utama', 25000, 1, 80),
-  ('50000000-0000-4000-8000-000000000102', '20000000-0000-4000-8000-000000000301', 'Mie Aceh Kuah Kepiting Jumbo', 'Mie Aceh kuah kental pedas gurih dengan 1 ekor kepiting segar tambak Muara Satu.', 'Makanan Utama', 38000, 1, 45),
-  ('50000000-0000-4000-8000-000000000103', '20000000-0000-4000-8000-000000000301', 'Martabak Telur Aceh Kuah Kari', 'Martabak Aceh kulit roti cane dibalut telur bebek & daun bawang, disajikan dengan kuah kari kambing.', 'Camilan', 18000, 1, 90),
-  ('50000000-0000-4000-8000-000000000104', '20000000-0000-4000-8000-000000000301', 'Es Timun Serut Selasih', 'Es timun segar serut khas Aceh dengan biji selasih dan sirup jeruk nipis.', 'Minuman', 10000, 1, 120),
-  ('50000000-0000-4000-8000-000000000201', '20000000-0000-4000-8000-000000000302', 'Kopi Sanger Panas / Dingin', 'Racikan kopi saring Gayo tradisional tarik susu kental manis.', 'Minuman', 12000, 1, 200),
-  ('50000000-0000-4000-8000-000000000202', '20000000-0000-4000-8000-000000000302', 'Kopi Khop Gelas Terbalik', 'Kopi robusta Aceh disajikan dengan gelas terbalik di atas piring kaca dan sedotan.', 'Minuman', 13000, 1, 150),
-  ('50000000-0000-4000-8000-000000000203', '20000000-0000-4000-8000-000000000302', 'Kue Timphan Srikaya / Kelapa (3 Pcs)', 'Kue tradisional Aceh berbahan ketan pisang isi srikaya daun pandan.', 'Camilan', 12000, 1, 60),
-  ('50000000-0000-4000-8000-000000000204', '20000000-0000-4000-8000-000000000302', 'Teh Tarik Hijau Aceh', 'Teh hijau saring tarik susu berbusa lembut.', 'Minuman', 12000, 1, 150),
-  ('50000000-0000-4000-8000-000000000301', '20000000-0000-4000-8000-000000000303', 'Paket Ayam Geprek Kampus + Es Teh', 'Nasi hangat + Ayam crispy geprek sambal bawang level 1-10 + lalapan + Es Teh.', 'Makanan Utama', 18000, 1, 150),
-  ('50000000-0000-4000-8000-000000000302', '20000000-0000-4000-8000-000000000303', 'Ayam Geprek Mozzarella Lumer', 'Ayam geprek pedas dengan topping keju mozzarella bakar dan nasi putih.', 'Makanan Utama', 24000, 1, 80),
-  ('50000000-0000-4000-8000-000000000303', '20000000-0000-4000-8000-000000000303', 'Paket Ayam Penyet Sambal Ijo', 'Nasi putih + Ayam goreng ungkep penyet sambal cabai hijau + tahu tempe.', 'Makanan Utama', 20000, 1, 100),
-  ('50000000-0000-4000-8000-000000000304', '20000000-0000-4000-8000-000000000303', 'Kol Goreng & Tahu Tempe Crispy', 'Porsi ekstra kol goreng garing dan tahu tempe bumbu bawang.', 'Camilan', 8000, 1, 100),
-  ('50000000-0000-4000-8000-000000000401', '20000000-0000-4000-8000-000000000304', 'Nasi Padang Rendang Daging Sapi', 'Nasi putih porsi kenyang + Rendang daging sapi asli + sayur nangka + daun singkong + sambal ijo.', 'Makanan Utama', 26000, 1, 90),
-  ('50000000-0000-4000-8000-000000000402', '20000000-0000-4000-8000-000000000304', 'Paket Nasi Kuah Beulangong Kambing', 'Nasi putih + Kuah Beulangong daging kambing nangka muda rempah Aceh Utara.', 'Makanan Utama', 32000, 1, 50),
-  ('50000000-0000-4000-8000-000000000403', '20000000-0000-4000-8000-000000000304', 'Nasi Ayam Pop Bukittinggi', 'Nasi putih + Ayam Pop goreng kelapa lembut dengan sambal tomat.', 'Makanan Utama', 23000, 1, 75),
-  ('50000000-0000-4000-8000-000000000404', '20000000-0000-4000-8000-000000000304', 'Nasi Ikan Tongkol Asam Keueng', 'Nasi putih + Ikan tongkol segar kuah Asam Keueng belimbing wuluh khas Aceh.', 'Makanan Utama', 20000, 1, 80),
-  ('50000000-0000-4000-8000-000000000501', '20000000-0000-4000-8000-000000000305', 'Martabak Durian Cane Spesial', 'Roti cane renyah dengan isian daging durian asli Aceh Utara dan susu kental manis.', 'Camilan', 25000, 1, 70),
-  ('50000000-0000-4000-8000-000000000502', '20000000-0000-4000-8000-000000000305', 'Roti Cane Coklat Keju Susu', 'Roti cane panggang mentega dengan taburan coklat meses dan keju parut.', 'Camilan', 16000, 1, 100),
-  ('50000000-0000-4000-8000-000000000503', '20000000-0000-4000-8000-000000000305', 'Sate Matang Daging Sapi + Kuah Soto', '10 tusuk Sate Matang bumbu kacang + semangkuk kuah kaldu soto rempah + nasi.', 'Makanan Utama', 30000, 1, 65),
-  ('50000000-0000-4000-8000-000000000504', '20000000-0000-4000-8000-000000000305', 'Bandrek Susu Telur Kampung', 'Minuman jahe rempah hangat ditambah susu dan kuning telur ayam kampung.', 'Minuman', 15000, 1, 80)
+  ('50000000-0000-4000-8000-000000000101', '20000000-0000-4000-8000-000000000301', 'Es Kopi Susu Gula Aren', 'Perpaduan espresso arabika, susu segar, dan gula aren murni dingin menyegarkan.', 'Minuman', 15000, '/uploads/restoran/20000000-0000-4000-8000-000000000301.Banku-City-Resto-Cafe/menu/drink/es_kopi_susu_gula_aren.png', '{"variant_group":{"title":"Variant","required":true,"options":[{"label":"Original","price":0},{"label":"Less Sugar","price":0}]},"addons":[]}', 1, 150),
+  ('50000000-0000-4000-8000-000000000102', '20000000-0000-4000-8000-000000000301', 'Nasi Goreng', 'Nasi goreng telur mata sapi bumbu rempah khas Banku City.', 'Makanan', 10000, '/uploads/restoran/20000000-0000-4000-8000-000000000301.Banku-City-Resto-Cafe/menu/food/nasi_goreng.png', '{"variant_group":{"title":"Tingkat Kepedasan","required":true,"options":[{"label":"Level 1 (Tidak Pedas)","price":0},{"label":"Level 2 (Pedas Sedang)","price":0},{"label":"Level 3 (Pedas Banget)","price":0}]},"addons":[{"label":"Tambah Telur Dadar","price":4000},{"label":"Ekstra Kerupuk Kaleng","price":2000}]}', 1, 100),
+  ('50000000-0000-4000-8000-000000000103', '20000000-0000-4000-8000-000000000301', 'Burger Daging', 'Burger patty daging sapi panggang juicy dengan keju cheddar dan sayuran segar.', 'Cemilan', 19000, '/uploads/restoran/20000000-0000-4000-8000-000000000301.Banku-City-Resto-Cafe/menu/cemilan/burger_daging.jpg', NULL, 1, 80),
+  ('50000000-0000-4000-8000-000000000104', '20000000-0000-4000-8000-000000000301', 'Es Teh Manis', 'Teh melati seduh segar disajikan dingin dengan es batu kristal.', 'Minuman', 6000, '/uploads/restoran/20000000-0000-4000-8000-000000000301.Banku-City-Resto-Cafe/menu/drink/es_teh_manis.jpg', '{"variant_group":{"title":"Variant","required":true,"options":[{"label":"Original","price":0},{"label":"Less Sugar","price":0}]},"addons":[]}', 1, 200),
+  ('50000000-0000-4000-8000-000000000201', '20000000-0000-4000-8000-000000000302', 'Bakso Urat', 'Bakso urat sapi kenyal ukuran jumbo dengan kuah kaldu gurih dan mie kuning.', 'Makanan', 25000, '/uploads/restoran/20000000-0000-4000-8000-000000000302.Bakso-Urat-Bakso-Bakar-Pak-De/menu/food/bakso_urat.png', '{"variant_group":{"title":"Tingkat Kepedasan","required":true,"options":[{"label":"Level 1 (Tidak Pedas)","price":0},{"label":"Level 2 (Pedas Sedang)","price":0},{"label":"Level 3 (Pedas Banget)","price":0}]},"addons":[{"label":"Tambah Telur Dadar","price":4000},{"label":"Ekstra Kerupuk Kaleng","price":2000}]}', 1, 90),
+  ('50000000-0000-4000-8000-000000000202', '20000000-0000-4000-8000-000000000302', 'Bakso Bakar', 'Tusuk bakso sapi bakar olesan kecap manis pedas smokey.', 'Makanan', 13000, '/uploads/restoran/20000000-0000-4000-8000-000000000302.Bakso-Urat-Bakso-Bakar-Pak-De/menu/food/bakso_bakar.png', '{"variant_group":{"title":"Tingkat Kepedasan","required":true,"options":[{"label":"Level 1 (Tidak Pedas)","price":0},{"label":"Level 2 (Pedas Sedang)","price":0},{"label":"Level 3 (Pedas Banget)","price":0}]},"addons":[{"label":"Ekstra Kerupuk Kaleng","price":2000}]}', 1, 110),
+  ('50000000-0000-4000-8000-000000000203', '20000000-0000-4000-8000-000000000302', 'Mie Ayam Mang Joni', 'Mie ayam kenyal topping ayam kecap manis, sawi hijau, dan pangsit renyah.', 'Makanan', 14000, '/uploads/restoran/20000000-0000-4000-8000-000000000302.Bakso-Urat-Bakso-Bakar-Pak-De/menu/food/mie_ayam.jpg', '{"variant_group":{"title":"Tingkat Kepedasan","required":true,"options":[{"label":"Level 1 (Tidak Pedas)","price":0},{"label":"Level 2 (Pedas Sedang)","price":0},{"label":"Level 3 (Pedas Banget)","price":0}]},"addons":[{"label":"Tambah Telur Dadar","price":4000},{"label":"Ekstra Kerupuk Kaleng","price":2000}]}', 1, 95),
+  ('50000000-0000-4000-8000-000000000301', '20000000-0000-4000-8000-000000000303', 'Kebab Turki', 'Kebab daging sapi rempah Turki porsi besar dengan selada dan saus mayones.', 'Makanan', 37000, '/uploads/restoran/20000000-0000-4000-8000-000000000303.Kebab-Turki-Istanbul-Express/menu/food/kebab_turki.png', '{"variant_group":{"title":"Tingkat Kepedasan","required":true,"options":[{"label":"Level 1 (Tidak Pedas)","price":0},{"label":"Level 2 (Pedas Sedang)","price":0},{"label":"Level 3 (Pedas Banget)","price":0}]},"addons":[]}', 1, 80),
+  ('50000000-0000-4000-8000-000000000401', '20000000-0000-4000-8000-000000000304', 'Rendang Si Ujang', 'Rendang daging sapi khas Padang bumbu pekat lengkap dengan nasi hangat dan sambal ijo.', 'Makanan', 48000, '/uploads/restoran/20000000-0000-4000-8000-000000000304.Warung-Padang-Si-Ujang/menu/food/rendang_si_ujang.png', '{"variant_group":{"title":"Tingkat Kepedasan","required":true,"options":[{"label":"Level 1 (Tidak Pedas)","price":0},{"label":"Level 2 (Pedas Sedang)","price":0},{"label":"Level 3 (Pedas Banget)","price":0}]},"addons":[{"label":"Tambah Telur Dadar","price":4000},{"label":"Ekstra Kerupuk Kaleng","price":2000}]}', 1, 70),
+  ('50000000-0000-4000-8000-000000000501', '20000000-0000-4000-8000-000000000305', 'Nasi Ayam Bakar', 'Nasi ayam bakar madu bumbu meresap lengkap dengan lalapan dan sambal.', 'Makanan', 19000, '/uploads/restoran/20000000-0000-4000-8000-000000000305.Ayam-Bakar-Madu-Solo-Juara/menu/food/nasi_ayam_bakar.png', '{"variant_group":{"title":"Tingkat Kepedasan","required":true,"options":[{"label":"Level 1 (Tidak Pedas)","price":0},{"label":"Level 2 (Pedas Sedang)","price":0},{"label":"Level 3 (Pedas Banget)","price":0}]},"addons":[{"label":"Tambah Telur Dadar","price":4000},{"label":"Ekstra Kerupuk Kaleng","price":2000}]}', 1, 100),
+  ('50000000-0000-4000-8000-000000000601', '20000000-0000-4000-8000-000000000306', 'Pempek Palembang', 'Paket pempek kapal selam dan lenjer ikan tenggiri asli dengan kuah cuko pedas manis.', 'Makanan', 60000, '/uploads/restoran/20000000-0000-4000-8000-000000000306.Pempek-Cek-Molek/menu/food/pempek_palembang.jpg', NULL, 1, 60),
+  ('50000000-0000-4000-8000-000000000701', '20000000-0000-4000-8000-000000000307', 'Mie Aceh Goreng', 'Mie Aceh goreng rempah basah khas Bukit Indah dengan irisan daging sapi dan acar timun segar.', 'Makanan', 18000, '/uploads/restoran/20000000-0000-4000-8000-000000000307.Mie-Aceh-Martabak-Bukit-Indah/menu/food/mie_aceh_goreng.jpg', '{"variant_group":{"title":"Tingkat Kepedasan","required":true,"options":[{"label":"Sedang","price":0},{"label":"Pedas","price":0},{"label":"Pedas Banget","price":0}]},"addons":[{"label":"Telur Mata Sapi","price":4000},{"label":"Kerupuk Emping","price":5000}]}', 1, 85),
+  ('50000000-0000-4000-8000-000000000702', '20000000-0000-4000-8000-000000000307', 'Martabak Telur Aceh', 'Martabak telur renyah kulit tipis disajikan dengan kuah cuka bumbu rempah khas Aceh.', 'Makanan', 20000, '/uploads/restoran/20000000-0000-4000-8000-000000000307.Mie-Aceh-Martabak-Bukit-Indah/menu/food/martabak_telur_aceh.jpg', '{"variant_group":{"title":"Level Pedas Kuah Cuka","required":true,"options":[{"label":"Sedang","price":0},{"label":"Pedas","price":0}]},"addons":[]}', 1, 75),
+  ('50000000-0000-4000-8000-000000000801', '20000000-0000-4000-8000-000000000308', 'Kopi Sanger Dingin', 'Racikan kopi arabika khas Aceh dengan susu kental manis ditarik buih lembut disajikan dengan es batu kristal.', 'Minuman', 12000, '/uploads/restoran/20000000-0000-4000-8000-000000000308.Warkop-Sanger-Kopi-Khop-Blang-Pulo/menu/drink/kopi_sanger.jpg', '{"variant_group":{"title":"Pilihan Penyajian","required":true,"options":[{"label":"Dingin (Es)","price":0},{"label":"Panas","price":0}]},"addons":[]}', 1, 200),
+  ('50000000-0000-4000-8000-000000000802', '20000000-0000-4000-8000-000000000308', 'Donat Coklat Klasik', 'Donat kampung empuk dengan taburan meses coklat manis gurih teman setia secangkir sanger.', 'Cemilan', 8000, '/uploads/restoran/20000000-0000-4000-8000-000000000308.Warkop-Sanger-Kopi-Khop-Blang-Pulo/menu/cemilan/donat.png', NULL, 1, 90)
 ON DUPLICATE KEY UPDATE
+  `store_id` = VALUES(`store_id`),
   `name` = VALUES(`name`),
+  `description` = VALUES(`description`),
+  `category` = VALUES(`category`),
   `price` = VALUES(`price`),
+  `photo_url` = VALUES(`photo_url`),
+  `customization_json` = VALUES(`customization_json`),
   `is_available` = VALUES(`is_available`),
   `stock` = VALUES(`stock`);
 
 -- 5% driver commission and 5% store commission for FlexFood; 5% driver commission for Ride & FlexSend.
-INSERT INTO `pricing_rules` (`id`, `service_type`, `base_fare`, `per_km_fare`, `min_fare`, `driver_commission_pct`, `store_commission_pct`, `platform_fee_fixed`, `is_active`)
+INSERT INTO `pricing_rules` (`id`, `service_type`, `base_fare`, `base_distance_km`, `per_km_fare`, `min_fare`, `extra_stop_fee`, `driver_commission_pct`, `store_commission_pct`, `platform_fee_fixed`, `is_active`)
 VALUES
-  ('60000000-0000-4000-8000-000000000001', 'RIDE_MOTOR', 5000, 2200, 8000, 5.00, 0.00, 0, 1),
-  ('60000000-0000-4000-8000-000000000002', 'RIDE_MOBIL', 12000, 4500, 18000, 5.00, 0.00, 0, 1),
-  ('60000000-0000-4000-8000-000000000003', 'FLEX_FOOD', 5000, 2200, 8000, 5.00, 5.00, 0, 1),
-  ('60000000-0000-4000-8000-000000000004', 'FLEX_SEND', 6000, 2500, 10000, 5.00, 0.00, 0, 1)
+  ('60000000-0000-4000-8000-000000000001', 'RIDE_MOTOR', 8000, 2.00, 2500, 8000, 0, 5.00, 0.00, 2000, 1),
+  ('60000000-0000-4000-8000-000000000002', 'RIDE_MOBIL', 15000, 2.00, 4000, 15000, 0, 5.00, 0.00, 3000, 1),
+  ('60000000-0000-4000-8000-000000000003', 'FLEX_FOOD', 6000, 2.00, 2000, 6000, 0, 5.00, 5.00, 2000, 1),
+  ('60000000-0000-4000-8000-000000000004', 'FLEX_SEND', 8000, 2.00, 2500, 8000, 3000, 5.00, 0.00, 2000, 1)
 ON DUPLICATE KEY UPDATE
   `base_fare` = VALUES(`base_fare`),
+  `base_distance_km` = VALUES(`base_distance_km`),
   `per_km_fare` = VALUES(`per_km_fare`),
   `min_fare` = VALUES(`min_fare`),
+  `extra_stop_fee` = VALUES(`extra_stop_fee`),
   `driver_commission_pct` = VALUES(`driver_commission_pct`),
-  `store_commission_pct` = VALUES(`store_commission_pct`);
+  `store_commission_pct` = VALUES(`store_commission_pct`),
+  `platform_fee_fixed` = VALUES(`platform_fee_fixed`);
 
-INSERT INTO `promotions` (`id`, `code`, `title`, `description`, `discount_type`, `discount_value`, `min_order_amount`, `max_discount_amount`, `quota`, `used_count`, `start_at`, `end_at`, `is_active`)
+INSERT INTO `promotions` (`id`, `code`, `title`, `description`, `service_type`, `store_id`, `banner_url`, `discount_type`, `discount_value`, `min_order_amount`, `max_discount_amount`, `quota`, `used_count`, `start_at`, `end_at`, `is_active`)
 VALUES
-  ('70000000-0000-4000-8000-000000000001', 'UNIMALHEMAT', 'Diskon Mahasiswa Unimal Bukit Indah & Reuleut', 'Potongan Rp 5.000 untuk pesanan FlexFood & Ride di area Kampus Unimal.', 'FIXED', 5000, 20000, 5000, 500, 12, NOW(), DATE_ADD(NOW(), INTERVAL 180 DAY), 1),
-  ('70000000-0000-4000-8000-000000000002', 'LHOKSEUMAWE20', 'Diskon 20% Kuliner Lhokseumawe', 'Diskon 20% hingga Rp 10.000 untuk kuliner Mie Aceh, Kopi Sanger, dan Geprek.', 'PERCENTAGE', 20, 30000, 10000, 300, 8, NOW(), DATE_ADD(NOW(), INTERVAL 180 DAY), 1),
-  ('70000000-0000-4000-8000-000000000003', 'FLEXSENDAMAN', 'Promo Ongkir Titip Beli FlexSend', 'Potongan ongkir Rp 4.000 untuk layanan titip beli barang & dokumen.', 'FIXED', 4000, 15000, 4000, 200, 5, NOW(), DATE_ADD(NOW(), INTERVAL 180 DAY), 1)
+  ('70000000-0000-4000-8000-000000000001', 'BANKU20', 'Diskon 20% Banku City Resto & Cafe', 'Potongan 20% hingga Rp 15.000 khusus pesanan FlexFood di Banku City Resto & Cafe (termasuk Es Kopi Susu Gula Aren & Nasi Goreng). Minimal transaksi Rp 20.000.', 'FLEX_FOOD', '20000000-0000-4000-8000-000000000301', '/uploads/restoran/20000000-0000-4000-8000-000000000301.Banku-City-Resto-Cafe/promo/banku20.jpg', 'PERCENTAGE', 20, 20000, 15000, 300, 0, NOW(), DATE_ADD(NOW(), INTERVAL 180 DAY), 1),
+  ('70000000-0000-4000-8000-000000000002', 'FLEXRIDEHEMAT', 'Diskon Perjalanan FlexRide Rp 5.000', 'Potongan langsung Rp 5.000 untuk perjalanan FlexRide Motor & Mobil di seluruh area layanan. Minimal transaksi Rp 10.000.', 'FLEX_RIDE', NULL, '/uploads/promo-RideOn/flexride_hemat.jpg', 'FIXED', 5000, 10000, 5000, 500, 0, NOW(), DATE_ADD(NOW(), INTERVAL 180 DAY), 1),
+  ('70000000-0000-4000-8000-000000000003', 'FLEXSENDAMAN', 'Promo Ongkir Titip Beli FlexSend', 'Potongan ongkir Rp 4.000 untuk layanan titip beli barang & dokumen FlexSend. Minimal transaksi Rp 15.000.', 'FLEX_SEND', NULL, '/uploads/promo-RideOn/flexsend_aman.jpg', 'FIXED', 4000, 15000, 4000, 200, 0, NOW(), DATE_ADD(NOW(), INTERVAL 180 DAY), 1)
 ON DUPLICATE KEY UPDATE
+  `code` = VALUES(`code`),
   `title` = VALUES(`title`),
+  `description` = VALUES(`description`),
+  `service_type` = VALUES(`service_type`),
+  `store_id` = VALUES(`store_id`),
+  `banner_url` = VALUES(`banner_url`),
+  `discount_type` = VALUES(`discount_type`),
   `discount_value` = VALUES(`discount_value`),
+  `min_order_amount` = VALUES(`min_order_amount`),
+  `max_discount_amount` = VALUES(`max_discount_amount`),
   `is_active` = VALUES(`is_active`);
 
-INSERT INTO `user_favorites` (`id`, `user_id`, `target_type`, `store_id`, `menu_id`)
+INSERT INTO `tourism_destinations` (`id`, `title`, `subtitle`, `location_label`, `description`, `image_url`, `lat`, `lng`, `is_bestseller`, `sort_order`, `is_active`)
 VALUES
-  ('80000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'STORE', '20000000-0000-4000-8000-000000000301', NULL),
-  ('80000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000101', 'MENU', '20000000-0000-4000-8000-000000000301', '50000000-0000-4000-8000-000000000101'),
-  ('80000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000102', 'STORE', '20000000-0000-4000-8000-000000000302', NULL)
+  ('85000000-0000-4000-8000-000000000001', 'Gunung Rinjani', 'Pendakian & Ojek Gunung Basecamp', 'Lombok, Nusa Tenggara Barat', 'Jangan salah, kami sedia Ojek Gunung! Hemat waktu dan tenaga dari basecamp ke POS 2. Pesan sekarang dan nikmati perjalanan aman bersama driver profesional kami.', '/uploads/wisata/wisata_rinjani.png', -8.4113000, 116.4574000, 1, 1, 1),
+  ('85000000-0000-4000-8000-000000000002', 'Ranu Kumbolo', 'Danau Ketinggian Taman Nasional Semeru', 'Lumajang, Jawa Timur', 'Pesona magis Ranu Kumbolo menantimu! Bebaskan penatmu dan nikmati syahdunya berkemah di surga Semeru. Siapkan ranselmu dan rencanakan pendakianmu sekarang.', '/uploads/wisata/wisata_ranukumbolo.png', -8.0510000, 112.9219000, 1, 2, 1),
+  ('85000000-0000-4000-8000-000000000003', 'Banda Neira', 'Wisata Bahari & Sejarah Maluku', 'Maluku Tengah, Maluku', 'Banda Neira, kepingan surga di Maluku! Nikmati pesona bawah laut eksotis dan kekayaan sejarah yang mendunia. Wujudkan liburan impianmu sekarang.', '/uploads/wisata/wisata_bandaneira.png', -4.5256000, 129.8992000, 1, 3, 1)
 ON DUPLICATE KEY UPDATE
-  `target_type` = VALUES(`target_type`);
+  `title` = VALUES(`title`),
+  `subtitle` = VALUES(`subtitle`),
+  `location_label` = VALUES(`location_label`),
+  `description` = VALUES(`description`),
+  `image_url` = VALUES(`image_url`),
+  `lat` = VALUES(`lat`),
+  `lng` = VALUES(`lng`),
+  `is_bestseller` = VALUES(`is_bestseller`),
+  `sort_order` = VALUES(`sort_order`),
+  `is_active` = VALUES(`is_active`);
 
 -- Neutral provider slots configured via Web Admin; inactive until API keys are entered.
 INSERT INTO `ai_providers` (`id`, `display_name`, `adapter_type`, `base_url`, `api_key_encrypted`, `model_name`, `system_prompt`, `temperature`, `max_tokens`, `priority_order`, `is_active`)

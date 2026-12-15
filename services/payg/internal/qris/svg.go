@@ -1,11 +1,25 @@
 package qris
 
 import (
+	"encoding/base64"
 	"fmt"
 	"strings"
 
 	qrcode "github.com/skip2/go-qrcode"
 )
+
+// RenderPNGBase64 encodes a QRIS EMVCo payload into a base64-encoded PNG image (320x320)
+// that can be scanned directly by Indonesian m-banking and e-wallet apps.
+func RenderPNGBase64(payload string) (string, error) {
+	if strings.TrimSpace(payload) == "" {
+		return "", fmt.Errorf("empty qr payload")
+	}
+	pngBytes, err := qrcode.Encode(payload, qrcode.Medium, 320)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(pngBytes), nil
+}
 
 // RenderSVG encodes a QRIS EMVCo payload into a compact, crisp-edge SVG document.
 func RenderSVG(payload string) (string, error) {

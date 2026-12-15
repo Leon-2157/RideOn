@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/promo_voucher_bar.dart';
 import '../header/flexsend_header.dart';
 import '../models/flexsend_item_model.dart';
 import 'location_card_widget.dart';
@@ -14,9 +16,18 @@ class ShoppingFormView extends StatelessWidget {
   final int baseOngkir;
   final int extraStopFee;
   final int itemQuotaFee;
+  final int appServiceFee;
+  final int discountAmount;
+  final String promoCode;
+  final String? promoFeedbackMessage;
+  final bool isEstimatingPromo;
+  final ValueChanged<String>? onApplyPromo;
+  final VoidCallback? onRemovePromo;
   final int totalOngkir;
   final int totalTalangan;
   final int totalBayar;
+  final String? dropoffAddress;
+  final VoidCallback? onEditDropoffAddress;
 
   const ShoppingFormView({
     super.key,
@@ -29,9 +40,18 @@ class ShoppingFormView extends StatelessWidget {
     required this.baseOngkir,
     required this.extraStopFee,
     required this.itemQuotaFee,
+    this.appServiceFee = 0,
+    this.discountAmount = 0,
+    this.promoCode = '',
+    this.promoFeedbackMessage,
+    this.isEstimatingPromo = false,
+    this.onApplyPromo,
+    this.onRemovePromo,
     required this.totalOngkir,
     required this.totalTalangan,
     required this.totalBayar,
+    this.dropoffAddress,
+    this.onEditDropoffAddress,
   });
 
   String _formatRupiah(int amount) {
@@ -180,6 +200,111 @@ class ShoppingFormView extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
 
+                  // Alamat Pengantaran Card (hanya tampil saat disediakan, mis. mode live)
+                  if (dropoffAddress != null || onEditDropoffAddress != null) ...[
+                    Builder(
+                      builder: (context) {
+                        final trimmed = (dropoffAddress ?? '').trim();
+                        final bool hasDropoff = trimmed.isNotEmpty &&
+                            trimmed.toLowerCase() != 'alamat pengantaran' &&
+                            !trimmed.toLowerCase().contains('belum diatur');
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: onEditDropoffAddress,
+                          child: Container(
+                            key: const Key('flexsend_dropoff_card'),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: hasDropoff
+                                    ? const Color(0xFFE2DCFE)
+                                    : const Color(0xFF6B48FC)
+                                        .withValues(alpha: 0.55),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEDE8FF),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Icon(
+                                    Icons.location_on_rounded,
+                                    size: 18,
+                                    color: Color(0xFF6B48FC),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Alamat Pengantaran',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFF17152B),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        hasDropoff
+                                            ? trimmed
+                                            : 'Belum diatur — pilih tujuan pengantaran',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.roboto(
+                                          fontSize: 11,
+                                          color: hasDropoff
+                                              ? const Color(0xFF6B6680)
+                                              : const Color(0xFF6B48FC),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (onEditDropoffAddress != null) ...[
+                                  const SizedBox(width: 8),
+                                  GestureDetector(
+                                    key: const Key('btn_edit_dropoff_address'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: onEditDropoffAddress,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF2EFFF),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'Ubah',
+                                        style: GoogleFonts.roboto(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFF6B48FC),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+
                   // Empty State: Jika belum ada lokasi toko/pasar yang ditambahkan
                   if (locations.isEmpty) ...[
                     Container(
@@ -280,7 +405,9 @@ class ShoppingFormView extends StatelessWidget {
                           locationName: loc.name,
                           badgeText: isFirst
                               ? 'Lokasi 1 (Pasar Utama)'
-                              : 'Lokasi $locNumber (+Rp 2.000 Ongkir)',
+                              : (CustomerApiService.enableLocalFallback
+                                  ? 'Lokasi $locNumber (+Rp 2.000 Ongkir)'
+                                  : 'Lokasi $locNumber (Singgah Tambahan)'),
                           badgeColor: isFirst
                               ? const Color(0xFFD8E7FE)
                               : const Color(0xFFFFECC8),
@@ -330,6 +457,20 @@ class ShoppingFormView extends StatelessWidget {
                       const SizedBox(height: 16),
                     ],
 
+                    // Kode Promo / Voucher FlexSend (Temuan H2)
+                    if (onApplyPromo != null) ...[
+                      PromoVoucherBar(
+                        serviceType: 'FLEX_SEND',
+                        appliedCode: promoCode,
+                        discountAmount: discountAmount,
+                        feedbackMessage: promoFeedbackMessage,
+                        isLoading: isEstimatingPromo,
+                        onApplyCode: onApplyPromo!,
+                        onRemoveCode: onRemovePromo ?? () {},
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+
                     // Rincian Ongkos Kirim Aplikasi Card
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -365,6 +506,21 @@ class ShoppingFormView extends StatelessWidget {
                                 'Biaya Kuota Barang (>3 item)',
                                 '+Rp ${_formatRupiah(itemQuotaFee)}',
                                 color: const Color(0xFF6B48FC)),
+                          ],
+                          if (appServiceFee > 0) ...[
+                            const SizedBox(height: 6),
+                            _buildPriceRow(
+                                'Biaya Layanan Aplikasi',
+                                '+Rp ${_formatRupiah(appServiceFee)}'),
+                          ],
+                          if (discountAmount > 0) ...[
+                            const SizedBox(height: 6),
+                            _buildPriceRow(
+                                promoCode.isNotEmpty
+                                    ? 'Diskon Promo ($promoCode)'
+                                    : 'Diskon Promo',
+                                '-Rp ${_formatRupiah(discountAmount)}',
+                                color: const Color(0xFF16A34A)),
                           ],
                           const Divider(height: 20, color: Color(0xFFE2DCFE)),
                           _buildPriceRow(
@@ -435,6 +591,8 @@ class ShoppingFormView extends StatelessWidget {
                       children: [
                         Text(
                           'Total Titip Belanja',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.roboto(
                             fontSize: 10.5,
                             color: const Color(0xFF6B6680),
@@ -443,8 +601,10 @@ class ShoppingFormView extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           '$totalItemCount Barang (${locations.length} Toko)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(
-                            fontSize: 15,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                             color: const Color(0xFF17152B),
                           ),
@@ -452,39 +612,49 @@ class ShoppingFormView extends StatelessWidget {
                       ],
                     ),
                   ),
-                  GestureDetector(
-                    onTap: !isReadyToSearch
-                        ? () {
-                            String message = 'Silakan masukkan toko dan barang belanjaan terlebih dahulu';
-                            if (locations.isEmpty) {
-                              message = 'Silakan masukkan minimal 1 toko belanja';
-                            } else if (hasEmptyLocation) {
-                              message = 'Setiap tempat belanja wajib memiliki minimal 1 barang';
-                            }
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: GestureDetector(
+                      onTap: !isReadyToSearch
+                          ? () {
+                              String message =
+                                  'Silakan masukkan toko dan barang belanjaan terlebih dahulu';
+                              if (locations.isEmpty) {
+                                message =
+                                    'Silakan masukkan minimal 1 toko belanja';
+                              } else if (hasEmptyLocation) {
+                                message =
+                                    'Setiap tempat belanja wajib memiliki minimal 1 barang';
+                              }
 
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(message),
-                                backgroundColor: const Color(0xFF6B48FC),
-                              ),
-                            );
-                          }
-                        : onStartSearching,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 22, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: !isReadyToSearch
-                            ? const Color(0xFFB0B0C0)
-                            : const Color(0xFF17152B),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        'Cari Driver Belanja',
-                        style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(message),
+                                  backgroundColor: const Color(0xFF6B48FC),
+                                ),
+                              );
+                            }
+                          : onStartSearching,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: !isReadyToSearch
+                              ? const Color(0xFFB0B0C0)
+                              : const Color(0xFF17152B),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'Cari Driver Belanja',
+                            maxLines: 1,
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
                         ),
                       ),
                     ),

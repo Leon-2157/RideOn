@@ -4,6 +4,7 @@ import 'data/toko_state.dart';
 import 'screens/auth/toko_login_screen.dart';
 import 'screens/main_toko_screen.dart';
 import 'services/toko_api_service.dart';
+import 'services/toko_push_service.dart';
 import 'theme/app_colors.dart';
 
 Future<void> main() async {
@@ -19,6 +20,7 @@ Future<void> main() async {
       final user = await api.getMe();
       TokoState.hydrateFromUser(user);
       restoredLogin = true;
+      TokoPushService.instance.initAndSync(api: api);
     }
   } catch (_) {}
 
@@ -76,6 +78,7 @@ class _TokoAppState extends State<TokoApp> {
             )
           : TokoLoginScreen(
               onLoginSuccess: () {
+                TokoPushService.instance.initAndSync();
                 setState(() => _isLoggedIn = true);
               },
             ),

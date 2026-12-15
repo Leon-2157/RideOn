@@ -171,6 +171,10 @@ func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 	if svgErr != nil {
 		qrSVG = ""
 	}
+	qrPNGBase64, pngErr := qris.RenderPNGBase64(dynamicPayload)
+	if pngErr != nil {
+		qrPNGBase64 = ""
+	}
 
 	txID := newUUIDv4()
 	refID := strings.TrimSpace(req.ReferenceID)
@@ -205,6 +209,7 @@ func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 		"amount":         payableAmount,
 		"qris_payload":   dynamicPayload,
 		"qr_svg":         qrSVG,
+		"qr_png_base64":  qrPNGBase64,
 		"status":         "PENDING",
 		"expires_at":     expiresAt.Format(time.RFC3339),
 	})
@@ -271,6 +276,7 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 		orderIDOut = orderID.String
 	}
 	qrSVG, _ := qris.RenderSVG(qrisPayload)
+	qrPNGBase64, _ := qris.RenderPNGBase64(qrisPayload)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":             id,
@@ -284,6 +290,7 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 		"amount":         amount,
 		"qris_payload":   qrisPayload,
 		"qr_svg":         qrSVG,
+		"qr_png_base64":  qrPNGBase64,
 		"status":         status,
 		"expires_at":     expiresAt.Format(time.RFC3339),
 		"paid_at":        paidAtStr,
@@ -456,34 +463,36 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	if orderID.Valid {
 		resp["order_id"] = orderID.String
-		s.notifyRideonInternalAsync(orderID.String, referenceID, purpose)
 	}
+	// Notify rideon-api before returning 200 OK so order status transitions (CREATED -> WAITING_STORE_CONFIRM/SEARCHING_DRIVER)
+	// and DRIVER_TOPUP FCM push triggers settle immediately without a webhook race.
+	s.notifyRideonInternal(r.Context(), orderID.String, userID, referenceID, purpose, amount)
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Server) notifyRideonInternalAsync(orderID, referenceID, purpose string) {
-	if s.rideonInternalURL == "" || orderID == "" {
+func (s *Server) notifyRideonInternal(ctx context.Context, orderID, userID, referenceID, purpose string, amount int64) {
+	if s.rideonInternalURL == "" || (strings.TrimSpace(orderID) == "" && strings.TrimSpace(userID) == "") {
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-		defer cancel()
-		body, _ := json.Marshal(map[string]any{
-			"order_id":     orderID,
-			"reference_id": referenceID,
-			"purpose":      purpose,
-		})
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.rideonInternalURL+"/v1/internal/qris-paid", bytes.NewReader(body))
-		if err != nil {
-			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-PayG-Secret", s.webhookSecret)
-		client := &http.Client{Timeout: 4 * time.Second}
-		if resp, err := client.Do(req); err == nil {
-			resp.Body.Close()
-		}
-	}()
+	reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	body, _ := json.Marshal(map[string]any{
+		"order_id":     strings.TrimSpace(orderID),
+		"user_id":      strings.TrimSpace(userID),
+		"reference_id": strings.TrimSpace(referenceID),
+		"purpose":      strings.TrimSpace(purpose),
+		"amount":       amount,
+	})
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, s.rideonInternalURL+"/v1/internal/qris-paid", bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-PayG-Secret", s.webhookSecret)
+	client := &http.Client{Timeout: 3 * time.Second}
+	if resp, err := client.Do(req); err == nil {
+		resp.Body.Close()
+	}
 }
 
 func ensureQRISSchema(db *sql.DB) {

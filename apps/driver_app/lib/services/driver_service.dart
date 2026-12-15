@@ -1,22 +1,18 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
-/// Service untuk menangani Autentikasi dan Tracking Driver
 class DriverService {
   final FirebaseAuth? _authInstance;
-  final FirebaseFirestore? _firestoreInstance;
   final FirebaseDatabase? _rtdbInstance;
   final GoogleSignIn? _googleSignInInstance;
 
   DriverService({
     FirebaseAuth? auth,
-    FirebaseFirestore? firestore,
     FirebaseDatabase? rtdb,
     GoogleSignIn? googleSignIn,
   })  : _authInstance = auth,
-        _firestoreInstance = firestore,
         _rtdbInstance = rtdb,
         _googleSignInInstance = googleSignIn;
 
@@ -24,15 +20,6 @@ class DriverService {
     if (_authInstance != null) return _authInstance;
     try {
       return FirebaseAuth.instance;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  FirebaseFirestore? get _firestore {
-    if (_firestoreInstance != null) return _firestoreInstance;
-    try {
-      return FirebaseFirestore.instance;
     } catch (_) {
       return null;
     }
@@ -68,14 +55,7 @@ class DriverService {
       final auth = _auth;
       if (auth == null) return null;
 
-      final UserCredential userCredential =
-          await auth.signInWithCredential(credential);
-
-      if (userCredential.user != null) {
-        await _saveDriverProfile(userCredential.user!);
-      }
-
-      return userCredential;
+      return await auth.signInWithCredential(credential);
     } catch (e) {
       rethrow;
     }
@@ -101,89 +81,99 @@ class DriverService {
     }
   }
 
+  @visibleForTesting
+  static Map<String, dynamic> buildLocationPayload({
+    required String driverId,
+    required double lat,
+    required double lng,
+    double heading = 0,
+    required bool isOnline,
+    required String serviceType,
+    Object? updatedAt,
+  }) {
+    return {
+      'driver_id': driverId,
+      'lat': lat,
+      'lng': lng,
+      'heading': heading,
+      'is_online': isOnline,
+      'service_type': serviceType,
+      'updated_at': updatedAt ?? ServerValue.timestamp,
+    };
+  }
+
   /// Update Lokasi GPS Driver ke Realtime Database (Radar Driver)
   Future<void> updateDriverLocation({
     required double latitude,
     required double longitude,
     required double heading,
     required bool isOnline,
-    required String serviceType, // 'FLEXRIDE', 'FLEXFOOD', 'FLEXSEND'
+    required String serviceType,
     String? driverId,
   }) async {
     try {
-      final uid = driverId ?? currentDriver?.uid;
+      final uid = (driverId != null && driverId.isNotEmpty)
+          ? driverId
+          : currentDriver?.uid;
       final rtdb = _rtdb;
-      if (uid == null || rtdb == null) return;
+      if (uid == null || uid.isEmpty || rtdb == null) return;
 
       final locationRef = rtdb.ref('driver_locations/$uid');
-      await locationRef.set({
-        'driverId': uid,
-        'latitude': latitude,
-        'longitude': longitude,
-        'heading': heading,
-        'isOnline': isOnline,
-        'serviceType': serviceType,
-        'updatedAt': ServerValue.timestamp,
-      });
+      if (isOnline) {
+        await locationRef.onDisconnect().update({
+          'is_online': false,
+          'updated_at': ServerValue.timestamp,
+        });
+      }
+      await locationRef.update(
+        buildLocationPayload(
+          driverId: uid,
+          lat: latitude,
+          lng: longitude,
+          heading: heading,
+          isOnline: isOnline,
+          serviceType: serviceType,
+        ),
+      );
     } catch (_) {
-      // Graceful error handling for offline/mock environments
+      // Graceful fallback for offline/headless test environments
     }
+  }
+
+  Future<void> setDriverOffline(String driverId) async {
+    try {
+      final rtdb = _rtdb;
+      if (driverId.isEmpty || rtdb == null) return;
+      await rtdb.ref('driver_locations/$driverId').update({
+        'is_online': false,
+        'updated_at': ServerValue.timestamp,
+      });
+      await setDriverPresence(false, driverId: driverId);
+    } catch (_) {}
   }
 
   /// Set Status Online / Offline Driver
   Future<void> setDriverPresence(bool isOnline, {String? driverId}) async {
     try {
-      final uid = driverId ?? currentDriver?.uid;
+      final uid = (driverId != null && driverId.isNotEmpty)
+          ? driverId
+          : currentDriver?.uid;
       final rtdb = _rtdb;
-      if (uid == null || rtdb == null) return;
+      if (uid == null || uid.isEmpty || rtdb == null) return;
 
       final presenceRef = rtdb.ref('driver_presence/$uid');
-      await presenceRef.set({
-        'isOnline': isOnline,
-        'lastSeen': ServerValue.timestamp,
+      if (isOnline) {
+        await presenceRef.onDisconnect().update({
+          'is_online': false,
+          'last_seen': ServerValue.timestamp,
+        });
+      }
+      await presenceRef.update({
+        'is_online': isOnline,
+        'last_seen': ServerValue.timestamp,
       });
     } catch (_) {
-      // Graceful error handling for offline/mock environments
-    }
-  }
-
-  /// Simpan / Inisialisasi Profil Driver di Firestore
-  Future<void> _saveDriverProfile(User user) async {
-    final firestore = _firestore;
-    if (firestore == null) return;
-
-    final driverDoc = firestore.collection('drivers').doc(user.uid);
-    final snapshot = await driverDoc.get();
-
-    if (!snapshot.exists) {
-      await driverDoc.set({
-        'driverId': user.uid,
-        'name': user.displayName ?? 'Mitra Driver',
-        'email': user.email ?? '',
-        'phoneNumber': user.phoneNumber ?? '',
-        'photoUrl': user.photoURL ?? '',
-        'role': 'DRIVER',
-        'status': 'PENDING_VERIFICATION', // Butuh verifikasi KTP/SIM
-        'rating': 5.0,
-        'wallet': {
-          'balance': 0,
-          'currency': 'IDR',
-        },
-        'level': 'BRONZE',
-        'levelPoints': 0,
-        'stats': {
-          'totalTrips': 0,
-          'totalEarnings': 0,
-          'todayTrips': 0,
-          'todayEarnings': 0,
-        },
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } else {
-      await driverDoc.update({
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      // Graceful fallback for offline/headless test environments
     }
   }
 
@@ -198,7 +188,7 @@ class DriverService {
       }
       await _auth?.signOut();
     } catch (_) {
-      // Graceful error handling for test/offline environments
+      // Graceful fallback for test/offline environments
     }
   }
 }

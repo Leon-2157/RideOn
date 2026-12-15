@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/smtp"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -112,6 +113,7 @@ func main() {
 			getEnv("FIREBASE_SERVICE_ACCOUNT_PATH", "/app/secrets/firebase-service-account.json"),
 		),
 	}
+	ensureSchemaMigrations(db)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/health", srv.handleHealth)
@@ -127,13 +129,18 @@ func main() {
 	mux.HandleFunc("/v1/auth/otp/verify", srv.handleOTPVerify)
 	mux.HandleFunc("/v1/auth/register", srv.handleRegister)
 	mux.HandleFunc("/v1/auth/me", srv.handleAuthMe)
+	mux.HandleFunc("/v1/auth/password", srv.handleAuthPassword)
+	mux.HandleFunc("/v1/auth/verify-password", srv.handleAuthVerifyPassword)
+	mux.HandleFunc("/v1/auth/addresses", srv.handleAuthAddresses)
+	mux.HandleFunc("/v1/auth/addresses/", srv.handleAuthAddressByID)
 
-	// Catalog, Promotions, Favorites
+	// Catalog, Promotions, Tourism, Favorites
 	mux.HandleFunc("/v1/stores", srv.handleStores)
 	mux.HandleFunc("/v1/stores/", srv.handleStoreSubtree)
 	mux.HandleFunc("/v1/menus", srv.handlePublicMenus)
 	mux.HandleFunc("/v1/promotions", srv.handlePromotions)
 	mux.HandleFunc("/v1/promotions/", srv.handlePromotionByID)
+	mux.HandleFunc("/v1/tourism", srv.handleTourism)
 	mux.HandleFunc("/v1/favorites", srv.handleFavorites)
 	mux.HandleFunc("/v1/favorites/", srv.handleFavoriteByID)
 
@@ -168,6 +175,10 @@ func main() {
 	mux.HandleFunc("/v1/admin/settings", srv.requireAdmin(srv.handleAdminSettings))
 	mux.HandleFunc("/v1/admin/pricing-rules", srv.requireAdmin(srv.handleAdminPricingRules))
 	mux.HandleFunc("/v1/admin/pricing-rules/", srv.requireAdmin(srv.handleAdminPricingRuleByID))
+	mux.HandleFunc("/v1/admin/promotions", srv.requireAdmin(srv.handlePromotions))
+	mux.HandleFunc("/v1/admin/promotions/", srv.requireAdmin(srv.handlePromotionByID))
+	mux.HandleFunc("/v1/admin/tourism", srv.requireAdmin(srv.handleAdminTourism))
+	mux.HandleFunc("/v1/admin/tourism/", srv.requireAdmin(srv.handleAdminTourismByID))
 	mux.HandleFunc("/v1/admin/support-tickets/", srv.requireAdmin(srv.handleAdminSupportTicketReply))
 
 	log.Printf("[RIDEON-API] listening on 0.0.0.0:%s", port)
@@ -221,12 +232,19 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if ext == "" {
 		ext = ".bin"
 	}
-	category := sanitizeSegment(r.FormValue("category"))
-	if category == "" {
-		category = "general"
+	rawCat := strings.TrimSpace(r.FormValue("category"))
+	if rawCat == "" {
+		rawCat = strings.TrimSpace(r.FormValue("sub_path"))
 	}
-	targetDir := filepath.Join(s.uploadsDir, category)
-	_ = os.MkdirAll(targetDir, 0755)
+
+	claims, _ := s.extractClaims(r)
+	subdir := s.resolveUploadSubdir(r.Context(), claims, rawCat)
+
+	targetDir := filepath.Join(s.uploadsDir, subdir)
+	if err := os.MkdirAll(targetDir, 0755); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to create target directory"})
+		return
+	}
 
 	filename := fmt.Sprintf("%d-%s%s", time.Now().Unix(), newUUIDv4()[:8], ext)
 	destPath := filepath.Join(targetDir, filename)
@@ -244,14 +262,115 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	relURL := fmt.Sprintf("/uploads/%s/%s", category, filename)
+	relURL := "/uploads/" + path.Join(filepath.ToSlash(subdir), filename)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"url":       relURL,
 		"full_url":  strings.TrimRight(s.publicBaseURL, "/") + relURL,
 		"filename":  filename,
-		"category":  category,
+		"category":  rawCat,
+		"subdir":    subdir,
 		"size_byte": size,
 	})
+}
+
+func slugifyFolderName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "unknown"
+	}
+	var sb strings.Builder
+	lastDash := false
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			sb.WriteRune(r)
+			lastDash = false
+		} else if r == ' ' || r == '-' || r == '_' {
+			if !lastDash && sb.Len() > 0 {
+				sb.WriteRune('-')
+				lastDash = true
+			}
+		}
+	}
+	res := strings.Trim(sb.String(), "-")
+	if res == "" {
+		return "unknown"
+	}
+	return res
+}
+
+func (s *Server) resolveUploadSubdir(ctx context.Context, claims *auth.Claims, rawCategory string) string {
+	if claims == nil {
+		return "pending"
+	}
+	raw := strings.ToLower(strings.TrimSpace(rawCategory))
+	role := strings.ToUpper(strings.TrimSpace(claims.Role))
+
+	switch role {
+	case "CUSTOMER":
+		userName := claims.Name
+		if userName == "" && s.db != nil {
+			_ = s.db.QueryRowContext(ctx, "SELECT name FROM users WHERE id = ? LIMIT 1", claims.UserID).Scan(&userName)
+		}
+		slug := slugifyFolderName(userName)
+		folder := fmt.Sprintf("%s.%s", claims.UserID, slug)
+		return path.Join("customer", folder, "profil")
+
+	case "DRIVER":
+		if raw == "talangan" || raw == "donation" || raw == "receipt" || raw == "goods" {
+			return "talangan"
+		}
+		driverName := claims.Name
+		if driverName == "" && s.db != nil {
+			_ = s.db.QueryRowContext(ctx, "SELECT name FROM users WHERE id = ? LIMIT 1", claims.UserID).Scan(&driverName)
+		}
+		slug := slugifyFolderName(driverName)
+		folder := fmt.Sprintf("%s.%s", claims.UserID, slug)
+		if raw == "profil" || raw == "avatar" {
+			return path.Join("driver", folder, "profil")
+		}
+		return path.Join("driver", folder, "dokumen")
+
+	case "STORE":
+		var storeID, storeName string
+		if s.db != nil {
+			_ = s.db.QueryRowContext(ctx, "SELECT id, store_name FROM stores WHERE user_id = ? OR id = ? LIMIT 1", claims.UserID, claims.UserID).Scan(&storeID, &storeName)
+		}
+		if storeID == "" {
+			storeID = claims.UserID
+		}
+		if storeName == "" {
+			storeName = claims.Name
+		}
+		slug := slugifyFolderName(storeName)
+		folder := fmt.Sprintf("%s.%s", storeID, slug)
+
+		switch raw {
+		case "profil", "avatar":
+			return path.Join("restoran", folder, "profil")
+		case "promo":
+			return path.Join("restoran", folder, "promo")
+		case "menu/drink", "drink", "minuman":
+			return path.Join("restoran", folder, "menu", "drink")
+		case "menu/cemilan", "cemilan":
+			return path.Join("restoran", folder, "menu", "cemilan")
+		case "store", "banner", "logo":
+			return path.Join("restoran", folder)
+		default:
+			return path.Join("restoran", folder, "menu", "food")
+		}
+
+	case "ADMIN":
+		if raw == "wisata" {
+			return "wisata"
+		}
+		if raw == "promo" || raw == "promo-rideon" {
+			return "promo-RideOn"
+		}
+		return "general"
+
+	default:
+		return "general"
+	}
 }
 
 func sanitizeSegment(in string) string {
@@ -273,15 +392,22 @@ func (s *Server) extractClaims(r *http.Request) (*auth.Claims, error) {
 	return auth.VerifyJWT(token, s.jwtSecret)
 }
 
+func (s *Server) checkAdminRequest(w http.ResponseWriter, r *http.Request) bool {
+	claims, err := s.extractClaims(r)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized: " + err.Error()})
+		return false
+	}
+	if !strings.EqualFold(claims.Role, "ADMIN") {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: membutuhkan akses ADMIN"})
+		return false
+	}
+	return true
+}
+
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		claims, err := s.extractClaims(r)
-		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized: " + err.Error()})
-			return
-		}
-		if !strings.EqualFold(claims.Role, "ADMIN") {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: membutuhkan akses ADMIN"})
+		if !s.checkAdminRequest(w, r) {
 			return
 		}
 		next(w, r)
@@ -322,42 +448,71 @@ func (s *Server) getInt64Setting(ctx context.Context, key string, fallback int64
 	return fallback
 }
 
-func (s *Server) sendEmailMessage(toEmail, subject, htmlBody string) (string, error) {
-	if s.resendAPIKey != "" {
-		payload := map[string]any{
-			"from":    fmt.Sprintf("RideOn Indonesia <%s>", s.resendFromEmail),
-			"to":      []string{toEmail},
-			"subject": subject,
-			"html":    htmlBody,
-		}
-		b, _ := json.Marshal(payload)
-		req, err := http.NewRequest(http.MethodPost, "https://api.resend.com/emails", bytes.NewReader(b))
-		if err == nil {
-			req.Header.Set("Authorization", "Bearer "+s.resendAPIKey)
-			req.Header.Set("Content-Type", "application/json")
-			client := &http.Client{Timeout: 8 * time.Second}
-			resp, rErr := client.Do(req)
-			if rErr == nil {
-				defer resp.Body.Close()
-				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-					return "resend", nil
-				}
-			}
-		}
+func (s *Server) sendResendEmail(toEmail, subject, htmlBody, replyTo string) bool {
+	if s.resendAPIKey == "" {
+		return false
 	}
-	if s.gmailUser != "" && s.gmailAppPassword != "" {
-		authSMTP := smtp.PlainAuth("", s.gmailUser, s.gmailAppPassword, "smtp.gmail.com")
-		msg := []byte(fmt.Sprintf("To: %s\r\nFrom: Tim Bantuan RideOn <%s>\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=\"UTF-8\"\r\n\r\n%s\r\n",
-			toEmail, s.gmailUser, subject, htmlBody))
-		if err := smtp.SendMail("smtp.gmail.com:587", authSMTP, s.gmailUser, []string{toEmail}, msg); err == nil {
-			return "gmail_smtp", nil
-		}
+	payload := map[string]any{
+		"from":    fmt.Sprintf("RideOn <%s>", s.resendFromEmail),
+		"to":      []string{toEmail},
+		"subject": subject,
+		"html":    htmlBody,
+	}
+	if strings.TrimSpace(replyTo) != "" {
+		payload["reply_to"] = strings.TrimSpace(replyTo)
+	}
+	b, _ := json.Marshal(payload)
+	req, err := http.NewRequest(http.MethodPost, "https://api.resend.com/emails", bytes.NewReader(b))
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+s.resendAPIKey)
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 8 * time.Second}
+	resp, rErr := client.Do(req)
+	if rErr != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode >= 200 && resp.StatusCode < 300
+}
+
+func (s *Server) sendGmailSMTP(toEmail, subject, htmlBody string) bool {
+	if s.gmailUser == "" || s.gmailAppPassword == "" {
+		return false
+	}
+	authSMTP := smtp.PlainAuth("", s.gmailUser, s.gmailAppPassword, "smtp.gmail.com")
+	msg := []byte(fmt.Sprintf("To: %s\r\nFrom: Tim Bantuan RideOn <%s>\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=\"UTF-8\"\r\n\r\n%s\r\n",
+		toEmail, s.gmailUser, subject, htmlBody))
+	return smtp.SendMail("smtp.gmail.com:587", authSMTP, s.gmailUser, []string{toEmail}, msg) == nil
+}
+
+// sendEmailMessage sends one-way transactional emails (OTP, approval/rejection) via Resend first,
+// failing over to Gmail SMTP when Resend is unavailable.
+func (s *Server) sendEmailMessage(toEmail, subject, htmlBody string) (string, error) {
+	if s.sendResendEmail(toEmail, subject, htmlBody, "") {
+		return "resend", nil
+	}
+	if s.sendGmailSMTP(toEmail, subject, htmlBody) {
+		return "gmail_smtp", nil
+	}
+	return "simulated_local", nil
+}
+
+// sendTwoWaySupportEmail sends 2-way CS ticket replies via Admin Gmail SMTP first so user
+// replies land directly in the Admin inbox, falling back to Resend with Reply-To set.
+func (s *Server) sendTwoWaySupportEmail(toEmail, subject, htmlBody string) (string, error) {
+	if s.sendGmailSMTP(toEmail, subject, htmlBody) {
+		return "gmail_smtp", nil
+	}
+	if s.sendResendEmail(toEmail, subject, htmlBody, s.gmailUser) {
+		return "resend", nil
 	}
 	return "simulated_local", nil
 }
 
 func (s *Server) notifyUserAsync(userID, title, body, emailSubject, emailHTML string) {
-	if strings.TrimSpace(userID) == "" {
+	if s.db == nil || strings.TrimSpace(userID) == "" {
 		return
 	}
 	go func() {
@@ -375,6 +530,9 @@ func (s *Server) notifyUserAsync(userID, title, body, emailSubject, emailHTML st
 }
 
 func (s *Server) estimateOSRMDistance(ctx context.Context, lat1, lng1, lat2, lng2 float64) (float64, int) {
+	if (lat1 == 0 && lng1 == 0) || (lat2 == 0 && lng2 == 0) {
+		return 1.0, 5
+	}
 	url := fmt.Sprintf("%s/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=false",
 		s.osrmBaseURL, lng1, lat1, lng2, lat2)
 	client := &http.Client{Timeout: 3 * time.Second}
