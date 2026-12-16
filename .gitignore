@@ -28,9 +28,17 @@ services/payg/storage/*.json
 !**/google-services.json.example
 !**/GoogleService-Info.plist.example
 
-# --- Node.js, Next.js, & Runtime Uploads ---
+# --- Node.js, Next.js, Laravel & Runtime Uploads ---
 node_modules/
 **/node_modules/
+vendor/
+**/vendor/
+apps/admin-laravel/.env
+apps/admin-laravel/storage/*.key
+apps/admin-laravel/storage/logs/*.log
+apps/admin-laravel/storage/framework/cache/data/*
+apps/admin-laravel/storage/framework/sessions/*
+apps/admin-laravel/storage/framework/views/*.php
 .next/
 **/.next/
 *.tsbuildinfo
