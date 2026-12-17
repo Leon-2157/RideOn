@@ -280,6 +280,75 @@ class TokoApiService {
     return {'lat': 0.0, 'lng': 0.0};
   }
 
+  /// Reverse-geocodes coordinates to a human-readable address and postal code via Nominatim.
+  Future<Map<String, String>> reverseGeocode(double lat, double lng) async {
+    try {
+      final uri = Uri.parse(
+        'https://nominatim.openstreetmap.org/reverse?format=json&lat=$lat&lon=$lng&addressdetails=1&accept-language=id',
+      );
+      final res = await _client
+          .get(uri, headers: {'User-Agent': 'RideOn-Toko-App/1.0'})
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic>) {
+          final addr = decoded['address'];
+          final addressMap = addr is Map<String, dynamic> ? addr : <String, dynamic>{};
+          final road = (addressMap['road'] ??
+                  addressMap['pedestrian'] ??
+                  addressMap['suburb'] ??
+                  addressMap['village'] ??
+                  addressMap['city_district'] ??
+                  '')
+              .toString();
+          final displayName = (decoded['display_name'] ?? '').toString();
+          final postcode = (addressMap['postcode'] ?? '').toString();
+          return {
+            'title': road.isNotEmpty ? road : 'Lokasi Terpilih',
+            'address': displayName,
+            'postalCode': postcode,
+          };
+        }
+      }
+    } catch (_) {}
+    return {
+      'title': 'Lokasi Terpilih',
+      'address': '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}',
+      'postalCode': '',
+    };
+  }
+
+  /// Searches Indonesian places/streets for the map picker autocomplete bar.
+  Future<List<Map<String, dynamic>>> searchPlaces(String query) async {
+    final cleaned = normalizeGeocodeQuery(query);
+    if (cleaned.isEmpty) return [];
+    try {
+      final q = Uri.encodeQueryComponent(cleaned);
+      final uri = Uri.parse(
+        'https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=id&addressdetails=1&accept-language=id&q=$q',
+      );
+      final res = await _client
+          .get(uri, headers: {'User-Agent': 'RideOn-Toko-App/1.0'})
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is List) {
+          return decoded.whereType<Map<String, dynamic>>().map((item) {
+            final addr = item['address'];
+            final addressMap = addr is Map<String, dynamic> ? addr : <String, dynamic>{};
+            return {
+              'displayName': (item['display_name'] ?? '').toString(),
+              'lat': double.tryParse((item['lat'] ?? '').toString()) ?? 0.0,
+              'lng': double.tryParse((item['lon'] ?? '').toString()) ?? 0.0,
+              'postalCode': (addressMap['postcode'] ?? '').toString(),
+            };
+          }).where((e) => (e['lat'] as double) != 0.0 && (e['lng'] as double) != 0.0).toList();
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
   Future<StoreUser> registerStore({
     required String ownerName,
     required String email,
