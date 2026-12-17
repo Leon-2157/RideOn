@@ -3,7 +3,7 @@ FROM docker.io/library/node:20-alpine
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-COPY node_modules ./node_modules
+RUN npm ci --omit=dev
 COPY db-auth.js server.js ./
 
 RUN mkdir -p /app/session
