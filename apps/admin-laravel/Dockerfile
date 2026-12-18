@@ -24,4 +24,4 @@ RUN composer dump-autoload --optimize --no-dev \
 
 EXPOSE 3001
 
-CMD ["sh", "-c", "if [ ! -f .env ]; then cp .env.example .env; fi && if [ -z \"$APP_KEY\" ]; then php artisan key:generate --force; fi && php artisan serve --host=0.0.0.0 --port=3001"]
+CMD ["sh", "-c", "if [ ! -f .env ]; then echo 'APP_KEY=' > .env; fi && if [ -z \"$APP_KEY\" ]; then php artisan key:generate --force; fi && php artisan serve --host=0.0.0.0 --port=3001"]
