@@ -61,12 +61,12 @@ class AdminDashboardTest extends TestCase
         $this->post('/login', [
             'email' => 'admin@rideons.app',
             'password' => 'RideOnAdmin2026!',
-        ])->assertRedirect('/');
+        ])->assertRedirect('/overview');
 
         $this->assertAuthenticatedAs($admin);
 
-        $this->get('/')->assertStatus(200)->assertSee('Ringkasan Eksekutif');
-        $this->post('/overview/ai-summary')->assertRedirect('/');
+        $this->get('/overview')->assertStatus(200)->assertSee('Ringkasan Eksekutif');
+        $this->post('/overview/ai-summary')->assertRedirect('/overview');
 
         $this->get('/map')->assertStatus(200)->assertSee('rideon-app-1d630');
         $this->get('/map/locations.json')->assertStatus(200)->assertJsonStructure(['points', 'timestamp']);

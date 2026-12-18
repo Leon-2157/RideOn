@@ -15,7 +15,8 @@ Route::post('/login', [AuthController::class, 'login'])->name('login.submit');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 Route::middleware(['admin'])->group(function () {
-    Route::get('/', [AdminDashboardController::class, 'overview'])->name('admin.overview');
+    Route::get('/overview', [AdminDashboardController::class, 'overview'])->name('admin.overview');
+    Route::get('/', [AdminDashboardController::class, 'overview']);
     Route::post('/overview/ai-summary', [AdminDashboardController::class, 'generateAiSummary'])->name('admin.ai.summary');
 
     Route::get('/map', [AdminDashboardController::class, 'map'])->name('admin.map');
