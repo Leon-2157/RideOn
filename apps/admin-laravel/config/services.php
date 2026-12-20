@@ -28,10 +28,10 @@ return [
     ],
 
     'firebase' => [
-        'project_id' => env('FIREBASE_PROJECT_ID', env('NEXT_PUBLIC_FIREBASE_PROJECT_ID', 'rideon-app-1d630')),
-        'database_url' => rtrim(env('FIREBASE_DATABASE_URL', env('NEXT_PUBLIC_FIREBASE_DATABASE_URL', 'https://rideon-app-1d630-default-rtdb.asia-southeast1.firebasedatabase.app')), '/'),
+        'project_id' => env('FIREBASE_PROJECT_ID', env('NEXT_PUBLIC_FIREBASE_PROJECT_ID', 'your-firebase-project-id')),
+        'database_url' => rtrim(env('FIREBASE_DATABASE_URL', env('NEXT_PUBLIC_FIREBASE_DATABASE_URL', 'https://your-firebase-project-id-default-rtdb.asia-southeast1.firebasedatabase.app')), '/'),
         'api_key' => env('FIREBASE_API_KEY', env('NEXT_PUBLIC_FIREBASE_API_KEY', '')),
-        'auth_domain' => env('FIREBASE_AUTH_DOMAIN', env('NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN', 'rideon-app-1d630.firebaseapp.com')),
+        'auth_domain' => env('FIREBASE_AUTH_DOMAIN', env('NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN', 'your-firebase-project-id.firebaseapp.com')),
     ],
 
 ];

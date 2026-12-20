@@ -68,7 +68,7 @@ class AdminDashboardTest extends TestCase
         $this->get('/overview')->assertStatus(200)->assertSee('Ringkasan Eksekutif');
         $this->post('/overview/ai-summary')->assertRedirect('/overview');
 
-        $this->get('/map')->assertStatus(200)->assertSee('rideon-app-1d630');
+        $this->get('/map')->assertStatus(200)->assertSee((string) config('services.firebase.project_id'));
         $this->get('/map/locations.json')->assertStatus(200)->assertJsonStructure(['points', 'timestamp']);
 
         $this->get('/orders')->assertStatus(200);
