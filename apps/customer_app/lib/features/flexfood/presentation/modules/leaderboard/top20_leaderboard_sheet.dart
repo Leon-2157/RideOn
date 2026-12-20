@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/widgets/rideon_network_image.dart';
 
 void showTop20LeaderboardSheet({
   required BuildContext context,
   required List<Map<String, dynamic>> items,
   required Function(Map<String, dynamic> food) onSelectFood,
+  ValueChanged<String>? onToggleFavorite,
 }) {
   showModalBottomSheet(
     context: context,
@@ -108,9 +110,19 @@ void showTop20LeaderboardSheet({
             ),
             const Divider(height: 1, color: Color(0xFFE8E2FF)),
 
-            // Tampilan Grid 3-Kolom Kartu Ungu 100% Serasi dengan Ribbon Peringkat Emas/Perak/Perunggu
             Expanded(
-              child: GridView.builder(
+              child: items.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Belum ada menu terlaris saat ini',
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF6B6680),
+                        ),
+                      ),
+                    )
+                  : GridView.builder(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
                 physics: const BouncingScrollPhysics(),
                 itemCount: items.length > 20 ? 20 : items.length,
@@ -227,8 +239,9 @@ void showTop20LeaderboardSheet({
                                           horizontal: 4.0,
                                           vertical: 2.0,
                                         ),
-                                        child: Image.asset(
-                                          food['image'] as String,
+                                        child: RideOnNetworkImage(
+                                          imageUrl:
+                                              food['image'] as String? ?? '',
                                           fit: BoxFit.contain,
                                         ),
                                       ),
@@ -290,8 +303,16 @@ void showTop20LeaderboardSheet({
                                         behavior: HitTestBehavior.opaque,
                                         onTap: () {
                                           setSheetState(() {
-                                            food['fav'] =
-                                                !(food['fav'] as bool? ?? false);
+                                            if (onToggleFavorite != null) {
+                                              onToggleFavorite(
+                                                (food['title'] ?? '')
+                                                    .toString(),
+                                              );
+                                            } else {
+                                              food['fav'] =
+                                                  !(food['fav'] as bool? ??
+                                                      false);
+                                            }
                                           });
                                         },
                                         child: Padding(
@@ -386,13 +407,19 @@ void showTop20LeaderboardSheet({
                                         ),
                                       ],
                                     ),
-                                    Text(
-                                      food['price'] as String,
-                                      style: GoogleFonts.roboto(
-                                        fontSize: 12.0,
-                                        fontWeight: FontWeight.w700,
-                                        color: const Color(0xFFFFD700),
-                                        height: 1.10,
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        food['price'] as String,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.right,
+                                        style: GoogleFonts.roboto(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFFFFD700),
+                                          height: 1.10,
+                                        ),
                                       ),
                                     ),
                                   ],

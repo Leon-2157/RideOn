@@ -54,21 +54,21 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
     {
       'label': 'Rumah',
       'dist': '0 km',
-      'addr': 'Jl. Brawl No. 77, Lnad of down II',
+      'addr': 'Alamat Rumah Belum Diatur',
       'asset': 'assets/icons/places/ic_place_rumah.png',
       'icon': Icons.home_rounded,
     },
     {
       'label': 'Kantor',
       'dist': '8,9 km',
-      'addr': 'Jl. Brawl No. 77, Lnad of down II',
+      'addr': 'Alamat Kantor Belum Diatur',
       'asset': 'assets/icons/places/ic_place_kantor.png',
       'icon': Icons.business_center_rounded,
     },
     {
-      'label': 'Mall Centre',
+      'label': 'Pusat Belanja',
       'dist': '5,7 km',
-      'addr': 'Jl. Brawl No. 77, Lnad of down II',
+      'addr': 'Lokasi Pusat Perbelanjaan',
       'asset': 'assets/icons/places/ic_place_mall.png',
       'icon': Icons.shopping_bag_rounded,
     },
@@ -298,6 +298,9 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
 
   @override
   Widget build(BuildContext context) {
+    final bool isReady = widget.pickupController.text.trim().isNotEmpty &&
+        widget.destinationController.text.trim().isNotEmpty;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
       child: Column(
@@ -918,162 +921,59 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
               ),
             ),
             const SizedBox(height: 12),
-
-            // Saved Addresses List
-            ...savedAddresses.map((addr) {
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [
-                      Color(0xFFE1DAFE),
-                      Color(0xFFE1DAFE),
-                      Colors.white,
-                    ],
-                    stops: [0.0, 0.45, 1.0],
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: const Color(0xFFC7BCFE),
-                    width: 1.2,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    splashColor: const Color(0xFF6B48FC).withValues(alpha: 0.12),
-                    highlightColor: const Color(0xFF6B48FC).withValues(alpha: 0.08),
-                    onTap: () {
-                      widget.pickupController.text = addr['addr'] as String;
-                      widget.onSelectSavedAddress(addr['addr'] as String);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14.0, vertical: 12.0),
-                      child: Row(
-                        children: [
-                          // Standalone clean icon (tanpa border ungu / box latar) sesuai desain Figma
-                          Padding(
-                            padding: const EdgeInsets.only(left: 4.0, right: 6.0),
-                            child: SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: Center(
-                                child: addr['asset'] != null
-                                    ? Image.asset(
-                                        addr['asset'] as String,
-                                        width: 22,
-                                        height: 22,
-                                        fit: BoxFit.contain,
-                                        filterQuality: FilterQuality.medium,
-                                        errorBuilder: (context, error, stackTrace) => Icon(
-                                          addr['icon'] as IconData,
-                                          size: 20,
-                                          color: const Color(0xFF17152B),
-                                        ),
-                                      )
-                                    : Icon(
-                                        addr['icon'] as IconData,
-                                        size: 20,
-                                        color: const Color(0xFF17152B),
-                                      ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  addr['label'] as String,
-                                  style: GoogleFonts.roboto(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF17152B),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  addr['addr'] as String,
-                                  style: GoogleFonts.roboto(
-                                    fontSize: 11,
-                                    color: const Color(0xFF6B6680),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            addr['dist'] as String,
-                            style: GoogleFonts.roboto(
-                              fontSize: 11,
-                              color: const Color(0xFF6B6680),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }),
-            const SizedBox(height: 8),
-
-            // Tombol Lanjut Pilih Kendaraan
-            Builder(
-              builder: (context) {
-                final bool isReady = widget.pickupController.text.trim().isNotEmpty &&
-                    widget.destinationController.text.trim().isNotEmpty;
-                return Align(
-                  alignment: Alignment.center,
-                  child: GestureDetector(
-                    onTap: isReady ? widget.onProceedToVehicles : null,
-                    child: Container(
-                      height: 42,
-                      padding: const EdgeInsets.symmetric(horizontal: 28),
-                      decoration: BoxDecoration(
-                        color: isReady
-                            ? const Color(0xFF17152B)
-                            : const Color(0xFFC4C2CF),
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: isReady
-                            ? [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.15),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Lanjut Pilih Kendaraan',
-                            style: GoogleFonts.roboto(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: isReady ? Colors.white : const Color(0xFF7E7B8E),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+            LocationPickerSavedAddressesList(
+              displayAddresses: _buildDisplayAddresses(),
+              onSelectAddress: (addrText, lat, lng) {
+                widget.pickupController.text = addrText;
+                widget.onSelectSavedAddress(addrText);
+                widget.onPlaceCoordinatesSelected?.call(
+                  isPickup: true,
+                  address: addrText,
+                  lat: lat,
+                  lng: lng,
                 );
               },
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.center,
+              child: GestureDetector(
+                onTap: isReady ? widget.onProceedToVehicles : null,
+                child: Container(
+                  height: 42,
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  decoration: BoxDecoration(
+                    color: isReady
+                        ? const Color(0xFF17152B)
+                        : const Color(0xFFC4C2CF),
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: isReady
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.15),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Lanjut Pilih Kendaraan',
+                        style: GoogleFonts.roboto(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: isReady
+                              ? Colors.white
+                              : const Color(0xFF7E7B8E),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
             const SizedBox(height: 8),
           ],

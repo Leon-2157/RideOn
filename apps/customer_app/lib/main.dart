@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'core/services/customer_api_service.dart';
@@ -41,6 +42,19 @@ class RideOnApp extends StatelessWidget {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: ThemeMode.light,
+      navigatorObservers: [_GlobalKeyboardDismissObserver()],
+      builder: (context, child) {
+        if (child == null) return const SizedBox.shrink();
+        // Strip stale Android keyboard viewInsets whenever no input is focused.
+        final hasTextFocus = FocusManager.instance.primaryFocus != null;
+        return hasTextFocus
+            ? child
+            : MediaQuery.removeViewInsets(
+                context: context,
+                removeBottom: true,
+                child: child,
+              );
+      },
       home: Builder(
         builder: (context) {
           return SplashScreen(

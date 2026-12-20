@@ -1,11 +1,15 @@
 class FlexSendLocation {
   String name;
   String address;
+  double? lat;
+  double? lng;
   List<FlexSendItem> items;
 
   FlexSendLocation({
     required this.name,
     required this.address,
+    this.lat,
+    this.lng,
     List<FlexSendItem>? items,
   }) : items = items ?? [];
 

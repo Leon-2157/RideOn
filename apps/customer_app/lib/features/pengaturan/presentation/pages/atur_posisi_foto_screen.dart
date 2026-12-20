@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:path_provider/path_provider.dart';
-import '../widgets/crop_frame_painter.dart';
-import '../widgets/sub_header_widget.dart';
+import '../modules/atur_posisi_foto/crop_frame_painter.dart';
+import '../modules/shared/sub_header_widget.dart';
 
 class AturPosisiFotoScreen extends StatefulWidget {
   final File imageFile;

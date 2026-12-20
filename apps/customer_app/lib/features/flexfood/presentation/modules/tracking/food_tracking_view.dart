@@ -7,8 +7,10 @@ import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/chat/presentation/modules/call/voice_call_overlay.dart';
-import 'package:rideon/features/chat/presentation/pages/chat_screen.dart';
 import '../header/flexfood_header.dart';
+import 'food_completed_dialog.dart';
+import 'food_contact_driver_sheet.dart';
+import 'food_tracking_map.dart';
 
 class FoodTrackingView extends StatefulWidget {
   final VoidCallback onBack;
@@ -25,8 +27,8 @@ class FoodTrackingView extends StatefulWidget {
     super.key,
     required this.onBack,
     required this.onFinish,
-    this.restaurantName = 'Banku City Resto & Cafe',
-    this.foodTitle = 'Nasi Goreng Spesial',
+    this.restaurantName = 'Restoran Pilihan',
+    this.foodTitle = 'Pesanan Anda',
     this.cartQuantity = 1,
     this.totalPrice = 37000,
     this.deliveryLabel = 'Rumah',
@@ -72,9 +74,7 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
     _timer = Timer.periodic(const Duration(seconds: 3), (timer) {
       if (!mounted) return;
       if (_trackingStep < 3) {
-        setState(() {
-          _trackingStep++;
-        });
+        setState(() => _trackingStep++);
       } else {
         timer.cancel();
       }
@@ -150,7 +150,68 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
     super.dispose();
   }
 
+  String get _currentTitle {
+    if (CustomerApiService.enableLocalFallback) {
+      return statusTitles[_trackingStep];
+    }
+    switch (_orderStatus.toUpperCase()) {
+      case 'CREATED':
+        return 'Menunggu Pembayaran...';
+      case 'WAITING_STORE_CONFIRM':
+        return 'Menunggu Konfirmasi Restoran...';
+      case 'STORE_PREPARING':
+      case 'COOKING':
+        return 'Restoran Sedang Menyiapkan...';
+      case 'SEARCHING_DRIVER':
+        return 'Mencari Mitra Driver...';
+      case 'DRIVER_ASSIGNED':
+        return 'Driver Menuju Restoran...';
+      case 'DRIVER_AT_PICKUP':
+      case 'ARRIVED_AT_STORE':
+        return 'Driver Menunggu Makanan...';
+      case 'IN_TRANSIT':
+      case 'ON_THE_WAY':
+      case 'PICKED_UP':
+        return 'Driver Sedang Mengantar...';
+      case 'DELIVERED':
+      case 'COMPLETED':
+        return 'Pesanan Telah Sampai!';
+      case 'CANCELLED':
+        return 'Pesanan Dibatalkan';
+      default:
+        return statusTitles[_trackingStep];
+    }
+  }
+
   String get _currentDescription {
+    if (!CustomerApiService.enableLocalFallback) {
+      final driverLabel = _driverId.isNotEmpty ? _driverName : 'Mitra Driver RideOn';
+      switch (_orderStatus.toUpperCase()) {
+        case 'CREATED':
+          return 'Pesanan Anda tercatat. Menunggu verifikasi pembayaran untuk diteruskan ke ${widget.restaurantName}.';
+        case 'WAITING_STORE_CONFIRM':
+          return 'Pesanan telah dikirim ke ${widget.restaurantName}. Menunggu konfirmasi dari mitra restoran.';
+        case 'STORE_PREPARING':
+        case 'COOKING':
+          return '${widget.restaurantName} sedang memasak dan menyiapkan pesanan Anda.';
+        case 'SEARCHING_DRIVER':
+          return 'Mencari mitra driver terdekat untuk menjemput pesanan di ${widget.restaurantName}.';
+        case 'DRIVER_ASSIGNED':
+          return '$driverLabel sedang menuju ${widget.restaurantName} untuk mengambil pesanan Anda.';
+        case 'DRIVER_AT_PICKUP':
+        case 'ARRIVED_AT_STORE':
+          return '$driverLabel sudah berada di ${widget.restaurantName} menunggu pesanan siap.';
+        case 'IN_TRANSIT':
+        case 'ON_THE_WAY':
+        case 'PICKED_UP':
+          return 'Makanan siap! $driverLabel sedang dalam perjalanan ke ${widget.deliveryLabel} (${widget.deliveryAddress}).';
+        case 'DELIVERED':
+        case 'COMPLETED':
+          return '$driverLabel telah sampai di ${widget.deliveryLabel}! Silakan ambil pesanan Anda.';
+        case 'CANCELLED':
+          return 'Pesanan ini telah dibatalkan.';
+      }
+    }
     switch (_trackingStep) {
       case 0:
         return 'Driver $_driverName sedang menuju ${widget.restaurantName}. Estimasi tiba 4 mnt.';
@@ -647,47 +708,90 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
   @override
   Widget build(BuildContext context) {
     final bool isFinished = _trackingStep == 3;
+    final VoidCallback primaryAction = isFinished
+        ? () => showFoodOrderCompletedDialog(
+              context,
+              restaurantName: widget.restaurantName,
+              cartQuantity: widget.cartQuantity,
+              foodTitle: widget.foodTitle,
+              driverName: _driverName,
+              driverPlate: _driverPlate,
+              deliveryLabel: widget.deliveryLabel,
+              deliveryAddress: widget.deliveryAddress,
+              orderCode: _orderCode,
+              totalPrice: widget.totalPrice,
+              orderId: widget.orderId,
+              onFinish: widget.onFinish,
+            )
+        : () => showFoodContactDriverSheet(
+              context,
+              orderId: widget.orderId,
+              driverId: _driverId,
+              driverName: _driverName,
+              driverAvatarUrl: _driverAvatarUrl,
+              driverPlate: _driverPlate,
+              driverVehicle: _driverVehicle,
+              orderStatus: _orderStatus,
+            );
 
     return Scaffold(
       backgroundColor: Colors.white,
-      body: Column(
+      body: Stack(
         children: [
-          FlexFoodHeader(
-            title: 'Status Pesanan',
-            onBack: widget.onBack,
+          Positioned.fill(
+            child: FoodTrackingMap(
+              trackingStep: _trackingStep,
+              restaurantName: widget.restaurantName,
+              deliveryAddress: widget.deliveryAddress,
+              driverMarkerLabel: _driverMapMarkerLabel,
+            ),
           ),
-          Expanded(
-            child: Stack(
-              children: [
-                // 1. Live Interactive Simulated Map (Separuh Layar Atas)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: MediaQuery.of(context).size.height * 0.42,
-                  child: _FoodTrackingMap(
-                    trackingStep: _trackingStep,
-                    restaurantName: widget.restaurantName,
-                    deliveryAddress: widget.deliveryAddress,
-                  ),
-                ),
-
-                // 2. Floating Bottom Sheet Tracking (Separuh Layar Bawah)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  top: MediaQuery.of(context).size.height * 0.38,
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      borderRadius:
-                          BorderRadius.vertical(top: Radius.circular(28)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(0x1A000000),
-                          blurRadius: 16,
-                          offset: Offset(0, -4),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: FlexFoodHeader(
+              title: 'Status Pesanan',
+              onBack: widget.onBack,
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: CollapsibleMapSheet(
+              backgroundColor: Colors.white,
+              handleColor: const Color(0xFFB8B0DC),
+              maxExpandedHeightFactor: 0.65,
+              expandedPadding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+              collapsedPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              collapsedChild: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _currentTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: isFinished
+                                ? const Color(0xFF28A745)
+                                : const Color(0xFF17152B),
+                          ),
+                        ),
+                        Text(
+                          '${widget.cartQuantity}x ${widget.foodTitle} • Rp ${widget.totalPrice}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.roboto(
+                            fontSize: 11,
+                            color: const Color(0xFF6B6680),
+                          ),
                         ),
                       ],
                     ),
@@ -990,272 +1094,110 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FoodTrackingStatusCard(
+                    isFinished: isFinished,
+                    title: _currentTitle,
+                    description: _currentDescription,
+                    progressValue: progressValues[_trackingStep],
+                  ),
+                  const SizedBox(height: 12),
+                  FoodTrackingDriverCard(
+                    driverAvatarUrl: _driverAvatarUrl,
+                    driverName: _driverName,
+                    driverRating: _driverRating,
+                    driverPlate: _driverPlate,
+                    driverVehicle: _driverVehicle,
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF7F7FA),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                          color: const Color(0xFFE2DCFE), width: 0.8),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.receipt_long_rounded,
+                            size: 18, color: Color(0xFF6B48FC)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${widget.cartQuantity}x ${widget.foodTitle}',
+                            style: GoogleFonts.poppins(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF17152B),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          'Rp ${widget.totalPrice}',
+                          style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF6B48FC),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Center(
+                    child: SizedBox(
+                      width: MediaQuery.of(context).size.width * 0.78,
+                      child: ElevatedButton(
+                        onPressed: primaryAction,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isFinished
+                              ? const Color(0xFF28A745)
+                              : const Color(0xFF6B48FC),
+                          foregroundColor: Colors.white,
+                          elevation: 2,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              isFinished
+                                  ? Icons.check_circle_outline_rounded
+                                  : Icons.headset_mic_rounded,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              isFinished
+                                  ? 'Pesanan Diterima (Selesai)'
+                                  : 'Hubungi Driver',
+                              style: GoogleFonts.roboto(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
       ),
     );
   }
-}
-
-/// Widget Peta Interaktif Simulasi Live Route FlexFood
-class _FoodTrackingMap extends StatelessWidget {
-  final int trackingStep;
-  final String restaurantName;
-  final String deliveryAddress;
-
-  const _FoodTrackingMap({
-    required this.trackingStep,
-    required this.restaurantName,
-    required this.deliveryAddress,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    // Posisi motor driver bergerak sesuai step (0: di jalan dekat resto, 1: di resto, 2: di tengah jalan, 3: sampai rumah)
-    double driverLeftRatio = 0.32;
-    double driverTopRatio = 0.50;
-
-    if (trackingStep == 1) {
-      driverLeftRatio = 0.22;
-      driverTopRatio = 0.62;
-    } else if (trackingStep == 2) {
-      driverLeftRatio = 0.52;
-      driverTopRatio = 0.38;
-    } else if (trackingStep == 3) {
-      driverLeftRatio = 0.76;
-      driverTopRatio = 0.24;
-    }
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final w = constraints.maxWidth;
-        final h = constraints.maxHeight;
-
-        return Container(
-          color: const Color(0xFFE5EDEB),
-          child: Stack(
-            children: [
-              // Custom Road Network Painter
-              CustomPaint(
-                size: Size(w, h),
-                painter: _FoodMapPainter(),
-              ),
-
-              // Pin Restoran Asal (Pojok Kiri Bawah)
-              Positioned(
-                left: w * 0.14,
-                top: h * 0.60,
-                child: Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF6B48FC),
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black26,
-                            blurRadius: 4,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(Icons.storefront_rounded,
-                          color: Colors.white, size: 16),
-                    ),
-                    const SizedBox(height: 2),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                        boxShadow: const [
-                          BoxShadow(color: Colors.black12, blurRadius: 4)
-                        ],
-                      ),
-                      child: Text(
-                        restaurantName.length > 15
-                            ? '${restaurantName.substring(0, 14)}...'
-                            : restaurantName,
-                        style: const TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF17152B),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Pin Rumah Pelanggan (Pojok Kanan Atas)
-              Positioned(
-                left: w * 0.72,
-                top: h * 0.16,
-                child: Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFE83535),
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black26,
-                            blurRadius: 4,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(Icons.home_rounded,
-                          color: Colors.white, size: 16),
-                    ),
-                    const SizedBox(height: 2),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                        boxShadow: const [
-                          BoxShadow(color: Colors.black12, blurRadius: 4)
-                        ],
-                      ),
-                      child: Text(
-                        deliveryAddress.length > 16
-                            ? '${deliveryAddress.substring(0, 15)}...'
-                            : deliveryAddress,
-                        style: const TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF17152B),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Marker Driver Bergerak Live
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 1200),
-                curve: Curves.easeInOutCubic,
-                left: w * driverLeftRatio,
-                top: h * driverTopRatio,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF17152B),
-                    borderRadius: BorderRadius.circular(8),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Colors.black38,
-                        blurRadius: 6,
-                        offset: Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.delivery_dining_rounded,
-                          color: Color(0xFFFFD700), size: 15),
-                      const SizedBox(width: 4),
-                      Text(
-                        trackingStep == 3
-                            ? 'Driver Sampai'
-                            : 'Luthfi (${4 - trackingStep} mnt)',
-                        style: GoogleFonts.roboto(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _FoodMapPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final roadPaint = Paint()
-      ..color = const Color(0xFF0F3D39).withValues(alpha: 0.85)
-      ..strokeWidth = 12
-      ..style = PaintingStyle.stroke;
-
-    final riverPaint = Paint()
-      ..color = const Color(0xFFBCE3F7)
-      ..strokeWidth = 20
-      ..style = PaintingStyle.stroke;
-
-    // Sungai Latar
-    final riverPath = Path()
-      ..moveTo(0, size.height * 0.40)
-      ..quadraticBezierTo(
-        size.width * 0.5,
-        size.height * 0.45,
-        size.width,
-        size.height * 0.38,
-      );
-    canvas.drawPath(riverPath, riverPaint);
-
-    // Jaringan Jalan Kota
-    canvas.drawLine(
-      Offset(size.width * 0.22, 0),
-      Offset(size.width * 0.22, size.height),
-      roadPaint,
-    );
-    canvas.drawLine(
-      Offset(size.width * 0.55, 0),
-      Offset(size.width * 0.55, size.height),
-      roadPaint,
-    );
-    canvas.drawLine(
-      Offset(size.width * 0.78, 0),
-      Offset(size.width * 0.78, size.height),
-      roadPaint,
-    );
-
-    canvas.drawLine(
-      Offset(0, size.height * 0.25),
-      Offset(size.width, size.height * 0.25),
-      roadPaint,
-    );
-    canvas.drawLine(
-      Offset(0, size.height * 0.65),
-      Offset(size.width, size.height * 0.65),
-      roadPaint,
-    );
-
-    // Jalur Rute Ungu Terang dari Resto ke Rumah Pemesan
-    final routePaint = Paint()
-      ..color = const Color(0xFF6B48FC)
-      ..strokeWidth = 4.5
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-
-    final routePath = Path()
-      ..moveTo(size.width * 0.22, size.height * 0.65)
-      ..lineTo(size.width * 0.55, size.height * 0.65)
-      ..lineTo(size.width * 0.55, size.height * 0.25)
-      ..lineTo(size.width * 0.78, size.height * 0.25);
-
-    canvas.drawPath(routePath, routePaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

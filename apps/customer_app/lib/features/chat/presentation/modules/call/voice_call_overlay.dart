@@ -69,9 +69,32 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
               _secondsElapsed++;
             });
           }
-        });
+        },
+      );
+      if (widget.isIncoming) {
+        _rtc!.answerCall(orderId: oid);
+      } else {
+        _rtc!.startCall(orderId: oid);
       }
-    });
+    }
+
+    if (CustomerApiService.enableLocalFallback) {
+      _connectTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted && !_isConnected) {
+          setState(() {
+            _isConnected = true;
+            _secondsElapsed = 0;
+          });
+          _timer ??= Timer.periodic(const Duration(seconds: 1), (timer) {
+            if (mounted) {
+              setState(() {
+                _secondsElapsed++;
+              });
+            }
+          });
+        }
+      });
+    }
   }
 
   @override
@@ -168,11 +191,8 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
                 // Center Circular Driver Avatar
                 Center(
                   child: Container(
-                    width: 154,
-                    height: 154,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 3.5),
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withValues(alpha: 0.4),
@@ -180,10 +200,19 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
                           offset: const Offset(0, 8),
                         ),
                       ],
-                      image: const DecorationImage(
-                        image: AssetImage(AppAssets.driverPikriHq),
-                        fit: BoxFit.cover,
-                      ),
+                    ),
+                    child: UserAvatar(
+                      photoUrl: (widget.peerAvatarUrl ?? '').isNotEmpty
+                          ? widget.peerAvatarUrl
+                          : (CustomerApiService.enableLocalFallback
+                              ? AppAssets.driverPikriHq
+                              : null),
+                      name: (widget.peerName ?? '').isNotEmpty
+                          ? widget.peerName!
+                          : 'Driver',
+                      size: 154,
+                      borderColor: Colors.white,
+                      borderWidth: 3.5,
                     ),
                   ),
                 ),

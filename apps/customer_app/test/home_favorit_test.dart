@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/favorit/presentation/pages/favorit_screen.dart';
 import 'package:rideon/features/flexfood/presentation/pages/flexfood_screen.dart';
 import 'package:rideon/features/flexsend/presentation/pages/flexsend_screen.dart';
@@ -7,6 +9,17 @@ import 'package:rideon/features/home/presentation/pages/beranda_screen.dart';
 import 'package:rideon/features/main/presentation/pages/main_screen.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    CustomerApiService.enableLocalFallback = true;
+    CustomerApiService().resetForTest();
+  });
+
+  tearDown(() {
+    CustomerApiService.enableLocalFallback = false;
+    CustomerApiService().resetForTest();
+  });
+
   testWidgets('BerandaScreen renders services, promo, and wisata', (WidgetTester tester) async {
     // Set a realistic mobile device screen size for scrollable test
     tester.view.physicalSize = const Size(1080, 2400);

@@ -5,6 +5,10 @@ import '../../services/toko_api_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_image.dart';
 
+String _rupiah(int amount) => 'Rp ${amount.toString().replaceAllMapped(
+  RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (match) => '${match[1]}.',
+)}';
+
 class TokoMenuScreen extends StatefulWidget {
   const TokoMenuScreen({super.key});
 
@@ -478,7 +482,7 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
                                       children: [
                                         Expanded(
                                           child: Text(
-                                            'Rp ${(item['price'] as int).toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}',
+                                            _rupiah(item['price'] as int),
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               fontSize: 14,
@@ -541,6 +545,14 @@ class _AddEditMenuSheet extends StatefulWidget {
 }
 
 class _AddEditMenuSheetState extends State<_AddEditMenuSheet> {
+  static const _spiceLevels = [
+    'Level 1 (Tidak Pedas)',
+    'Level 2 (Pedas Sedang)',
+    'Level 3 (Pedas Banget)',
+  ];
+  final _toppings = <String, int>{};
+  static const _sugarOptions = ['Tambah gula', 'Kurangi gula'];
+  final _selectedOptions = <String>{};
   late TextEditingController _nameController;
   late TextEditingController _priceController;
   late TextEditingController _descController;
@@ -587,6 +599,12 @@ class _AddEditMenuSheetState extends State<_AddEditMenuSheet> {
       text: widget.item != null ? widget.item!['price'].toString() : '',
     );
     _descController = TextEditingController(text: widget.item?['desc'] ?? '');
+    final item = widget.item;
+    if (item != null) {
+      _selectedOptions.addAll((item['spiceLevels'] as List<String>?) ?? []);
+      _toppings.addAll((item['toppings'] as Map<String, int>?) ?? {});
+      _selectedOptions.addAll((item['sugarOptions'] as List<String>?) ?? []);
+    }
     if (widget.item != null && widget.item?['category'] != null) {
       _selectedCategory = widget.item!['category'] as String;
     }
@@ -814,6 +832,12 @@ class _AddEditMenuSheetState extends State<_AddEditMenuSheet> {
       'id': widget.item?['id'] ?? DateTime.now().millisecondsSinceEpoch.toString(),
       'name': name,
       'category': _selectedCategory,
+      if (_selectedCategory == 'Minuman')
+        'sugarOptions': _sugarOptions.where(_selectedOptions.contains).toList()
+      else ...{
+        'spiceLevels': _spiceLevels.where(_selectedOptions.contains).toList(),
+        'toppings': Map<String, int>.of(_toppings),
+      },
       'desc': _descController.text.trim(),
       'price': priceVal,
       'isAvailable': widget.item?['isAvailable'] ?? true,
@@ -824,6 +848,106 @@ class _AddEditMenuSheetState extends State<_AddEditMenuSheet> {
 
     widget.onSave(data);
     Navigator.pop(context);
+  }
+
+  Widget _optionGroup(String title, Iterable<String> options) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final option in options)
+              FilterChip(
+                label: Text(option),
+                selected: _selectedOptions.contains(option),
+                onSelected: (selected) {
+                  setState(() {
+                    if (selected) {
+                      _selectedOptions.add(option);
+                    } else {
+                      _selectedOptions.remove(option);
+                    }
+                  });
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _editTopping([String? originalName]) async {
+    final form = GlobalKey<FormState>();
+    var name = originalName ?? '';
+    var price = _toppings[originalName]?.toString() ?? '';
+    final result = await showDialog<MapEntry<String, int>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(originalName == null ? 'Tambah topping' : 'Edit topping'),
+        scrollable: true,
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                initialValue: name,
+                decoration: const InputDecoration(labelText: 'Nama topping'),
+                textInputAction: TextInputAction.next,
+                onChanged: (value) => name = value.trim(),
+                validator: (value) {
+                  final normalized = (value ?? '').trim().toLowerCase();
+                  if (normalized.isEmpty) return 'Isi nama topping';
+                  if (_toppings.keys.any((key) =>
+                      key != originalName && key.toLowerCase() == normalized)) {
+                    return 'Topping ini sudah ada';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: price,
+                decoration: const InputDecoration(
+                  labelText: 'Harga tambahan (Rp)',
+                  helperText: 'Isi 0 jika gratis',
+                ),
+                keyboardType: TextInputType.number,
+                onChanged: (value) => price = value.trim(),
+                validator: (value) {
+                  final raw = (value ?? '').trim();
+                  return RegExp(r'^\d+$').hasMatch(raw) && int.tryParse(raw) != null
+                      ? null
+                      : 'Isi harga dalam rupiah, misalnya 3000';
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () {
+              if (form.currentState!.validate()) {
+                Navigator.pop(dialogContext, MapEntry(name, int.parse(price)));
+              }
+            },
+            child: const Text('Simpan topping'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      if (originalName != result.key) _toppings.remove(originalName);
+      _toppings[result.key] = result.value;
+    });
   }
 
   @override
@@ -1007,6 +1131,40 @@ class _AddEditMenuSheetState extends State<_AddEditMenuSheet> {
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  if (_selectedCategory == 'Minuman')
+                    _optionGroup('Pilihan gula', _sugarOptions)
+                  else ...[
+                    _optionGroup('Tingkat Kepedasan', _spiceLevels),
+                    const SizedBox(height: 12),
+                    const Text('Tambahan Topping (Opsional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+                    for (final topping in _toppings.entries)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(topping.key),
+                        subtitle: Text(topping.value == 0 ? 'Gratis' : _rupiah(topping.value)),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Edit ${topping.key}',
+                              icon: const Icon(Icons.edit_outlined),
+                              onPressed: () => _editTopping(topping.key),
+                            ),
+                            IconButton(
+                              tooltip: 'Hapus ${topping.key}',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () => setState(() => _toppings.remove(topping.key)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    TextButton.icon(
+                      onPressed: () => _editTopping(),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Tambah topping'),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   const Text('Harga (Rp)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
                   const SizedBox(height: 6),

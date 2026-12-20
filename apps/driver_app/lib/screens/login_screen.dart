@@ -104,6 +104,7 @@ class _LoginScreenState extends State<LoginScreen> {
         });
         return;
       }
+      DriverPushService.instance.initAndSync();
       if (widget.onLoginSuccess != null) {
         widget.onLoginSuccess!();
       } else {

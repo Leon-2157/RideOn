@@ -204,7 +204,7 @@ class TokoState {
     operationalDays.value = 'Senin - Jumat';
     openHour.value = '08.00';
     closeHour.value = '21.00';
-    storeAddress.value = 'Meunasah Pinto, Kec. Muara Batu, Kabupaten Aceh Utara, Aceh';
+    storeAddress.value = 'Alamat toko belum diatur';
     storePostal.value = '24374';
     storeCountry.value = 'Indonesia';
     ownerAvatar.value = 'assets/images/avatar_owner.png';

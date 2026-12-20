@@ -80,6 +80,73 @@ void main() {
     expect(find.text('Pilih Dari Galeri'), findsOneWidget);
   });
 
+  testWidgets('Menu keeps the options offered for the saved category', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: TokoMenuScreen())));
+
+    Future<void> tapVisible(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    final toppingName = find.widgetWithText(TextFormField, 'Nama topping');
+    final toppingPrice = find.widgetWithText(TextFormField, 'Harga tambahan (Rp)');
+    const level = 'Level 2 (Pedas Sedang)';
+    bool selected(String label) =>
+        tester.widget<FilterChip>(find.widgetWithText(FilterChip, label)).selected;
+
+    await tapVisible(find.text('Tambah'));
+    await tester.enterText(find.widgetWithText(TextField, 'Masukkan nama menu'), 'Menu uji');
+    await tester.enterText(find.widgetWithText(TextField, '0'), '12000');
+    await tapVisible(find.text(level));
+    await tapVisible(find.text('Tambah topping'));
+    await tester.enterText(toppingName, 'Jamur');
+    await tester.enterText(toppingPrice, '3500');
+    await tapVisible(find.text('Simpan topping'));
+    await tapVisible(find.text('Tambah topping'));
+    await tester.enterText(toppingName, 'jamur');
+    await tester.enterText(toppingPrice, '-1');
+    await tapVisible(find.text('Simpan topping'));
+    expect(find.text('Topping ini sudah ada'), findsOneWidget);
+    expect(find.text('Isi harga dalam rupiah, misalnya 3000'), findsOneWidget);
+    await tester.enterText(toppingName, 'Daun bawang');
+    await tester.enterText(toppingPrice, '0');
+    await tapVisible(find.text('Simpan topping'));
+    await tapVisible(find.text('Simpan Menu'));
+
+    await tapVisible(find.byIcon(Icons.edit_note_rounded).first);
+    expect(selected(level), isTrue);
+    expect(find.text('Rp 3.500'), findsOneWidget);
+    expect(find.text('Gratis'), findsOneWidget);
+    await tapVisible(find.byTooltip('Edit Jamur'));
+    await tester.enterText(toppingName, 'Jamur tiram');
+    await tester.enterText(toppingPrice, '2500');
+    await tapVisible(find.text('Simpan topping'));
+    await tapVisible(find.byTooltip('Hapus Daun bawang'));
+    await tapVisible(find.text('Simpan Perubahan'));
+    await tapVisible(find.byIcon(Icons.edit_note_rounded).first);
+    expect(find.text('Jamur tiram'), findsOneWidget);
+    expect(find.text('Rp 2.500'), findsOneWidget);
+    expect(find.text('Jamur'), findsNothing);
+    expect(find.text('Daun bawang'), findsNothing);
+    await tapVisible(find.byType(DropdownButtonFormField<String>));
+    await tapVisible(find.text('Minuman').last);
+    expect(find.text('Tingkat Kepedasan'), findsNothing);
+    expect(find.text('Tambah topping'), findsNothing);
+    expect(find.byType(FilterChip), findsNWidgets(2));
+    await tapVisible(find.text('Kurangi gula'));
+    await tapVisible(find.text('Simpan Perubahan'));
+
+    await tapVisible(find.byIcon(Icons.edit_note_rounded).first);
+    expect(selected('Kurangi gula'), isTrue);
+    expect(selected('Tambah gula'), isFalse);
+    await tapVisible(find.byType(DropdownButtonFormField<String>));
+    await tapVisible(find.text('Makanan Utama').last);
+    expect(selected(level), isFalse);
+    expect(find.text('Jamur tiram'), findsNothing);
+    expect(find.text('Tambah topping'), findsOneWidget);
+  });
+
   testWidgets('Finance renders on 360x640', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1.0;

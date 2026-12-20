@@ -1,11 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/aktivitas/presentation/pages/aktivitas_screen.dart';
 import 'package:rideon/features/chat/presentation/pages/chat_screen.dart';
 import 'package:rideon/features/flexride/presentation/pages/flexride_screen.dart';
 import 'package:rideon/features/main/presentation/pages/main_screen.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    CustomerApiService.enableLocalFallback = true;
+    CustomerApiService().resetForTest();
+  });
+
+  tearDown(() {
+    CustomerApiService.enableLocalFallback = false;
+    CustomerApiService().resetForTest();
+  });
+
   testWidgets('AktivitasScreen renders transaction list and receipt modal', (WidgetTester tester) async {
     await tester.pumpWidget(
       const MaterialApp(

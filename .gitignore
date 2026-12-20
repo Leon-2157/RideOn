@@ -109,3 +109,4 @@ Thumbs.db
 .history/
 *.sublime-project
 *.sublime-workspace
+docs/.planning/

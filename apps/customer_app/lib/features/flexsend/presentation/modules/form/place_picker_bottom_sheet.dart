@@ -36,33 +36,33 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
 
   final List<Map<String, String>> _suggestions = [
     {
-      'name': 'Pasar Pagi Batuphat',
+      'name': 'Pasar Tradisional Terdekat',
       'category': 'Pasar Tradisional & Bahan Pokok',
-      'address': 'Jl. Medan - Banda Aceh, Batuphat Timur',
+      'address': 'Pusat Pasar Bahan Segar & Sembako',
       'distance': '1.2 km',
     },
     {
-      'name': 'Apotek Kimia Farma',
+      'name': 'Apotek Terdekat',
       'category': 'Apotek & Obat Rutin',
-      'address': 'Jl. Perdagangan No. 8, Lhokseumawe',
+      'address': 'Apotek & Kesehatan 24 Jam',
       'distance': '2.4 km',
     },
     {
-      'name': 'Supermarket Suzuya Mall',
+      'name': 'Supermarket Terdekat',
       'category': 'Supermarket & Kebutuhan Rumah',
-      'address': 'Jl. Samudera No. 1, Simpang Empat',
+      'address': 'Pusat Perbelanjaan & Kebutuhan Harian',
       'distance': '3.1 km',
     },
     {
-      'name': 'Toko Buah Segar Berkah',
+      'name': 'Toko Buah Segar Terdekat',
       'category': 'Aneka Buah Lokal & Import',
-      'address': 'Jl. Merdeka Barat No. 45',
+      'address': 'Gerai Buah & Produk Segar',
       'distance': '1.8 km',
     },
     {
-      'name': 'Minimarket Indomaret Sudirman',
+      'name': 'Minimarket 24 Jam Terdekat',
       'category': 'Minimarket 24 Jam',
-      'address': 'Jl. Jend. Sudirman No. 12',
+      'address': 'Kebutuhan Harian & Minuman',
       'distance': '0.9 km',
     },
   ];
@@ -119,15 +119,39 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
     super.dispose();
   }
 
+  void _selectPlace(String name, String address, {double? lat, double? lng}) {
+    if (widget.onPlaceSelectedWithCoords != null) {
+      widget.onPlaceSelectedWithCoords!(name, address, lat, lng);
+    } else {
+      widget.onPlaceSelected(name, address);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final filtered = _searchController.text.trim().isEmpty
-        ? _suggestions
-        : _suggestions.where((item) {
-            final query = _searchController.text.toLowerCase();
-            return item['name']!.toLowerCase().contains(query) ||
-                item['address']!.toLowerCase().contains(query);
-          }).toList();
+    final bool isFallback = CustomerApiService.enableLocalFallback;
+    final queryLower = _searchController.text.trim().toLowerCase();
+    final filtered = !widget.showStoreSuggestions
+        ? const <Map<String, String>>[]
+        : (queryLower.isEmpty
+            ? _suggestions
+            : _suggestions.where((item) {
+                return item['name']!.toLowerCase().contains(queryLower) ||
+                    item['address']!.toLowerCase().contains(queryLower);
+              }).toList());
+    final filteredSaved = isFallback
+        ? const <Map<String, dynamic>>[]
+        : (queryLower.isEmpty
+            ? _savedAddresses
+            : _savedAddresses.where((item) {
+                final label = (item['label'] ?? '').toString().toLowerCase();
+                final addr = (item['address'] ?? '').toString().toLowerCase();
+                return label.contains(queryLower) || addr.contains(queryLower);
+              }).toList());
+
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final bool isKeyboardOpen = bottomInset > 0;
+    final activeMapCenter = _cameraTargetLatLng ?? _referenceLatLng;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,
@@ -135,8 +159,10 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      child: Column(
-        children: [
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: Column(
+          children: [
           // Drag Handle
           Center(
             child: Container(
@@ -170,7 +196,8 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Pilih Lokasi ${widget.locationIndex == 1 ? "Utama" : "Singgah ke-${widget.locationIndex}"}',
+                        widget.title ??
+                            'Pilih Lokasi ${widget.locationIndex == 1 ? "Utama" : "Singgah ke-${widget.locationIndex}"}',
                         style: GoogleFonts.poppins(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
@@ -178,7 +205,8 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
                         ),
                       ),
                       Text(
-                        'Pilih dari peta atau cari nama pasar / toko',
+                        widget.subtitle ??
+                            'Pilih dari peta atau cari nama pasar / toko',
                         style: GoogleFonts.roboto(
                           fontSize: 11,
                           color: const Color(0xFF6B6680),
@@ -195,53 +223,147 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
             ),
           ),
 
-          // Google Maps View Mini Interactive Section
-          Container(
-            height: 170,
-            margin: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2DCFE), width: 1.5),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(15),
-              child: Stack(
-                children: [
-                  const SimulatedMapView(showRoute: false),
-                  Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.location_on_rounded,
-                          size: 36,
-                          color: Color(0xFF6B48FC),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF17152B),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            'Titik Lokasi Terpilih',
-                            style: GoogleFonts.roboto(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
+          if (!isKeyboardOpen) ...[
+            // Google Maps View Mini Interactive Section
+            Container(
+              height: 130,
+              margin: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE2DCFE), width: 1.5),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(15),
+                child: Stack(
+                  children: [
+                    SimulatedMapView(
+                      showRoute: false,
+                      useLiveOsm: !isFallback,
+                      pickupLat: activeMapCenter?.latitude,
+                      pickupLng: activeMapCenter?.longitude,
+                      cameraMoveTick: _cameraMoveTick,
+                      onMapMoved: (lat, lng) {
+                        _mapCenterLatLng = LatLng(lat, lng);
+                      },
+                    ),
+                    Center(
+                      child: IgnorePointer(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.location_on_rounded,
+                              size: 36,
+                              color: Color(0xFF6B48FC),
                             ),
-                          ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF17152B),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                'Titik Lokasi Terpilih',
+                                style: GoogleFonts.roboto(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('btn_picker_use_gps'),
+                      onPressed:
+                          _isLocatingGps ? null : _useCurrentGpsLocation,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF6B48FC),
+                        side: const BorderSide(color: Color(0xFFDCD7FF)),
+                        minimumSize: const Size(0, 34),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: _isLocatingGps
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
+                                color: Color(0xFF6B48FC),
+                              ),
+                            )
+                          : const Icon(Icons.my_location_rounded, size: 15),
+                      label: Text(
+                        'Lokasi GPS Saat Ini',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      key: const Key('btn_picker_use_map_pin'),
+                      onPressed:
+                          _isResolvingMapPin ? null : _confirmMapPinLocation,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF6B48FC),
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 34),
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: _isResolvingMapPin
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.pin_drop_rounded, size: 15),
+                      label: Text(
+                        'Pilih Titik Peta Ini',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
+          ],
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
 
           // Search Field
           Padding(
@@ -289,13 +411,7 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: GestureDetector(
-                onTap: () {
-                  widget.onPlaceSelected(
-                    _searchController.text.trim(),
-                    'Lokasi ditentukan pengguna',
-                  );
-                  Navigator.of(context).pop();
-                },
+                onTap: () => _submitTypedAddress(_searchController.text),
                 child: Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -305,12 +421,19 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.add_business_rounded,
-                          size: 18, color: Color(0xFF6B48FC)),
+                      Icon(
+                        widget.showStoreSuggestions
+                            ? Icons.add_business_rounded
+                            : Icons.location_on_rounded,
+                        size: 18,
+                        color: const Color(0xFF6B48FC),
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Gunakan "${_searchController.text.trim()}" sebagai nama lokasi',
+                          widget.showStoreSuggestions
+                              ? 'Gunakan "${_searchController.text.trim()}" sebagai nama lokasi'
+                              : 'Gunakan "${_searchController.text.trim()}" sebagai alamat pengantaran',
                           style: GoogleFonts.roboto(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
@@ -483,6 +606,7 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

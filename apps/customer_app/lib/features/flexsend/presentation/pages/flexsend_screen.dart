@@ -6,48 +6,35 @@ import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import '../modules/form/add_item_sheet.dart';
 import '../modules/form/place_picker_bottom_sheet.dart';
-import '../modules/form/shopping_form_view.dart';
 import '../modules/models/flexsend_item_model.dart';
-import '../modules/receipt/shopping_receipt_view.dart';
-import '../modules/searching/searching_view.dart';
-import '../modules/tracking/delivering_progress_view.dart';
-import '../modules/tracking/driver_arrived_view.dart';
-import '../modules/tracking/driver_found_view.dart';
-import '../modules/tracking/shopping_progress_view.dart';
+import '../modules/tracking/flexsend_state_views.dart';
 
 export '../modules/models/flexsend_item_model.dart';
+export '../modules/tracking/flexsend_state_views.dart' show FlexSendState;
 
-/// Halaman FlexSend strictly matching Figma designs in figma/HalamanFlexSend:
-/// - Mendukung kondisi awal kosong (user input manual sendiri)
-/// - Menambahkan lokasi singgah dengan Google Maps & form pencarian interaktif
-/// - Mendukung hingga maksimal 3 lokasi singgah
 class FlexSendScreen extends StatefulWidget {
   final bool initialEmpty;
+  final String? initialPromoCode;
+  final OsmNominatimService? nominatimService;
+  final Future<LatLng?> Function()? userPositionLoader;
+  final Future<String?> Function(double lat, double lng)? reverseGeocoder;
 
   const FlexSendScreen({
     super.key,
     this.initialEmpty = true,
+    this.initialPromoCode,
+    this.nominatimService,
+    this.userPositionLoader,
+    this.reverseGeocoder,
   });
 
   @override
   State<FlexSendScreen> createState() => _FlexSendScreenState();
 }
 
-enum FlexSendState {
-  form, // Form input belanjaan & lokasi
-  searching, // Radar mencari driver (cari driver.png)
-  driverFound, // Driver ditemukan (dapat driver.png)
-  shopping, // Driver belanja di pasar/toko (beli brng.png)
-  delivering, // Driver dalam perjalanan mengantar (driver sampai.png)
-  arrived, // Driver telah sampai di lokasi (driver sampai-1.png)
-  receipt, // Rincian pelunasan belanja (flrxsend-2.png)
-}
-
 class _FlexSendScreenState extends State<FlexSendScreen>
     with SingleTickerProviderStateMixin {
   FlexSendState _currentState = FlexSendState.form;
-
-  // Daftar lokasi belanja dinamis (Maksimal 3 lokasi)
   final List<FlexSendLocation> _locations = [];
 
   late AnimationController _radarController;
@@ -68,53 +55,85 @@ class _FlexSendScreenState extends State<FlexSendScreen>
       vsync: this,
       duration: const Duration(seconds: 2),
     );
-
-    // Jika tidak kosong, isi dengan mock data awal
-    if (!widget.initialEmpty) {
-      _locations.add(
-        FlexSendLocation(
-          name: 'Pasar Pagi Batuphat',
-          address: 'Jl. Medan - Banda Aceh, Batuphat',
-          items: [
-            FlexSendItem(
-              name: 'Daging Sapi (1 kg)',
-              qty: 1,
-              price: 120000,
-              notes: 'Potong rendang',
-            ),
-            FlexSendItem(
-              name: 'Cabai Merah (1/2 kg)',
-              qty: 1,
-              price: 20000,
-              notes: 'Pilih yang segar',
-            ),
-            FlexSendItem(
-              name: 'Bawang Merah (1/4 kg)',
-              qty: 1,
-              price: 10000,
-            ),
-            FlexSendItem(
-              name: 'Santan Instan (2 bks)',
-              qty: 2,
-              price: 6000,
-            ),
-          ],
-        ),
-      );
-      _locations.add(
-        FlexSendLocation(
-          name: 'Apotek Kimia Farma',
-          address: 'Jl. Perdagangan No. 8',
-          items: [
-            FlexSendItem(
-              name: 'Minyak Kayu Putih 120ml (1 btl)',
-              qty: 1,
-              price: 25000,
-            ),
-          ],
-        ),
-      );
+    if (widget.initialPromoCode != null &&
+        widget.initialPromoCode!.trim().isNotEmpty) {
+      _appliedPromoCode = widget.initialPromoCode!.trim().toUpperCase();
     }
+
+    if (CustomerApiService.enableLocalFallback) {
+      _dropoffAddress = 'Alamat Pengantaran';
+    }
+
+    if (CustomerApiService.enableLocalFallback && !widget.initialEmpty) {
+      _locations.addAll(FlexSendFallbackData.initialLocations());
+    } else if (!CustomerApiService.enableLocalFallback) {
+      _loadUserDeliveryAddress();
+    }
+  }
+
+  Future<void> _loadUserDeliveryAddress() async {
+    try {
+      final addrs = await OsmNominatimService.loadSavedAddresses();
+      if (!mounted || _dropoffManuallySelected) return;
+      final validAddrs = addrs
+          .where((a) => (a['address'] ?? '').toString().trim().isNotEmpty)
+          .toList();
+      if (validAddrs.isNotEmpty) {
+        final chosen = validAddrs.firstWhere(
+          (a) => a['is_default'] == true,
+          orElse: () => validAddrs.first,
+        );
+        final addr = (chosen['address'] ?? '').toString().trim();
+        setState(() {
+          _dropoffAddress = addr;
+          _dropoffLat = (chosen['lat'] as num?)?.toDouble() ?? 0;
+          _dropoffLng = (chosen['lng'] as num?)?.toDouble() ?? 0;
+        });
+        if (_locations.isNotEmpty) unawaited(_refreshLiveEstimate());
+        return;
+      }
+      final pos = widget.userPositionLoader != null
+          ? await widget.userPositionLoader!()
+          : await OsmNominatimService.requestAndGetUserPosition();
+      if (!mounted || pos == null || _dropoffManuallySelected) return;
+      String detectedAddress =
+          'Lokasi Saat Ini (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
+      try {
+        if (widget.reverseGeocoder != null) {
+          final customAddr =
+              (await widget.reverseGeocoder!(pos.latitude, pos.longitude) ?? '')
+                  .trim();
+          if (customAddr.isNotEmpty) detectedAddress = customAddr;
+        } else {
+          final placemarks = await Geocoding().placemarkFromCoordinates(
+            pos.latitude,
+            pos.longitude,
+          );
+          if (placemarks.isNotEmpty) {
+            final p = placemarks.first;
+            final street = (p.street ?? '').trim();
+            final subLocality = (p.subLocality ?? '').trim();
+            final locality = (p.locality ?? '').trim();
+            final subAdmin = (p.subAdministrativeArea ?? '').trim();
+            final parts = <String>[
+              if (street.isNotEmpty && !street.contains('+')) street,
+              if (subLocality.isNotEmpty) subLocality,
+              if (locality.isNotEmpty) locality,
+              if (subAdmin.isNotEmpty) subAdmin,
+            ];
+            final joined = parts.toSet().join(', ').trim();
+            if (joined.isNotEmpty) detectedAddress = joined;
+          }
+        }
+      } catch (_) {}
+      if (!mounted || _dropoffManuallySelected) return;
+      setState(() {
+        _dropoffAddress = detectedAddress;
+        _dropoffLat = pos.latitude;
+        _dropoffLng = pos.longitude;
+      });
+      if (_locations.isNotEmpty) unawaited(_refreshLiveEstimate());
+    } catch (_) {}
   }
 
   @override
@@ -129,23 +148,55 @@ class _FlexSendScreenState extends State<FlexSendScreen>
   int get _totalTalangan =>
       _locations.fold(0, (sum, loc) => sum + loc.subtotal);
 
-  int get _baseOngkir => _locations.isEmpty ? 0 : 12000;
+  int get _baseOngkir {
+    if (_locations.isEmpty) return 0;
+    if (!CustomerApiService.enableLocalFallback) {
+      if (_liveDeliveryFee == null) return 0;
+      final computedBase = _liveDeliveryFee! - _extraStopFee;
+      return computedBase > 0 ? computedBase : _liveDeliveryFee!;
+    }
+    return 12000;
+  }
 
-  // Lokasi ke-2 +Rp 2.000, Lokasi ke-3 +Rp 2.000
-  int get _extraStopFee =>
-      _locations.length > 1 ? (_locations.length - 1) * 2000 : 0;
+  int get _extraStopFee {
+    if (_locations.length <= 1) return 0;
+    if (!CustomerApiService.enableLocalFallback) return _liveExtraStopFee ?? 0;
+    return (_locations.length - 1) * 2000;
+  }
 
   int get _totalItemsCount =>
       _locations.fold(0, (sum, loc) => sum + loc.items.length);
 
-  int get _itemQuotaFee => _totalItemsCount >= 4 ? 1000 : 0;
+  int get _itemQuotaFee =>
+      CustomerApiService.enableLocalFallback && _totalItemsCount >= 4
+          ? 1000
+          : 0;
 
-  int get _totalOngkir => _baseOngkir + _extraStopFee + _itemQuotaFee;
+  int get _totalOngkir {
+    if (_locations.isEmpty) return 0;
+    if (!CustomerApiService.enableLocalFallback && _liveDeliveryFee != null) {
+      final net = _liveDeliveryFee! + _liveAppServiceFee - _discountAmount;
+      return net < 0 ? 0 : net;
+    }
+    final net = _baseOngkir + _extraStopFee + _itemQuotaFee - _discountAmount;
+    return net < 0 ? 0 : net;
+  }
 
   int get _totalBayar => _totalTalangan + _totalOngkir;
 
   Future<void> _startSearching() async {
     setState(() {
+      _activeOrderId = null;
+      _orderCode = '';
+      _orderStatus = 'CREATED';
+      _driverId = '';
+      _driverName = '';
+      _driverPlate = '';
+      _driverVehicleBrand = '';
+      _driverAvatarUrl = '';
+      _driverRating = '';
+      _talanganActualAmount = null;
+      _parkingFee = null;
       _currentState = FlexSendState.searching;
       _radarController.repeat();
     });
@@ -195,11 +246,128 @@ class _FlexSendScreenState extends State<FlexSendScreen>
     _searchTimer = Timer(const Duration(milliseconds: 2500), () {
       if (mounted && _currentState == FlexSendState.searching) {
         _radarController.stop();
-        setState(() {
-          _currentState = FlexSendState.driverFound;
-        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal membuat order FlexSend: $e')),
+        );
+        setState(() => _currentState = FlexSendState.form);
       }
-    });
+    }
+  }
+
+  void _subscribeFlexSendOrder(String orderId) {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _fetchFlexSendSnapshot(orderId),
+    );
+    _fetchFlexSendSnapshot(orderId);
+    if (Firebase.apps.isEmpty) return;
+    _rtdbSub?.cancel();
+    _rtdbSub = FirebaseDatabase.instance
+        .ref('live_orders/$orderId')
+        .onValue
+        .listen((event) {
+      final raw = event.snapshot.value;
+      if (raw is Map && mounted) {
+        final status = (raw['status'] ?? '').toString();
+        final talangan = (raw['talangan_actual_amount'] as num?)?.toInt();
+        final parking = (raw['parking_fee'] as num?)?.toInt();
+        final dId = (raw['driver_id'] ?? '').toString();
+        final dName = (raw['driver_name'] ?? '').toString();
+        final dPlate = (raw['driver_plate'] ?? '').toString();
+        final dVehicle = (raw['driver_vehicle_brand'] ?? '').toString();
+        final dAvatar = (raw['driver_avatar_url'] ?? '').toString();
+        final prevDriverId = _driverId;
+        setState(() {
+          if (talangan != null && talangan > 0) {
+            _talanganActualAmount = talangan;
+          }
+          if (parking != null && parking >= 0) _parkingFee = parking;
+          if (dId.isNotEmpty) _driverId = dId;
+          if (dName.isNotEmpty) _driverName = dName;
+          if (dPlate.isNotEmpty) _driverPlate = dPlate;
+          if (dVehicle.isNotEmpty) _driverVehicleBrand = dVehicle;
+          if (dAvatar.isNotEmpty) _driverAvatarUrl = dAvatar;
+          if (status.isNotEmpty) _applyFlexSendStatus(status);
+        });
+        if (dId.isNotEmpty &&
+            (dId != prevDriverId || _driverName.isEmpty) &&
+            dName.isEmpty) {
+          unawaited(_fetchFlexSendSnapshot(orderId));
+        }
+      }
+    }, onError: (_) {});
+  }
+
+  Future<void> _fetchFlexSendSnapshot(String orderId) async {
+    try {
+      final order = await CustomerApiService().getOrder(orderId);
+      if (!mounted) return;
+      setState(() {
+        _orderStatus = order.status;
+        if (order.orderCode.isNotEmpty) _orderCode = order.orderCode;
+        if (order.driverId.isNotEmpty) _driverId = order.driverId;
+        if (order.driverName.isNotEmpty) _driverName = order.driverName;
+        if (order.driverPlate.isNotEmpty) _driverPlate = order.driverPlate;
+        if (order.driverVehicleBrand.isNotEmpty) {
+          _driverVehicleBrand = order.driverVehicleBrand;
+        }
+        if (order.driverAvatarUrl.isNotEmpty) {
+          _driverAvatarUrl = order.driverAvatarUrl;
+        }
+        if (order.driverRating > 0) {
+          _driverRating = order.driverRating.toStringAsFixed(1);
+        }
+        if (order.talanganActualAmount > 0) {
+          _talanganActualAmount = order.talanganActualAmount;
+        }
+        if (order.parkingFee >= 0) _parkingFee = order.parkingFee;
+        _applyFlexSendStatus(order.status);
+      });
+    } catch (_) {}
+  }
+
+  void _applyFlexSendStatus(String status) {
+    final up = status.toUpperCase();
+    _orderStatus = up;
+    if (up == 'CANCELLED') {
+      _stopLiveSubscriptions();
+      _radarController.stop();
+      _activeOrderId = null;
+      _currentState = FlexSendState.form;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Pesanan FlexSend dibatalkan.')),
+        );
+      }
+      return;
+    }
+    if (_currentState == FlexSendState.receipt) return;
+
+    if (up == 'DRIVER_ASSIGNED') {
+      _radarController.stop();
+      _currentState = FlexSendState.driverFound;
+    } else if (up == 'SHOPPING' || up == 'DRIVER_AT_PICKUP') {
+      _radarController.stop();
+      _currentState = FlexSendState.shopping;
+    } else if (up == 'TALANGAN_CLAIMED' ||
+        up == 'IN_TRANSIT' ||
+        up == 'ON_THE_WAY' ||
+        up == 'PICKED_UP') {
+      _radarController.stop();
+      _currentState = FlexSendState.delivering;
+    } else if (up == 'DELIVERED' ||
+        up == 'ARRIVED_AT_DROPOFF' ||
+        up == 'COMPLETED') {
+      _radarController.stop();
+      _currentState = FlexSendState.arrived;
+    }
+  }
+
+  void _stopLiveSubscriptions() {
+    _searchTimer?.cancel();
+    _pollTimer?.cancel();
+    _rtdbSub?.cancel();
   }
 
   void _subscribeFlexSendOrder(String orderId) {
@@ -263,11 +431,68 @@ class _FlexSendScreenState extends State<FlexSendScreen>
   }
 
   void _cancelSearching() {
-    _searchTimer?.cancel();
+    _stopLiveSubscriptions();
     _radarController.stop();
+    final orderToCancel = _activeOrderId;
+    _activeOrderId = null;
+    if (!CustomerApiService.enableLocalFallback &&
+        orderToCancel != null &&
+        orderToCancel.isNotEmpty &&
+        CustomerApiService().hasSession) {
+      unawaited(
+        CustomerApiService()
+            .cancelOrder(
+              orderToCancel,
+              reason: 'Pelanggan membatalkan pencarian driver FlexSend',
+            )
+            .catchError((_) {}),
+      );
+    }
+    setState(() => _currentState = FlexSendState.form);
+  }
+
+  void _openDropoffPicker() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        return PlacePickerBottomSheet(
+          locationIndex: 1,
+          title: 'Pilih Alamat Pengantaran',
+          subtitle: 'Pilih alamat tersimpan atau cari lewat OpenStreetMap',
+          searchHint: 'Ketik alamat pengantaran, jalan, perumahan...',
+          liveSearchGuide:
+              'Ketik minimal 2 huruf nama jalan, perumahan, atau gedung untuk mencari alamat pengantaran lewat OpenStreetMap.',
+          showStoreSuggestions: false,
+          initialLat: _dropoffLat != 0 ? _dropoffLat : null,
+          initialLng: _dropoffLng != 0 ? _dropoffLng : null,
+          nominatimService: widget.nominatimService,
+          onPlaceSelected: (name, address) =>
+              _applySelectedDropoff(name, address, null, null),
+          onPlaceSelectedWithCoords: (name, address, lat, lng) =>
+              _applySelectedDropoff(name, address, lat, lng),
+        );
+      },
+    );
+  }
+
+  void _applySelectedDropoff(
+      String name, String address, double? lat, double? lng) {
+    final trimmedAddr = address.trim();
+    final resolvedAddress =
+        trimmedAddr.isNotEmpty && trimmedAddr != 'Lokasi ditentukan pengguna'
+            ? trimmedAddr
+            : name.trim();
+    if (resolvedAddress.isEmpty) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     setState(() {
-      _currentState = FlexSendState.form;
+      _dropoffManuallySelected = true;
+      _dropoffAddress = resolvedAddress;
+      _dropoffLat = lat ?? 0;
+      _dropoffLng = lng ?? 0;
     });
+    if (_locations.isNotEmpty) unawaited(_refreshLiveEstimate());
   }
 
   void _openPlacePicker() {
@@ -281,23 +506,29 @@ class _FlexSendScreenState extends State<FlexSendScreen>
       return;
     }
 
-    final int nextLocationIndex = _locations.length + 1;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) {
         return PlacePickerBottomSheet(
-          locationIndex: nextLocationIndex,
+          locationIndex: _locations.length + 1,
+          initialLat: _dropoffLat != 0 ? _dropoffLat : null,
+          initialLng: _dropoffLng != 0 ? _dropoffLng : null,
+          nominatimService: widget.nominatimService,
           onPlaceSelected: (name, address) {
-            setState(() {
-              _locations.add(
-                FlexSendLocation(
+            setState(() => _locations
+                .add(FlexSendLocation(name: name, address: address)));
+            _refreshLiveEstimate();
+          },
+          onPlaceSelectedWithCoords: (name, address, lat, lng) {
+            setState(() => _locations.add(FlexSendLocation(
                   name: name,
                   address: address,
-                ),
-              );
-            });
+                  lat: lat,
+                  lng: lng,
+                )));
+            _refreshLiveEstimate();
           },
         );
       },
@@ -306,14 +537,12 @@ class _FlexSendScreenState extends State<FlexSendScreen>
 
   void _openAddItemSheet(int locationIndex) {
     if (locationIndex < 0 || locationIndex >= _locations.length) return;
-
     showAddItemSheet(
       context: context,
       locationIndex: locationIndex + 1,
       onSaveItem: (newItem) {
-        setState(() {
-          _locations[locationIndex].items.add(newItem);
-        });
+        setState(() => _locations[locationIndex].items.add(newItem));
+        _refreshLiveEstimate();
       },
     );
   }

@@ -12,9 +12,6 @@ export 'food_item_model.dart';
 export 'food_section_logic.dart';
 
 /// Section "FlexFood - Pilihan Terlaris".
-///
-/// Logika fetching / state dipisahkan di [FoodSectionLogic].
-/// Section ini menampilkan header cutlery + list horizontal kartu makanan ungu presisi Figma node [1:8063].
 class PilihanTerlarisSection extends StatefulWidget {
   final List<FoodItemModel>? items;
   final Function(FoodItemModel item)? onFoodTap;
@@ -27,6 +24,7 @@ class PilihanTerlarisSection extends StatefulWidget {
 
 class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
   late List<FoodItemModel> _items;
+  bool _isLoading = false;
 
   @override
   void initState() {
@@ -98,7 +96,6 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header: ikon dining cutlery + "FlexFood" + "Pilihan Terlaris" presisi Figma node [1:8063]
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 7),
           child: Column(
@@ -158,19 +155,53 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
           height: 176,
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            scrollDirection: Axis.horizontal,
-            itemCount: _items.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 14),
-            itemBuilder: (_, index) {
-              final food = _items[index];
-              return FoodCardItem(
-                item: food,
-                onFavoriteTap: () => _toggleFavorite(index),
-                onTap: () => widget.onFoodTap?.call(food),
-              );
-            },
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF6F4FF),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFDCD7FF)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.restaurant_menu_rounded,
+                    color: Color(0xFF6B48FC),
+                    size: 22,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Belum ada menu kuliner tersedia saat ini.',
+                      style: GoogleFonts.roboto(
+                        fontSize: 12,
+                        color: const Color(0xFF4A4763),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: 176,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              itemCount: _items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (_, index) {
+                final food = _items[index];
+                return FoodCardItem(
+                  item: food,
+                  onFavoriteTap: () => _toggleFavorite(index),
+                  onTap: () => widget.onFoodTap?.call(food),
+                );
+              },
+            ),
           ),
-        ),
       ],
     );
   }

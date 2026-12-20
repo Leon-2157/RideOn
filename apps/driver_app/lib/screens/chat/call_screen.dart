@@ -25,7 +25,7 @@ class CallScreen extends StatefulWidget {
     this.avatarInitials = 'MT',
     this.avatarAsset,
     this.isOnline = true,
-    this.initialDurationSeconds = 83, // 01:23 sesuai Figma telpon berlangsung.png
+    this.initialDurationSeconds = 83,
     this.onEndCall,
     this.orderId,
     this.isIncoming = false,
@@ -208,6 +208,7 @@ class _CallScreenState extends State<CallScreen> {
                               builder: (context) => ChatDetailScreen(
                                 customerName: widget.customerName,
                                 avatarInitials: widget.avatarInitials,
+                                orderId: widget.orderId,
                               ),
                             ),
                           );

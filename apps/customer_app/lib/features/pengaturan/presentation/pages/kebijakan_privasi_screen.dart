@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../widgets/sub_header_widget.dart';
+import '../modules/shared/sub_header_widget.dart';
 
 class KebijakanPrivasiScreen extends StatelessWidget {
   const KebijakanPrivasiScreen({super.key});

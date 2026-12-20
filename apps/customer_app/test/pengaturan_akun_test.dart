@@ -1,10 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/pengaturan/presentation/pages/pengaturan_akun_screen.dart';
 import 'package:rideon/features/auth/presentation/pages/forgot_password_screen.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    CustomerApiService.enableLocalFallback = true;
+    CustomerApiService().resetForTest();
+  });
+
+  tearDown(() {
+    CustomerApiService.enableLocalFallback = false;
+    CustomerApiService().resetForTest();
+  });
+
   testWidgets('PengaturanAkunScreen renders all elements strictly matching Figma', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;

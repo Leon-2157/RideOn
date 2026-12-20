@@ -71,8 +71,8 @@ void main() {
       expect(find.byType(ActivityRideDetailScreen), findsOneWidget);
       expect(find.text('M.Topik'), findsOneWidget);
       expect(find.text('Ongkir: Rp 35.000'), findsOneWidget);
-      expect(find.textContaining('Jl.Seulawah no 10 PIM'), findsOneWidget);
-      expect(find.textContaining('Suzuya Mall Lhokseumawe'), findsOneWidget);
+      expect(find.textContaining('Titik Jemput Pelanggan'), findsOneWidget);
+      expect(find.textContaining('Tujuan Pelanggan'), findsOneWidget);
       expect(find.text('ID : 12E4S79'), findsOneWidget);
     });
 

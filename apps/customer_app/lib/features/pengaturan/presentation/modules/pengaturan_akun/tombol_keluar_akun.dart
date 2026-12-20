@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/auth/presentation/pages/login_screen.dart';
 
 /// Tombol "KELUAR AKUN" di bagian bawah layar Pengaturan Akun
+/// Dilengkapi Dialog Konfirmasi Logout dan Redirect ke LoginScreen
 class TombolKeluarAkun extends StatelessWidget {
   const TombolKeluarAkun({super.key});
 
@@ -52,6 +55,7 @@ class TombolKeluarAkun extends StatelessWidget {
                   // KELUAR Button (Red)
                   GestureDetector(
                     onTap: () {
+                      unawaited(CustomerApiService().logout());
                       try {
                         FirebaseAuth.instance.signOut();
                       } catch (_) {}
@@ -148,18 +152,18 @@ class TombolKeluarAkun extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(
-                Icons.open_in_new_rounded,
-                size: 16,
+                Icons.logout_rounded,
                 color: Colors.white,
+                size: 16,
               ),
               const SizedBox(width: 8),
               Text(
                 'KELUAR AKUN',
                 style: GoogleFonts.roboto(
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                   color: Colors.white,
-                  letterSpacing: 0.6,
+                  letterSpacing: 0.8,
                 ),
               ),
             ],
@@ -169,3 +173,4 @@ class TombolKeluarAkun extends StatelessWidget {
     );
   }
 }
+

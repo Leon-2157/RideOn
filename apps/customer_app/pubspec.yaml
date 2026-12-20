@@ -85,6 +85,7 @@ flutter:
     - assets/icons/actions/
     - assets/images/services/
     - assets/images/food/
+    - assets/images/drink/
     - assets/images/banners/
     - assets/images/illustrations/
     - assets/images/avatars/

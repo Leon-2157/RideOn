@@ -3,7 +3,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 
-// Sub-Screens Import
 import 'ubah_profil_screen.dart';
 import 'nomor_wa_screen.dart';
 import 'alamat_email_screen.dart';
@@ -12,12 +11,11 @@ import 'lokasi_anda_screen.dart';
 import 'kebijakan_privasi_screen.dart';
 import 'package:rideon/features/chat/presentation/pages/chat_screen.dart';
 
-// Widgets Import
-import '../widgets/profil_header_card.dart';
-import '../widgets/menu_item_tile.dart';
-import '../widgets/tombol_keluar_akun.dart';
+import '../modules/pengaturan_akun/profil_header_card.dart';
+import '../modules/pengaturan_akun/menu_item_tile.dart';
+import '../modules/pengaturan_akun/tombol_keluar_akun.dart';
+import '../modules/pengaturan_akun/pengaturan_dialogs_and_sheets.dart';
 
-// Exports untuk menjaga kompatibilitas seluruh import eksternal & test suite
 export 'ubah_profil_screen.dart';
 export 'atur_posisi_foto_screen.dart';
 export 'nomor_wa_screen.dart';
@@ -25,16 +23,15 @@ export 'alamat_email_screen.dart';
 export 'keamanan_akun_screen.dart';
 export 'lokasi_anda_screen.dart';
 export 'kebijakan_privasi_screen.dart';
-export '../widgets/profil_header_card.dart';
-export '../widgets/menu_item_tile.dart';
-export '../widgets/tombol_keluar_akun.dart';
-export '../widgets/email_verification_dialog.dart';
-export '../widgets/country_code_selector.dart';
-export '../widgets/crop_frame_painter.dart';
-export '../widgets/sub_header_widget.dart';
+export '../modules/pengaturan_akun/profil_header_card.dart';
+export '../modules/pengaturan_akun/menu_item_tile.dart';
+export '../modules/pengaturan_akun/tombol_keluar_akun.dart';
+export '../modules/alamat_email/email_verification_dialog.dart';
+export '../modules/shared/country_code_selector.dart';
+export '../modules/atur_posisi_foto/crop_frame_painter.dart';
+export '../modules/shared/sub_header_widget.dart';
 
 /// Halaman Utama Pengaturan Akun (Clean Architecture Orchestrator)
-/// Menyusun Header, Card 1 (Profil Info), Card 2 (Menu Items), dan Tombol Keluar Akun
 class PengaturanAkunScreen extends StatefulWidget {
   const PengaturanAkunScreen({super.key});
 
@@ -43,19 +40,58 @@ class PengaturanAkunScreen extends StatefulWidget {
 }
 
 class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
+  static const String _kThemePrefKey = 'customer_theme_preference';
+
   String _selectedTheme = 'Ikuti Sistem';
-  String _userName = 'Peter';
+  String _userName =
+      CustomerApiService.enableLocalFallback ? 'Peter' : 'Pengguna RideOn';
   String _phoneNumber = '';
   String _email = 'Belum ditambahkan';
   String? _photoUrl;
   bool _isPhoneAdded = false;
   bool _isEmailAdded = false;
   bool _isEmailVerified = false;
+  bool _hasPassword = true;
 
   @override
   void initState() {
     super.initState();
+    final api = CustomerApiService();
+    if ((api.cachedUserName ?? '').trim().isNotEmpty) {
+      _userName = api.cachedUserName!.trim();
+    }
+    if ((api.cachedUserPhone ?? '').trim().isNotEmpty) {
+      _phoneNumber = api.cachedUserPhone!.trim();
+      _isPhoneAdded = true;
+    }
+    if ((api.cachedUserEmail ?? '').trim().isNotEmpty) {
+      _email = api.cachedUserEmail!.trim();
+      _isEmailAdded = true;
+      _isEmailVerified = true;
+    }
+    if ((api.cachedAvatarUrl ?? '').trim().isNotEmpty) {
+      _photoUrl = api.resolveUrl(api.cachedAvatarUrl!.trim());
+    }
+    _hasPassword = api.cachedHasPassword;
+    _loadThemePreference();
     _loadCurrentUserData();
+  }
+
+  Future<void> _loadThemePreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_kThemePrefKey);
+      if (saved != null && saved.isNotEmpty && mounted) {
+        setState(() => _selectedTheme = saved);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveThemePreference(String theme) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kThemePrefKey, theme);
+    } catch (_) {}
   }
 
   void _loadCurrentUserData() {
@@ -82,9 +118,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
         if (user.displayName != null && user.displayName!.isNotEmpty) {
-          setState(() {
-            _userName = user.displayName!;
-          });
+          setState(() => _userName = user.displayName!);
         }
         if (user.phoneNumber != null && user.phoneNumber!.trim().isNotEmpty) {
           setState(() {
@@ -93,9 +127,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
           });
         }
         if (user.photoURL != null && user.photoURL!.isNotEmpty) {
-          setState(() {
-            _photoUrl = user.photoURL;
-          });
+          setState(() => _photoUrl = user.photoURL);
         }
         final email = (user.email ?? '').trim();
         if (email.isNotEmpty &&
@@ -112,211 +144,13 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
   }
 
   void _showThemeBottomSheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        String tempTheme = _selectedTheme;
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Container(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Header: Icon + Title + Close Button
-                  Row(
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1B1832),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(
-                          Icons.palette_outlined,
-                          color: Colors.white,
-                          size: 18,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        'Pilih Tema',
-                        style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF1B1832),
-                        ),
-                      ),
-                      const Spacer(),
-                      GestureDetector(
-                        onTap: () => Navigator.of(context).pop(),
-                        child: Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFF1B1832),
-                              width: 1.5,
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.close_rounded,
-                            size: 16,
-                            color: Color(0xFF1B1832),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  const Divider(height: 1, color: Color(0xFFE2DCFE)),
-                  const SizedBox(height: 18),
-
-                  // Option 1: Mode Terang
-                  _buildThemeOptionCard(
-                    title: 'Mode Terang',
-                    subtitle: 'Tampilan cerah',
-                    icon: Icons.wb_sunny_outlined,
-                    isSelected: tempTheme == 'Mode Terang',
-                    onTap: () => setModalState(() => tempTheme = 'Mode Terang'),
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Option 2: Mode Gelap
-                  _buildThemeOptionCard(
-                    title: 'Mode Gelap',
-                    subtitle: 'Tampilan Gelap',
-                    icon: Icons.nightlight_round,
-                    isSelected: tempTheme == 'Mode Gelap',
-                    onTap: () => setModalState(() => tempTheme = 'Mode Gelap'),
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Option 3: Ikuti Sistem
-                  _buildThemeOptionCard(
-                    title: 'Ikuti Sistem',
-                    subtitle: 'Sesuai Perangkat Anda',
-                    icon: Icons.sync_rounded,
-                    isSelected: tempTheme == 'Ikuti Sistem',
-                    onTap: () => setModalState(() => tempTheme = 'Ikuti Sistem'),
-                  ),
-                  const SizedBox(height: 22),
-
-                  // Bottom Selesai Button
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        setState(() {
-                          _selectedTheme = tempTheme;
-                        });
-                        Navigator.of(context).pop();
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1B1832),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        elevation: 0,
-                      ),
-                      child: Text(
-                        'SELESAI',
-                        style: GoogleFonts.roboto(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
+    showPengaturanThemeBottomSheet(
+      context,
+      currentTheme: _selectedTheme,
+      onThemeSaved: (theme) async {
+        setState(() => _selectedTheme = theme);
+        await _saveThemePreference(theme);
       },
-    );
-  }
-
-  Widget _buildThemeOptionCard({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF1EEFF),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 22, color: const Color(0xFF1B1832)),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF1B1832),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: GoogleFonts.roboto(
-                      fontSize: 11,
-                      color: const Color(0xFF6B6680),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0xFF1B1832),
-                  width: 2,
-                ),
-              ),
-              child: isSelected
-                  ? Center(
-                      child: Container(
-                        width: 12,
-                        height: 12,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF1B1832),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    )
-                  : null,
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -335,9 +169,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,
         ),
-        borderRadius: BorderRadius.vertical(
-          bottom: Radius.circular(28),
-        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
         boxShadow: [
           BoxShadow(
             color: Color(0x18000000),
@@ -381,7 +213,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 36), // Balancing back button
+              const SizedBox(width: 36),
             ],
           ),
         ),
@@ -390,7 +222,6 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
   }
 
   Widget _buildSettingsCard(List<Widget> children) {
-    // Sisipkan divider pemisah putih transparan lembut di antara setiap baris menu
     final List<Widget> dividedChildren = [];
     for (int i = 0; i < children.length; i++) {
       dividedChildren.add(children[i]);
@@ -413,10 +244,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
         gradient: const LinearGradient(
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,
-          colors: [
-            Color(0xFF6B48FC),
-            Color(0xFFC6BCFF),
-          ],
+          colors: [Color(0xFF6B48FC), Color(0xFFC6BCFF)],
         ),
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
@@ -427,9 +255,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
           ),
         ],
       ),
-      child: Column(
-        children: dividedChildren,
-      ),
+      child: Column(children: dividedChildren),
     );
   }
 
@@ -439,17 +265,13 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
       backgroundColor: Colors.white,
       body: Column(
         children: [
-          // Custom Gradient Header matching Figma
           _buildTopHeader(context),
-
-          // Scrollable Settings Content
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Card 1: Informasi Akun (Avatar, Nama, No HP, Verified Badge jika sudah ada nomor WA)
                   ProfilHeaderCard(
                     userName: _userName,
                     phoneNumber: _phoneNumber,
@@ -457,8 +279,6 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                     isVerified: _isPhoneAdded,
                   ),
                   const SizedBox(height: 20),
-
-                  // Section Title: PENGATURAN AKUN
                   Padding(
                     padding: const EdgeInsets.only(left: 4.0, bottom: 8.0),
                     child: Text(
@@ -471,15 +291,14 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                       ),
                     ),
                   ),
-
-                  // Card 2: Settings Group Card
                   _buildSettingsCard([
                     MenuItemTile(
                       icon: Icons.person_outline_rounded,
                       title: 'Ubah Profil',
                       subtitle: 'Nama dan foto akun',
                       onTap: () async {
-                        final result = await Navigator.of(context).push<Map<String, dynamic>>(
+                        final result = await Navigator.of(context)
+                            .push<Map<String, dynamic>>(
                           MaterialPageRoute(
                             builder: (context) => UbahProfilScreen(
                               currentName: _userName,
@@ -489,7 +308,8 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                         );
                         if (result != null) {
                           setState(() {
-                            if (result['name'] != null && (result['name'] as String).isNotEmpty) {
+                            if (result['name'] != null &&
+                                (result['name'] as String).isNotEmpty) {
                               _userName = result['name'];
                             }
                             if (result['photoUrl'] != null) {
@@ -502,7 +322,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                     MenuItemTile(
                       icon: Icons.palette_outlined,
                       title: 'Ubah Tema',
-                      subtitle: 'Sesuaikan Tema',
+                      subtitle: 'Tema: $_selectedTheme',
                       onTap: _showThemeBottomSheet,
                     ),
                     MenuItemTile(
@@ -538,7 +358,9 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                     MenuItemTile(
                       icon: Icons.mail_outline_rounded,
                       title: 'Alamat Email',
-                      subtitle: (_isEmailAdded && _isEmailVerified) ? _email : '• Belum ditambahkan',
+                      subtitle: (_isEmailAdded && _isEmailVerified)
+                          ? _email
+                          : '• Belum ditambahkan',
                       badgeText: (_isEmailAdded && _isEmailVerified)
                           ? 'Aktif'
                           : '+Tambahkan',
@@ -548,7 +370,9 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                         final result = await Navigator.of(context).push<String>(
                           MaterialPageRoute(
                             builder: (context) => AlamatEmailScreen(
-                              currentEmail: (_isEmailAdded && _isEmailVerified) ? _email : '',
+                              currentEmail: (_isEmailAdded && _isEmailVerified)
+                                  ? _email
+                                  : '',
                               userPhone: _phoneNumber,
                               isEmailVerified: _isEmailVerified,
                             ),
@@ -567,7 +391,12 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                     MenuItemTile(
                       icon: Icons.lock_outline_rounded,
                       title: 'Keamanan Akun',
-                      subtitle: 'Ubah kata sandi akun',
+                      subtitle: _hasPassword
+                          ? 'Ubah kata sandi akun'
+                          : 'Buat kata sandi akun baru',
+                      badgeText: _hasPassword ? null : '+Atur',
+                      badgeColor: const Color(0xFFF2EFFF),
+                      badgeTextColor: const Color(0xFF6B48FC),
                       onTap: () async {
                         final result = await Navigator.of(context).push<bool>(
                           MaterialPageRoute(
@@ -575,6 +404,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                           ),
                         );
                         if (result == true && context.mounted) {
+                          _loadCurrentUserData();
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('Kata sandi berhasil diperbarui!'),
@@ -598,8 +428,6 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                     ),
                   ]),
                   const SizedBox(height: 16),
-
-                  // Card Gabungan: Kebijakan Privasi & Customer Service
                   _buildSettingsCard([
                     MenuItemTile(
                       icon: Icons.verified_user_outlined,
@@ -631,8 +459,6 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                     ),
                   ]),
                   const SizedBox(height: 24),
-
-                  // Bottom Logout Button
                   const TombolKeluarAkun(),
                   const SizedBox(height: 24),
                 ],

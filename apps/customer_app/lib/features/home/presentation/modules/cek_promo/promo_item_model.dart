@@ -1,24 +1,99 @@
-/// Model data satu banner promo di Beranda.
+import 'package:rideon/core/models/customer_models.dart';
+
+/// Model data satu banner promo di Beranda dan halaman detail promo.
 class PromoItemModel {
+  final String id;
   final String imageAsset;
   final String? title;
   final String? voucherCode;
+  final String description;
+  final String serviceType;
+  final String storeId;
+  final String storeName;
+  final String discountType;
+  final int discountValue;
+  final int minOrderAmount;
+  final int maxDiscountAmount;
+  final int quota;
+  final int usedCount;
+  final String endAt;
 
   const PromoItemModel({
+    this.id = '',
     required this.imageAsset,
     this.title,
     this.voucherCode,
+    this.description = '',
+    this.serviceType = 'ALL',
+    this.storeId = '',
+    this.storeName = '',
+    this.discountType = 'FIXED',
+    this.discountValue = 0,
+    this.minOrderAmount = 0,
+    this.maxDiscountAmount = 0,
+    this.quota = 0,
+    this.usedCount = 0,
+    this.endAt = '',
   });
 
+  factory PromoItemModel.fromPromotion(
+    PromotionItem p, {
+    String fallbackBanner = '',
+  }) =>
+      PromoItemModel(
+        id: p.id,
+        imageAsset: p.bannerUrl.isNotEmpty ? p.bannerUrl : fallbackBanner,
+        title: p.title,
+        voucherCode: p.code,
+        description: p.description,
+        serviceType: p.serviceType,
+        storeId: p.storeId,
+        storeName: p.storeName,
+        discountType: p.discountType,
+        discountValue: p.discountValue,
+        minOrderAmount: p.minOrderAmount,
+        maxDiscountAmount: p.maxDiscountAmount,
+        quota: p.quota,
+        usedCount: p.usedCount,
+        endAt: p.endAt,
+      );
+
   factory PromoItemModel.fromJson(Map<String, dynamic> json) => PromoItemModel(
-        imageAsset: json['image_url'] as String? ?? '',
+        id: (json['id'] ?? '').toString(),
+        imageAsset:
+            (json['banner_url'] ?? json['image_url'] ?? '').toString(),
         title: json['title'] as String?,
-        voucherCode: json['voucher_code'] as String?,
+        voucherCode:
+            (json['code'] ?? json['voucher_code'])?.toString(),
+        description: (json['description'] ?? '').toString(),
+        serviceType: (json['service_type'] ?? 'ALL').toString().toUpperCase(),
+        storeId: (json['store_id'] ?? '').toString(),
+        storeName: (json['store_name'] ?? '').toString(),
+        discountType: (json['discount_type'] ?? 'FIXED').toString(),
+        discountValue: (json['discount_value'] as num?)?.toInt() ?? 0,
+        minOrderAmount: (json['min_order_amount'] as num?)?.toInt() ?? 0,
+        maxDiscountAmount: (json['max_discount_amount'] as num?)?.toInt() ?? 0,
+        quota: (json['quota'] as num?)?.toInt() ?? 0,
+        usedCount: (json['used_count'] as num?)?.toInt() ?? 0,
+        endAt: (json['end_at'] ?? '').toString(),
       );
 
   Map<String, dynamic> toJson() => {
+        'id': id,
         'image_url': imageAsset,
+        'banner_url': imageAsset,
         'title': title,
         'voucher_code': voucherCode,
+        'description': description,
+        'service_type': serviceType,
+        'store_id': storeId,
+        'store_name': storeName,
+        'discount_type': discountType,
+        'discount_value': discountValue,
+        'min_order_amount': minOrderAmount,
+        'max_discount_amount': maxDiscountAmount,
+        'quota': quota,
+        'used_count': usedCount,
+        'end_at': endAt,
       };
 }

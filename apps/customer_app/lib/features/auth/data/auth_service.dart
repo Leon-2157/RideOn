@@ -25,15 +25,6 @@ class AuthService {
     }
   }
 
-  /// Stream status autentikasi
-  Stream<User?> get authStateChanges {
-    try {
-      return auth.authStateChanges();
-    } catch (_) {
-      return const Stream.empty();
-    }
-  }
-
   /// Helper untuk menormalkan nomor telepon (misal: 0812... -> +62812...)
   String normalizePhoneNumber(String phone) {
     String clean = phone.trim().replaceAll(RegExp(r'[^0-9+]'), '');
@@ -50,7 +41,7 @@ class AuthService {
     try {
       final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
       if (googleUser == null) {
-        return null; // Dibatalkan oleh pengguna
+        return null;
       }
 
       final GoogleSignInAuthentication googleAuth =
@@ -122,14 +113,11 @@ class AuthService {
       smsCode: smsCode,
     );
     try {
-      // Validasi kode OTP ke server Firebase Authentication
       await auth.signInWithCredential(credential);
       await auth.signOut();
     } on FirebaseException {
       rethrow;
-    } catch (e) {
-      // Abaikan jika dijalankan di lingkungan unit test tanpa Firebase App instance
-    }
+    } catch (_) {}
     return credential;
   }
 
@@ -144,33 +132,9 @@ class AuthService {
       final phone = normalizePhoneNumber(phoneNumber);
       final hasEmail = email != null && email.trim().isNotEmpty;
       final cleanEmail = hasEmail ? email.trim().toLowerCase() : '';
-
-      // Cek apakah nomor sudah ada
-      final phoneInUse = await isPhoneRegistered(phone);
-      if (phoneInUse) {
-        throw FirebaseAuthException(
-          code: 'phone-already-in-use',
-          message: 'Nomor WhatsApp ini sudah terdaftar. Silakan masuk.',
-        );
-      }
-
-      // Jika ada email, cek apakah email sudah ada
-      if (hasEmail) {
-        final emailInUse = await isEmailRegistered(cleanEmail);
-        if (emailInUse) {
-          throw FirebaseAuthException(
-            code: 'email-already-in-use',
-            message: 'Alamat email ini sudah terdaftar. Silakan masuk.',
-          );
-        }
-      }
-
-      // Menentukan authEmail untuk Firebase Authentication
-      // Jika email tidak diisi (opsional), gunakan pseudo-email unik dari nomor HP
       final cleanDigits = phone.replaceAll('+', '');
       final authEmail = hasEmail ? cleanEmail : '$cleanDigits@rideon.id';
 
-      // Buat akun di Firebase Authentication
       UserCredential credential;
       try {
         credential = await auth.createUserWithEmailAndPassword(

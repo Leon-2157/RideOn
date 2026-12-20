@@ -63,7 +63,6 @@ class _CekPromoSectionState extends State<CekPromoSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header: ikon promo diskon + "Cek promo sekarang" presisi Figma node [1:7965] & [1:8057]
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
           child: Row(
@@ -91,11 +90,18 @@ class _CekPromoSectionState extends State<CekPromoSection> {
             ],
           ),
         ),
-
-        // Carousel banner horizontal
-        SizedBox(
-          height: 130,
-          child: ListView.separated(
+        if (_isLoading)
+          const SizedBox(
+            height: 130,
+            child: Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFF6B48FC),
+              ),
+            ),
+          )
+        else if (displayItems.isEmpty)
+          Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             scrollDirection: Axis.horizontal,
             itemCount: displayItems.length,
@@ -121,7 +127,6 @@ class _CekPromoSectionState extends State<CekPromoSection> {
               );
             },
           ),
-        ),
       ],
     );
   }

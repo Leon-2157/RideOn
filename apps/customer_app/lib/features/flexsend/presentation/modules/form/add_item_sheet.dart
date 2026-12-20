@@ -380,12 +380,16 @@ void showAddItemSheet({
                           const Icon(Icons.check_circle_outline_rounded,
                               size: 18, color: Colors.white),
                           const SizedBox(width: 8),
-                          Text(
-                            'Simpan ke Daftar Belanja',
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
+                          Flexible(
+                            child: Text(
+                              'Simpan ke Daftar Belanja',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
                         ],

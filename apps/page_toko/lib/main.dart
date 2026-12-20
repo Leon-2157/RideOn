@@ -79,6 +79,7 @@ class _TokoAppState extends State<TokoApp> {
             )
           : TokoLoginScreen(
               onLoginSuccess: () {
+                TokoPushService.instance.initAndSync();
                 setState(() => _isLoggedIn = true);
               },
             ),

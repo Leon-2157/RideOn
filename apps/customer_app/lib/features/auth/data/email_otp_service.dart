@@ -52,6 +52,8 @@ class EmailOtpService {
 
   List<String> get _candidates {
     if (customBaseUrl != null) return [customBaseUrl!];
+    const apiBaseUrl = String.fromEnvironment('API_BASE_URL');
+    if (apiBaseUrl.isNotEmpty) return [apiBaseUrl];
     final activeList = defaultCandidateUrls.where((u) => u.isNotEmpty).toList();
     if (_resolvedBaseUrl != null) {
       return [_resolvedBaseUrl!, ...activeList.where((u) => u != _resolvedBaseUrl)];

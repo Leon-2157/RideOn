@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/widgets/adaptive_scroll_text.dart';
 import '../models/flexsend_item_model.dart';
 
 class LocationCardWidget extends StatelessWidget {
@@ -82,19 +83,23 @@ class LocationCardWidget extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.location_on,
-                  size: 16, color: Color(0xFF6B48FC)),
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(Icons.location_on,
+                    size: 16, color: Color(0xFF6B48FC)),
+              ),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
+                child: AdaptiveScrollText(
                   locationName,
+                  maxVisibleLines: 2,
                   style: GoogleFonts.poppins(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                     color: const Color(0xFF17152B),
                   ),
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],

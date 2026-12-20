@@ -8,11 +8,6 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/services/customer_api_service.dart';
 
-/// Screen Pengaturan Titik Lokasi Anda strictly matching:
-/// - figma/HalamanPengaturanAkun/atur lokadi.png
-/// - figma/HalamanPengaturanAkun/lokasi berhasil.png
-/// Dilengkapi Peta Interaktif OpenStreetMap (Zero-Cost),
-/// Deteksi GPS Nyata, Auto Reverse Geocoding, & Multi-Label Saved Places
 class LokasiAndaScreen extends StatefulWidget {
   final MapController? mapController;
   final LatLng? initialCenter;
@@ -30,16 +25,15 @@ class LokasiAndaScreen extends StatefulWidget {
 class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
   late final MapController _mapController;
 
-  // Default coordinate: Dewantara, Aceh Utara (from Figma lokasi berhasil.png)
-  // or initialCenter if provided
   late LatLng _currentPosition;
   double _currentZoom = 15.0;
 
-  String _currentAddress = 'Klik tombol GPS di atas untuk mengisi alamat secara otomatis.';
+  String _currentAddress =
+      'Klik tombol GPS di atas untuk mengisi alamat secara otomatis.';
   bool _isLocationLocked = false;
   bool _isLoadingGps = false;
   bool _isSaving = false;
-  String _selectedLabel = 'Rumah'; // 'Rumah', 'Kantor', 'Kost / Lainnya'
+  String _selectedLabel = 'Rumah';
   final TextEditingController _noteController = TextEditingController();
 
   final List<Map<String, dynamic>> _labelOptions = [
@@ -113,20 +107,19 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
     } catch (_) {}
   }
 
-  /// Mendapatkan titik lokasi GPS akurat dari sensor perangkat
   Future<void> _getCurrentLocationGps() async {
     setState(() {
       _isLoadingGps = true;
     });
 
     try {
-      // 1. Cek apakah layanan GPS aktif di perangkat
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Layanan lokasi (GPS) di HP Anda belum aktif. Silakan aktifkan GPS.'),
+            content: const Text(
+                'Layanan lokasi (GPS) di HP Anda belum aktif. Silakan aktifkan GPS.'),
             action: SnackBarAction(
               label: 'Buka Pengaturan',
               textColor: Colors.amberAccent,
@@ -139,7 +132,6 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
         return;
       }
 
-      // 2. Cek & Minta Izin Lokasi
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
@@ -160,7 +152,8 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Izin lokasi ditolak permanen. Buka pengaturan aplikasi untuk mengizinkan.'),
+            content: const Text(
+                'Izin lokasi ditolak permanen. Buka pengaturan aplikasi untuk mengizinkan.'),
             action: SnackBarAction(
               label: 'Pengaturan',
               textColor: Colors.amberAccent,
@@ -173,7 +166,6 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
         return;
       }
 
-      // 3. Ambil posisi GPS akurat
       Position position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
@@ -190,8 +182,6 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
       });
 
       _mapController.move(newPos, 16.5);
-
-      // 4. Reverse Geocoding: Dapatkan nama jalan/alamat dari koordinat
       await _reverseGeocode(position.latitude, position.longitude);
     } catch (e) {
       if (!mounted) return;
@@ -208,11 +198,11 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
     }
   }
 
-  /// Menerjemahkan koordinat lat/long menjadi alamat nyata di Indonesia
   Future<void> _reverseGeocode(double lat, double lng) async {
     try {
       final geocoding = Geocoding();
-      List<Placemark> placemarks = await geocoding.placemarkFromCoordinates(lat, lng);
+      List<Placemark> placemarks =
+          await geocoding.placemarkFromCoordinates(lat, lng);
       if (placemarks.isNotEmpty && mounted) {
         final p = placemarks.first;
         final List<String> addressParts = [];
@@ -229,7 +219,8 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
         if (p.locality != null && p.locality!.isNotEmpty) {
           addressParts.add(p.locality!);
         }
-        if (p.subAdministrativeArea != null && p.subAdministrativeArea!.isNotEmpty) {
+        if (p.subAdministrativeArea != null &&
+            p.subAdministrativeArea!.isNotEmpty) {
           addressParts.add(p.subAdministrativeArea!);
         }
         if (p.administrativeArea != null && p.administrativeArea!.isNotEmpty) {
@@ -245,15 +236,15 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
         setState(() {
           _currentAddress = fullAddress.isNotEmpty
               ? fullAddress
-              : 'Keudekruenggeukueh, Dewantara, Aceh Utara, Aceh, 24354, Indonesia';
+              : 'Lokasi belum dipilih';
           _isLocationLocked = true;
         });
       }
     } catch (_) {
-      // Fallback format alamat jika reverse geocoding offline
       if (mounted) {
         setState(() {
-          _currentAddress = 'Titik Koordinat: ${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
+          _currentAddress =
+              'Titik Koordinat: ${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
           _isLocationLocked = true;
         });
       }
@@ -321,133 +312,42 @@ class _LokasiAndaScreenState extends State<LokasiAndaScreen> {
           _buildSubHeader(context, 'Lokasi Anda'),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
               child: Column(
                 children: [
-                  // 1. Peta Interaktif OpenStreetMap dengan Center Pin Marker
-                  _buildInteractiveMapContainer(),
-                  const SizedBox(height: 16),
-
-                  // 2. Card Atur Lokasi Anda (Figma: atur lokadi.png & lokasi berhasil.png)
-                  _buildLocationControlCard(),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Container Peta Interaktif OpenStreetMap (Free, Zero Cost, High Res)
-  Widget _buildInteractiveMapContainer() {
-    return Container(
-      height: 240,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: const Color(0xFF6B48FC).withValues(alpha: 0.35),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            offset: const Offset(0, 4),
-            blurRadius: 14,
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(21),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // Peta FlutterMap OpenStreetMap
-            FlutterMap(
-              mapController: _mapController,
-              options: MapOptions(
-                initialCenter: _currentPosition,
-                initialZoom: _currentZoom,
-                onPositionChanged: (pos, hasGesture) {
-                  if (hasGesture) {
-                    _currentPosition = pos.center;
-                  }
-                },
-                onMapEvent: (event) {
-                  if (event is MapEventMoveEnd) {
-                    _reverseGeocode(
+                  LokasiMapContainer(
+                    mapController: _mapController,
+                    currentPosition: _currentPosition,
+                    currentZoom: _currentZoom,
+                    onPositionChanged: (pos) => _currentPosition = pos,
+                    onMoveEnd: () => _reverseGeocode(
                       _currentPosition.latitude,
                       _currentPosition.longitude,
-                    );
-                  }
-                },
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.rideon.customer',
-                ),
-              ],
-            ),
-
-            // Center Pin Marker (Tepat di tengah peta)
-            IgnorePointer(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF17152B),
-                      borderRadius: BorderRadius.circular(8),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.2),
-                          blurRadius: 4,
-                        ),
-                      ],
                     ),
-                    child: Text(
-                      'Geser peta untuk atur titik',
-                      style: GoogleFonts.roboto(
-                        fontSize: 10,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Icon(
-                    Icons.location_on_rounded,
-                    size: 38,
-                    color: Color(0xFF6B48FC),
-                  ),
-                  const SizedBox(height: 18), // Kompensasi anchor ujung jarum pin
-                ],
-              ),
-            ),
-
-            // Tombol Zoom In & Zoom Out di pojok kanan atas
-            Positioned(
-              top: 10,
-              right: 10,
-              child: Column(
-                children: [
-                  _buildMapCircleButton(
-                    icon: Icons.add,
-                    onTap: () {
+                    onZoomIn: () {
                       _currentZoom = (_currentZoom + 1).clamp(3.0, 19.0);
                       _mapController.move(_currentPosition, _currentZoom);
                     },
-                  ),
-                  const SizedBox(height: 6),
-                  _buildMapCircleButton(
-                    icon: Icons.remove,
-                    onTap: () {
+                    onZoomOut: () {
                       _currentZoom = (_currentZoom - 1).clamp(3.0, 19.0);
                       _mapController.move(_currentPosition, _currentZoom);
                     },
+                    onRecenterGps: _getCurrentLocationGps,
+                  ),
+                  const SizedBox(height: 16),
+                  LokasiControlForm(
+                    isLoadingGps: _isLoadingGps,
+                    isLocationLocked: _isLocationLocked,
+                    isSaving: _isSaving,
+                    selectedLabel: _selectedLabel,
+                    currentAddress: _currentAddress,
+                    noteController: _noteController,
+                    labelOptions: _labelOptions,
+                    onGetCurrentGps: _getCurrentLocationGps,
+                    onSelectLabel: (label) =>
+                        setState(() => _selectedLabel = label),
+                    onSaveLocation: _saveLocation,
                   ),
                 ],
               ),

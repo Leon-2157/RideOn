@@ -5,7 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 
-/// Business logic for Lokasi Anda GPS & Saved Places
+/// Business logic for Lokasi Anda GPS & Saved Places backed by REST API + SharedPreferences.
 class LokasiAndaLogic {
   LokasiAndaLogic();
 
@@ -26,6 +26,16 @@ class LokasiAndaLogic {
     } catch (_) {
       return null;
     }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kLocalSavedAddr);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<Position> getCurrentPosition() async {

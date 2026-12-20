@@ -3,7 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart' as latlong;
 
-class SimulatedMapView extends StatelessWidget {
+class SimulatedMapView extends StatefulWidget {
   final bool showRoute;
   final bool showDriver;
   final bool isArrived;
@@ -30,6 +30,42 @@ class SimulatedMapView extends StatelessWidget {
     this.routePoints,
     this.useLiveOsm = false,
   });
+
+  @override
+  State<SimulatedMapView> createState() => _SimulatedMapViewState();
+}
+
+class _SimulatedMapViewState extends State<SimulatedMapView> {
+  final MapController _mapController = MapController();
+
+  bool _hasValidCoord(double? lat, double? lng) =>
+      lat != null && lng != null && (lat != 0 || lng != 0);
+
+  @override
+  void didUpdateWidget(covariant SimulatedMapView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.useLiveOsm) return;
+
+    final pickupChanged = widget.pickupLat != oldWidget.pickupLat ||
+        widget.pickupLng != oldWidget.pickupLng;
+    final dropoffChanged = widget.dropoffLat != oldWidget.dropoffLat ||
+        widget.dropoffLng != oldWidget.dropoffLng;
+    final tickChanged = widget.cameraMoveTick != oldWidget.cameraMoveTick;
+
+    if ((tickChanged || pickupChanged || dropoffChanged) &&
+        (_hasValidCoord(widget.pickupLat, widget.pickupLng) ||
+            _hasValidCoord(widget.dropoffLat, widget.dropoffLng))) {
+      final newCenter = _hasValidCoord(widget.pickupLat, widget.pickupLng)
+          ? latlong.LatLng(widget.pickupLat!, widget.pickupLng!)
+          : latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        try {
+          _mapController.move(newCenter, 15.0);
+        } catch (_) {}
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +184,7 @@ class SimulatedMapView extends StatelessWidget {
               children: [
                 Icon(Icons.location_pin, color: Color(0xFFEB5757), size: 28),
                 Text(
-                  'Kota Krukuh',
+                  'Tujuan Pengantaran',
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
@@ -160,10 +196,10 @@ class SimulatedMapView extends StatelessWidget {
           ),
 
           // Driver Moving Marker
-          if (showDriver)
+          if (widget.showDriver)
             Positioned(
-              left: isArrived ? 100 : 130,
-              top: isArrived ? 195 : 140,
+              left: widget.isArrived ? 100 : 130,
+              top: widget.isArrived ? 195 : 140,
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -178,7 +214,9 @@ class SimulatedMapView extends StatelessWidget {
                         color: Colors.white, size: 12),
                     const SizedBox(width: 4),
                     Text(
-                      isArrived ? 'Driver Sampai' : 'Pikri (3 mnt)',
+                      widget.isArrived
+                          ? 'Driver Sampai'
+                          : (widget.driverLabel ?? 'Driver Menuju Lokasi'),
                       style: GoogleFonts.roboto(
                         fontSize: 9.5,
                         fontWeight: FontWeight.w700,

@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'driver_api_service.dart';
 
@@ -110,7 +111,7 @@ class DriverService {
         'updated_at': ServerValue.timestamp,
       });
     } catch (_) {
-      // Graceful error handling for offline/mock environments
+      // Graceful fallback for offline/headless test environments
     }
   }
 
@@ -159,7 +160,7 @@ class DriverService {
       }
       await _auth?.signOut();
     } catch (_) {
-      // Graceful error handling for test/offline environments
+      // Graceful fallback for test/offline environments
     }
   }
 }

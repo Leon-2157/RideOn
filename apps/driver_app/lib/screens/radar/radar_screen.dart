@@ -11,8 +11,10 @@ import '../../models/order_model.dart';
 import '../../services/driver_service.dart';
 import '../../services/driver_api_service.dart';
 import '../../services/location_service.dart';
+import '../../services/webrtc_call_service.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
+import '../chat/call_screen.dart';
 import '../chat/chat_detail_screen.dart';
 import '../chat/chat_history_screen.dart';
 import '../wallet/wallet_screen.dart';
@@ -165,8 +167,8 @@ class _RadarScreenState extends State<RadarScreen>
       badgeTextColor: Color(0xFF4C2DF2),
       customerName: 'M.Topik',
       fareText: 'Ongkir: Rp 35.000',
-      pickupAddress: 'Jl.Seulawah no 10 PIM',
-      destinationAddress: 'Suzuya Mall Lhokseumawe',
+      pickupAddress: 'Titik Jemput Pelanggan',
+      destinationAddress: 'Tujuan Pelanggan',
       tripDetails: 'Jarak Jemput: 2.9km Jarak Antar: 18 km Estimasi: 25 mnt',
       serviceType: 'FLEXRIDE',
       safetyReminder:
@@ -606,6 +608,13 @@ class _RadarScreenState extends State<RadarScreen>
     }
   }
 
+  String? get _effectiveDriverId {
+    final wId = widget.driverId;
+    if (wId != null && wId.isNotEmpty) return wId;
+    final cached = DriverApiService().cachedDriverId;
+    return (cached != null && cached.isNotEmpty) ? cached : null;
+  }
+
   @override
   void dispose() {
     _pulseController.dispose();
@@ -722,6 +731,7 @@ class _RadarScreenState extends State<RadarScreen>
           _currentPosition = position;
         });
         _driverService.updateDriverLocation(
+          driverId: _effectiveDriverId,
           latitude: position.latitude,
           longitude: position.longitude,
           heading: position.heading,

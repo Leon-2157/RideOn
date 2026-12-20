@@ -5,16 +5,18 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../../../core/services/customer_api_service.dart';
 import '../../../auth/data/auth_service.dart';
 import '../../../auth/presentation/pages/forgot_password_screen.dart';
-import '../widgets/sub_header_widget.dart';
+import '../modules/shared/sub_header_widget.dart';
 
 class KeamananAkunScreen extends StatefulWidget {
   final FirebaseAuth? auth;
   final Future<void> Function(String oldPassword, String newPassword)? onUpdatePassword;
+  final bool? hasPasswordOverride;
 
   const KeamananAkunScreen({
     super.key,
     this.auth,
     this.onUpdatePassword,
+    this.hasPasswordOverride,
   });
 
   @override
@@ -29,12 +31,30 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
 
   FirebaseAuth get _auth => widget.auth ?? FirebaseAuth.instance;
 
+  bool _hasPassword = true;
   bool _obscureOld = true;
   bool _obscureNew = true;
   bool _obscureConfirm = true;
   bool _isLoading = false;
   bool _hasError = false;
   String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _hasPassword = widget.hasPasswordOverride ??
+        CustomerApiService().cachedHasPassword;
+    if (widget.hasPasswordOverride == null) {
+      final api = CustomerApiService();
+      if (api.hasSession && !CustomerApiService.enableLocalFallback) {
+        api.getMe().then((me) {
+          if (mounted) {
+            setState(() => _hasPassword = me.hasPassword);
+          }
+        }).catchError((_) {});
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -54,12 +74,12 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
   }
 
   Future<void> _handleSavePassword() async {
-    final oldPass = _oldPassController.text;
+    final oldPass = _hasPassword ? _oldPassController.text : '';
     final newPass = _newPassController.text;
     final confirmPass = _confirmPassController.text;
 
-    // 1. Validasi kata sandi saat ini tidak boleh kosong
-    if (oldPass.trim().isEmpty) {
+    // 1. Validasi kata sandi saat ini tidak boleh kosong (hanya bila sudah punya sandi)
+    if (_hasPassword && oldPass.trim().isEmpty) {
       setState(() {
         _hasError = true;
         _errorMessage = 'Masukkan kata sandi saat ini.';
@@ -77,7 +97,7 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
     }
 
     // 3. Validasi kata sandi baru tidak boleh sama dengan kata sandi saat ini
-    if (newPass == oldPass) {
+    if (_hasPassword && newPass == oldPass) {
       setState(() {
         _hasError = true;
         _errorMessage = 'Kata sandi baru tidak boleh sama dengan kata sandi saat ini.';
@@ -109,10 +129,17 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
           newPassword: newPass,
         );
       } else {
-        final user = _auth.currentUser;
-        if (user == null) {
-          throw 'Sesi login tidak aktif. Silakan masuk kembali.';
-        }
+        final api = CustomerApiService();
+        if (api.hasSession && !CustomerApiService.enableLocalFallback) {
+          await api.updatePassword(
+            currentPassword: oldPass,
+            newPassword: newPass,
+          );
+        } else {
+          final user = _auth.currentUser;
+          if (user == null) {
+            throw 'Sesi login tidak aktif. Silakan masuk kembali.';
+          }
 
         String authEmail = (user.email ?? '').trim().toLowerCase();
         if (authEmail.isEmpty) {
@@ -122,9 +149,9 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
           authEmail = '$cleanDigits@rideon.id';
         }
 
-        if (authEmail.isEmpty || authEmail == '@rideon.id') {
-          throw 'Tidak dapat menemukan kredensial akun. Silakan masuk kembali.';
-        }
+          if (authEmail.isEmpty || authEmail == '@rideon.id') {
+            throw 'Tidak dapat menemukan kredensial akun. Silakan masuk kembali.';
+          }
 
         final credential = EmailAuthProvider.credential(
           email: authEmail,
@@ -265,7 +292,7 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
           children: [
             buildSubHeader(
               context,
-              'Keamanan Akun',
+              _hasPassword ? 'Keamanan Akun' : 'Buat Kata Sandi Akun',
               onBack: _isLoading ? () {} : null,
             ),
             Expanded(
@@ -308,49 +335,82 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
                         ),
                       ],
 
-                      Text(
-                        'Kata Sandi Saat ini *',
-                        style: GoogleFonts.roboto(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF17152B),
+                      if (!_hasPassword) ...[
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          margin: const EdgeInsets.only(bottom: 16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDCD7FF),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.lock_person_rounded,
+                                size: 20,
+                                color: Color(0xFF6B48FC),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Akun Anda belum memiliki kata sandi mandiri. Buat kata sandi baru untuk mengamankan akun dan mulai memesan.',
+                                  style: GoogleFonts.roboto(
+                                    fontSize: 11.5,
+                                    color: const Color(0xFF17152B),
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      _buildPasswordInput(
-                        key: const Key('field_old_password'),
-                        controller: _oldPassController,
-                        hintText: 'Masukkan sandi saat ini',
-                        obscure: _obscureOld,
-                        enabled: !_isLoading,
-                        onChanged: (_) => _onFieldChanged(),
-                        onToggle: () => setState(() => _obscureOld = !_obscureOld),
-                      ),
-                      const SizedBox(height: 6),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: GestureDetector(
-                          key: const Key('link_lupa_kata_sandi'),
-                          onTap: _isLoading
-                              ? null
-                              : () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (context) => const ForgotPasswordScreen(),
-                                    ),
-                                  );
-                                },
-                          child: Text(
-                            'Lupa kata sandi?',
-                            style: GoogleFonts.roboto(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: const Color(0xFF17152B),
+                      ],
+
+                      if (_hasPassword) ...[
+                        Text(
+                          'Kata Sandi Saat ini *',
+                          style: GoogleFonts.roboto(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF17152B),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        _buildPasswordInput(
+                          key: const Key('field_old_password'),
+                          controller: _oldPassController,
+                          hintText: 'Masukkan sandi saat ini',
+                          obscure: _obscureOld,
+                          enabled: !_isLoading,
+                          onChanged: (_) => _onFieldChanged(),
+                          onToggle: () => setState(() => _obscureOld = !_obscureOld),
+                        ),
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: GestureDetector(
+                            key: const Key('link_lupa_kata_sandi'),
+                            onTap: _isLoading
+                                ? null
+                                : () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (context) => const ForgotPasswordScreen(),
+                                      ),
+                                    );
+                                  },
+                            child: Text(
+                              'Lupa kata sandi?',
+                              style: GoogleFonts.roboto(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF17152B),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
+                        const SizedBox(height: 12),
+                      ],
 
                       Text(
                         'Kata Sandi Baru *',
@@ -414,7 +474,9 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
                                     ),
                                   )
                                 : Text(
-                                    'SIMPAN SANDI BARU',
+                                    _hasPassword
+                                        ? 'SIMPAN SANDI BARU'
+                                        : 'BUAT KATA SANDI',
                                     style: GoogleFonts.roboto(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,

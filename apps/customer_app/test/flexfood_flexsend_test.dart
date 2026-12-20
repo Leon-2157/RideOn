@@ -1,9 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/flexfood/presentation/pages/flexfood_screen.dart';
 import 'package:rideon/features/flexsend/presentation/pages/flexsend_screen.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    CustomerApiService.enableLocalFallback = true;
+    CustomerApiService().resetForTest();
+  });
+
+  tearDown(() {
+    CustomerApiService.enableLocalFallback = false;
+    CustomerApiService().resetForTest();
+  });
+
   group('FlexFoodScreen Tests', () {
     testWidgets('FlexFoodScreen renders grid and transitions through restaurant, sheet, checkout, and tracking', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);

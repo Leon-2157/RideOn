@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -7,6 +8,8 @@ import '../../../../../core/services/customer_api_service.dart';
 import '../../../data/flexfood_catalog.dart';
 import '../header/flexfood_header.dart';
 import '../leaderboard/top20_leaderboard_sheet.dart';
+import 'food_grid_cards.dart';
+import 'food_grid_filter_bars.dart';
 
 class FoodGridView extends StatefulWidget {
   final Function(Map<String, dynamic> food) onSelectFood;
@@ -219,6 +222,8 @@ class _FoodGridViewState extends State<FoodGridView> {
 
   @override
   void dispose() {
+    CustomerApiService.favoriteChangeNotifier
+        .removeListener(_onFavoritesChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -633,7 +638,7 @@ class _FoodGridViewState extends State<FoodGridView> {
                       },
                     ),
                     const SizedBox(height: 18),
-                  ] else ...[
+                  ] else
                     const SizedBox(height: 6),
                   ],
 
@@ -777,6 +782,15 @@ class _FoodGridViewState extends State<FoodGridView> {
                             ),
                         ],
                       ),
+                    )
+                  else if (!hasAnyMatch)
+                    FoodGridEmptyState(
+                      isSearching: isSearching,
+                      query: query,
+                      onReset: () {
+                        _searchController.clear();
+                        setState(() => _selectedCategoryIndex = 0);
+                      },
                     ),
                     const SizedBox(height: 6),
 
@@ -885,8 +899,6 @@ class _FoodGridViewState extends State<FoodGridView> {
                       ),
                     ),
                     const SizedBox(height: 12),
-
-                    // List Restoran
                     ListView.separated(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
@@ -1133,69 +1145,12 @@ class _FoodGridViewState extends State<FoodGridView> {
                       },
                     ),
                   ],
-
                   const SizedBox(height: 24),
                 ],
               ),
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildTabItem({
-    required int index,
-    required String label,
-    required IconData icon,
-  }) {
-    final isSelected = _selectedTabIndex == index;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          setState(() {
-            _selectedTabIndex = index;
-            _selectedCategoryIndex =
-                0; // Reset index kategori ketika berganti tab
-          });
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          height: double.infinity,
-          decoration: BoxDecoration(
-            color: isSelected ? const Color(0xFF6B48FC) : Colors.transparent,
-            borderRadius: BorderRadius.circular(13),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: const Color(0xFF6B48FC).withValues(alpha: 0.28),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 14.5,
-                color: isSelected ? Colors.white : const Color(0xFF6B48FC),
-              ),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: GoogleFonts.poppins(
-                  fontSize: 11.5,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                  color: isSelected ? Colors.white : const Color(0xFF5A5575),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

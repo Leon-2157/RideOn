@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/user_avatar.dart';
 
 class ConversationHeader extends StatelessWidget {
   final VoidCallback onBack;
@@ -8,6 +10,9 @@ class ConversationHeader extends StatelessWidget {
   final bool isCustomerService;
   final String? customTitle;
   final String? customSubtitle;
+  final String? avatarUrl;
+  final bool isOnline;
+  final bool canCall;
 
   const ConversationHeader({
     super.key,
@@ -16,10 +21,27 @@ class ConversationHeader extends StatelessWidget {
     this.isCustomerService = false,
     this.customTitle,
     this.customSubtitle,
+    this.avatarUrl,
+    this.isOnline = true,
+    this.canCall = true,
   });
 
   @override
   Widget build(BuildContext context) {
+    final String displayTitle = customTitle ??
+        (isCustomerService
+            ? 'Customer Service RideOn'
+            : (CustomerApiService.enableLocalFallback
+                ? 'Fikri haykal (Driver)'
+                : 'Mitra Driver RideOn'));
+    final String displaySubtitle = customSubtitle ??
+        (isCustomerService
+            ? 'Online ( Siap Membantu 24/7 )'
+            : (CustomerApiService.enableLocalFallback
+                ? 'Online ( Sedang di Toko )'
+                : (isOnline ? 'Online' : 'Offline')));
+    final bool effectiveOnline = isCustomerService || isOnline;
+
     return Container(
       width: double.infinity,
       decoration: const BoxDecoration(
@@ -52,7 +74,6 @@ class ConversationHeader extends StatelessWidget {
               const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
           child: Row(
             children: [
-              // Back button (Glassmorphism transparan lembut ikon putih)
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: onBack,
@@ -72,35 +93,35 @@ class ConversationHeader extends StatelessWidget {
               ),
               const SizedBox(width: 12),
 
-              // Avatar with Online Indicator (Driver vs CS)
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isCustomerService
-                          ? const Color(0xFF6B48FC)
-                          : null,
-                      image: !isCustomerService
-                          ? const DecorationImage(
-                              image: AssetImage(AppAssets.driverPikri),
-                              fit: BoxFit.cover,
-                            )
-                          : null,
+                  if (isCustomerService)
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Color(0xFF6B48FC),
+                      ),
+                      child: const Center(
+                        child: Icon(
+                          Icons.support_agent_rounded,
+                          color: Colors.white,
+                          size: 26,
+                        ),
+                      ),
+                    )
+                  else
+                    UserAvatar(
+                      photoUrl: (avatarUrl ?? '').isNotEmpty
+                          ? avatarUrl
+                          : (CustomerApiService.enableLocalFallback
+                              ? AppAssets.driverPikri
+                              : null),
+                      name: displayTitle,
+                      size: 44,
                     ),
-                    child: isCustomerService
-                        ? const Center(
-                            child: Icon(
-                              Icons.support_agent_rounded,
-                              color: Colors.white,
-                              size: 26,
-                            ),
-                          )
-                        : null,
-                  ),
                   Positioned(
                     bottom: 0,
                     right: 0,
@@ -108,7 +129,9 @@ class ConversationHeader extends StatelessWidget {
                       width: 13,
                       height: 13,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF22C55E),
+                        color: effectiveOnline
+                            ? const Color(0xFF22C55E)
+                            : const Color(0xFF94A3B8),
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white, width: 2),
                       ),
@@ -118,16 +141,12 @@ class ConversationHeader extends StatelessWidget {
               ),
               const SizedBox(width: 12),
 
-              // Name and Status
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      customTitle ??
-                          (isCustomerService
-                              ? 'Customer Service RideOn'
-                              : 'Fikri haykal (Driver)'),
+                      displayTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.poppins(
@@ -138,35 +157,50 @@ class ConversationHeader extends StatelessWidget {
                     ),
                     const SizedBox(height: 1),
                     Text(
-                      customSubtitle ??
-                          (isCustomerService
-                              ? 'Online ( Siap Membantu 24/7 )'
-                              : 'Online ( Sedang di Toko )'),
+                      displaySubtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.roboto(
                         fontSize: 11,
-                        fontWeight: FontWeight.w400,
-                        color: Colors.white,
+                        fontWeight: FontWeight.w500,
+                        color: effectiveOnline
+                            ? const Color(0xFF1E143E).withValues(alpha: 0.8)
+                            : const Color(0xFF64748B),
                       ),
                     ),
                   ],
                 ),
               ),
 
-              // Voice Call Mint Button (Hanya untuk Driver, DIHAPUS untuk Customer Service)
               if (!isCustomerService)
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: onCall,
+                  onTap: canCall
+                      ? onCall
+                      : () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Panggilan suara hanya tersedia saat driver online pada pesanan aktif.',
+                              ),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        },
                   child: Container(
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFDCFCE7),
+                      color: canCall
+                          ? const Color(0xFFDCFCE7)
+                          : const Color(0xFFE2E8F0),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.call_rounded,
-                      color: Color(0xFF16A34A),
+                      color: canCall
+                          ? const Color(0xFF16A34A)
+                          : const Color(0xFF94A3B8),
                       size: 22,
                     ),
                   ),

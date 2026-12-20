@@ -2153,9 +2153,10 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (context) => const ChatDetailScreen(
+                            builder: (context) => ChatDetailScreen(
                               customerName: 'Gufran',
                               avatarInitials: 'G',
+                              orderId: widget.orderId,
                             ),
                           ),
                         );
@@ -3230,6 +3231,7 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
             builder: (context) => ChatDetailScreen(
               customerName: customerName,
               avatarInitials: customerName[0],
+              orderId: widget.orderId,
             ),
           ),
         );

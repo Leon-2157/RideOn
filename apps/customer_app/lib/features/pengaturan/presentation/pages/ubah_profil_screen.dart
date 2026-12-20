@@ -6,7 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../../../core/services/customer_api_service.dart';
 import '../../../../core/widgets/user_avatar.dart';
-import '../widgets/sub_header_widget.dart';
+import '../modules/shared/sub_header_widget.dart';
 import 'atur_posisi_foto_screen.dart';
 
 class UbahProfilScreen extends StatefulWidget {
@@ -131,6 +131,14 @@ class _UbahProfilScreenState extends State<UbahProfilScreen> {
           await user.updateDisplayName(newName);
         }
       }
+
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('customer_user_name', newName);
+        if (updatedPhotoUrl != null) {
+          await prefs.setString('customer_avatar_url', updatedPhotoUrl);
+        }
+      } catch (_) {}
 
       if (!mounted) return;
 
