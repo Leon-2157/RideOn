@@ -37,5 +37,16 @@ class Handler extends ExceptionHandler
         $this->reportable(function (Throwable $e) {
             //
         });
+
+        $this->renderable(function (\Illuminate\Session\TokenMismatchException $e, $request) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Sesi kadaluarsa, silakan muat ulang halaman.'], 419);
+            }
+
+            return redirect()
+                ->route('login')
+                ->withInput($request->except(['_token', 'password']))
+                ->withErrors(['email' => 'Sesi halaman kadaluarsa. Silakan klik Masuk lagi.']);
+        });
     }
 }
