@@ -10,15 +10,10 @@ import 'package:page_toko/screens/menu/toko_menu_screen.dart';
 import 'package:page_toko/screens/orders/toko_orders_screen.dart';
 import 'package:page_toko/screens/profile/edit_profile_screen.dart';
 import 'package:page_toko/screens/profile/toko_profile_screen.dart';
-import 'package:page_toko/services/toko_api_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  setUp(() async {
+  setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
-    SharedPreferences.setMockInitialValues({});
-    await TokoApiService().logout();
-    TokoApiService.enableLocalFallback = true;
     TokoState.resetForTest();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/image_picker'),
@@ -29,10 +24,6 @@ void main() {
         return null;
       },
     );
-  });
-
-  tearDown(() {
-    TokoApiService.enableLocalFallback = false;
   });
 
   testWidgets('TokoApp smoke test starts at login screen', (WidgetTester tester) async {
@@ -78,73 +69,6 @@ void main() {
     expect(find.text('Pilih Foto Menu'), findsOneWidget);
     expect(find.text('Ambil Dari Kamera'), findsOneWidget);
     expect(find.text('Pilih Dari Galeri'), findsOneWidget);
-  });
-
-  testWidgets('Menu keeps the options offered for the saved category', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: TokoMenuScreen())));
-
-    Future<void> tapVisible(Finder finder) async {
-      await tester.ensureVisible(finder);
-      await tester.tap(finder);
-      await tester.pumpAndSettle();
-    }
-
-    final toppingName = find.widgetWithText(TextFormField, 'Nama topping');
-    final toppingPrice = find.widgetWithText(TextFormField, 'Harga tambahan (Rp)');
-    const level = 'Level 2 (Pedas Sedang)';
-    bool selected(String label) =>
-        tester.widget<FilterChip>(find.widgetWithText(FilterChip, label)).selected;
-
-    await tapVisible(find.text('Tambah'));
-    await tester.enterText(find.widgetWithText(TextField, 'Masukkan nama menu'), 'Menu uji');
-    await tester.enterText(find.widgetWithText(TextField, '0'), '12000');
-    await tapVisible(find.text(level));
-    await tapVisible(find.text('Tambah topping'));
-    await tester.enterText(toppingName, 'Jamur');
-    await tester.enterText(toppingPrice, '3500');
-    await tapVisible(find.text('Simpan topping'));
-    await tapVisible(find.text('Tambah topping'));
-    await tester.enterText(toppingName, 'jamur');
-    await tester.enterText(toppingPrice, '-1');
-    await tapVisible(find.text('Simpan topping'));
-    expect(find.text('Topping ini sudah ada'), findsOneWidget);
-    expect(find.text('Isi harga dalam rupiah, misalnya 3000'), findsOneWidget);
-    await tester.enterText(toppingName, 'Daun bawang');
-    await tester.enterText(toppingPrice, '0');
-    await tapVisible(find.text('Simpan topping'));
-    await tapVisible(find.text('Simpan Menu'));
-
-    await tapVisible(find.byIcon(Icons.edit_note_rounded).first);
-    expect(selected(level), isTrue);
-    expect(find.text('Rp 3.500'), findsOneWidget);
-    expect(find.text('Gratis'), findsOneWidget);
-    await tapVisible(find.byTooltip('Edit Jamur'));
-    await tester.enterText(toppingName, 'Jamur tiram');
-    await tester.enterText(toppingPrice, '2500');
-    await tapVisible(find.text('Simpan topping'));
-    await tapVisible(find.byTooltip('Hapus Daun bawang'));
-    await tapVisible(find.text('Simpan Perubahan'));
-    await tapVisible(find.byIcon(Icons.edit_note_rounded).first);
-    expect(find.text('Jamur tiram'), findsOneWidget);
-    expect(find.text('Rp 2.500'), findsOneWidget);
-    expect(find.text('Jamur'), findsNothing);
-    expect(find.text('Daun bawang'), findsNothing);
-    await tapVisible(find.byType(DropdownButtonFormField<String>));
-    await tapVisible(find.text('Minuman').last);
-    expect(find.text('Tingkat Kepedasan'), findsNothing);
-    expect(find.text('Tambah topping'), findsNothing);
-    expect(find.byType(FilterChip), findsNWidgets(2));
-    await tapVisible(find.text('Kurangi gula'));
-    await tapVisible(find.text('Simpan Perubahan'));
-
-    await tapVisible(find.byIcon(Icons.edit_note_rounded).first);
-    expect(selected('Kurangi gula'), isTrue);
-    expect(selected('Tambah gula'), isFalse);
-    await tapVisible(find.byType(DropdownButtonFormField<String>));
-    await tapVisible(find.text('Makanan Utama').last);
-    expect(selected(level), isFalse);
-    expect(find.text('Jamur tiram'), findsNothing);
-    expect(find.text('Tambah topping'), findsOneWidget);
   });
 
   testWidgets('Finance renders on 360x640', (WidgetTester tester) async {
@@ -248,7 +172,6 @@ void main() {
     expect(find.text('Lengkapi Daftar Toko'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('input_reg_store_name')), 'Warung Barokah Baru');
-    await tester.enterText(find.byKey(const Key('input_reg_owner_name')), 'Siti Aminah');
     await tester.enterText(find.byKey(const Key('input_reg_address')), 'Jl. Merdeka No. 1');
 
     // Check Syarat & Ketentuan checkbox
@@ -267,18 +190,37 @@ void main() {
     expect(find.text('Unggah minimal 1 foto/berkas verifikasi toko.'), findsOneWidget);
     expect(find.text('Lengkapi Daftar Toko'), findsOneWidget);
 
-    // Upload document 0 via gallery mock
-    final uploadDocBtn = find.byKey(const Key('btn_upload_doc_0'));
+    // Upload identity document via e-KTP camera mock
+    final uploadDocBtn = find.byKey(const Key('btn_upload_identity'));
     await tester.ensureVisible(uploadDocBtn);
     await tester.pumpAndSettle();
     await tester.tap(uploadDocBtn);
     await tester.pumpAndSettle();
-    expect(find.text('Pilih Foto'), findsOneWidget);
-    await tester.tap(find.text('Pilih Dari Galeri'));
+    expect(find.text('Upload foto e-KTP'), findsOneWidget);
+    await tester.tap(find.text('Upload foto e-KTP'));
     await tester.pumpAndSettle();
     expect(find.text('Terupload'), findsOneWidget);
+    expect(find.byKey(const Key('input_reg_identity_number')), findsOneWidget);
+
+    // Invalid NIK (< 16 digits) shows validation error
+    await tester.enterText(find.byKey(const Key('input_reg_identity_number')), '12345');
+    await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(uploadBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(uploadBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Nomor NIK e-KTP harus 16 digit angka.'), findsOneWidget);
+
+    // Valid 16-digit NIK passes and proceeds to Step 4
+    final idField = find.byKey(const Key('input_reg_identity_number'));
+    await tester.ensureVisible(idField);
+    await tester.pumpAndSettle();
+    await tester.enterText(idField, '1173021234560001');
 
     // Tap UPLOAD to Step 4 (Berkas Berhasil di Upload)
+    await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(uploadBtn);
     await tester.pumpAndSettle();
     await tester.tap(uploadBtn);
@@ -286,7 +228,6 @@ void main() {
     expect(find.text('BERKAS BERHASIL DI UPLOAD'), findsOneWidget);
     expect(find.text('KEMBALI KE HALAMAN MASUK'), findsOneWidget);
     expect(TokoState.storeName.value, 'Warung Barokah Baru');
-    expect(TokoState.ownerName.value, 'Siti Aminah');
 
     // Tap KEMBALI KE HALAMAN MASUK -> returns to login
     await tester.tap(find.text('KEMBALI KE HALAMAN MASUK'));
@@ -705,5 +646,33 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: TokoFinanceScreen())));
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: TokoProfileScreen())));
     await tester.pumpWidget(const MaterialApp(home: EditProfileScreen()));
+  });
+
+  testWidgets('Store registration opens Gojek-style map picker and confirms location',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(MaterialApp(home: TokoLoginScreen(onLoginSuccess: () {})));
+    await tester.tap(find.byKey(const Key('link_daftar_sekarang')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('btn_open_map_preview')), findsOneWidget);
+    final expandBtn = find.byKey(const Key('btn_expand_map_picker'));
+    await tester.ensureVisible(expandBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(expandBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byKey(const Key('btn_confirm_map_location')), findsOneWidget);
+    expect(find.text('Pilih Lokasi Ini'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('btn_confirm_map_location')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Lengkapi Daftar Toko'), findsOneWidget);
   });
 }

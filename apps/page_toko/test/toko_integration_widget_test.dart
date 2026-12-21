@@ -68,6 +68,10 @@ void main() {
 
   testWidgets('TokoMenuScreen AI Copywriter populates menu description',
       (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
     TokoApiService().clientOverride = MockClient((req) async {
       if (req.url.path == '/ai/chat') {
         return http.Response(
