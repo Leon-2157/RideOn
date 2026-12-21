@@ -699,4 +699,8 @@ class DriverApiService {
     return (data['reply'] ?? data['message'] ?? data['content'] ?? '')
         .toString();
   }
+
+  Future<Map<String, dynamic>> getAppVersion({String app = 'driver'}) async {
+    return _requestJson('GET', '/v1/app-version?app=$app');
+  }
 }

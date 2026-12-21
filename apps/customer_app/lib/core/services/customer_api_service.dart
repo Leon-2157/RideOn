@@ -704,5 +704,9 @@ class CustomerApiService {
     );
     return data['message'] as Map<String, dynamic>? ?? data;
   }
+
+  Future<Map<String, dynamic>> getAppVersion({String app = 'customer'}) async {
+    return _requestJson('GET', '/v1/app-version?app=$app');
+  }
 }
 

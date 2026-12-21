@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
+import '../services/app_update_service.dart';
 import '../services/driver_service.dart';
 import '../services/driver_api_service.dart';
 import '../services/driver_push_service.dart';
@@ -48,6 +49,9 @@ class _LoginScreenState extends State<LoginScreen> {
   void initState() {
     super.initState();
     _hasLoginError = widget.showErrorBanner;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService().checkAndPromptUpdate(context);
+    });
   }
 
   @override
@@ -104,7 +108,6 @@ class _LoginScreenState extends State<LoginScreen> {
         });
         return;
       }
-      DriverPushService.instance.initAndSync();
       if (widget.onLoginSuccess != null) {
         widget.onLoginSuccess!();
       } else {

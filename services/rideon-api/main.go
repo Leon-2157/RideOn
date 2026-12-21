@@ -117,6 +117,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/health", srv.handleHealth)
 	mux.HandleFunc("/health", srv.handleHealth)
+	mux.HandleFunc("/v1/app-version", srv.handleAppVersion)
 	mux.HandleFunc("/v1/upload", srv.handleUpload)
 	mux.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(uploadsDir))))
 	mux.HandleFunc("/v1/internal/qris-paid", srv.handleInternalQRISPaid)
@@ -202,6 +203,46 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"status":   "ok",
 		"service":  "rideon-api",
 		"database": dbStatus,
+	})
+}
+
+func (s *Server) handleAppVersion(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
+		return
+	}
+
+	app := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("app")))
+	if app != "driver" {
+		app = "customer"
+	}
+
+	defaultURL := "https://play.google.com/store/apps/details?id=com.rideon.customer"
+	defaultMsg := "Pembaruan aplikasi RideOn tersedia untuk pengalaman yang lebih baik."
+	if app == "driver" {
+		defaultURL = "https://play.google.com/store/apps/details?id=com.rideon.driver"
+		defaultMsg = "Pembaruan aplikasi RideOn Driver tersedia untuk pengalaman yang lebih baik."
+	}
+
+	ctx := r.Context()
+	minVersion := s.getStringSetting(ctx, app+"_min_version", "1.0.0")
+	minBuild := s.getIntSetting(ctx, app+"_min_build", 1)
+	latestVersion := s.getStringSetting(ctx, app+"_latest_version", "1.0.0")
+	latestBuild := s.getIntSetting(ctx, app+"_latest_build", 1)
+	if latestBuild < minBuild {
+		latestBuild = minBuild
+	}
+	updateURL := s.getStringSetting(ctx, app+"_update_url", defaultURL)
+	message := s.getStringSetting(ctx, app+"_update_message", defaultMsg)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"app":            app,
+		"min_version":    minVersion,
+		"min_build":      minBuild,
+		"latest_version": latestVersion,
+		"latest_build":   latestBuild,
+		"update_url":     updateURL,
+		"message":        message,
 	})
 }
 
@@ -304,6 +345,16 @@ func normalizePhone(raw string) string {
 		return "62" + p[1:]
 	}
 	return p
+}
+
+func (s *Server) getStringSetting(ctx context.Context, key, fallback string) string {
+	var v string
+	if err := s.db.QueryRowContext(ctx, "SELECT value FROM system_settings WHERE `key` = ? LIMIT 1", key).Scan(&v); err == nil {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			return trimmed
+		}
+	}
+	return fallback
 }
 
 func (s *Server) getIntSetting(ctx context.Context, key string, fallback int) int {

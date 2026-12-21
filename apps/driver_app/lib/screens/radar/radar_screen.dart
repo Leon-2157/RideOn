@@ -8,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
+import '../../services/app_update_service.dart';
 import '../../services/driver_service.dart';
 import '../../services/driver_api_service.dart';
 import '../../services/location_service.dart';
@@ -559,6 +560,9 @@ class _RadarScreenState extends State<RadarScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService().checkAndPromptUpdate(context);
+    });
     _currentOrderIndex = widget.initialOrderIndex % _mockOrders.length;
     _isPendingApproval = widget.userStatus == 'PENDING_APPROVAL' ||
         DriverApiService().cachedUserStatus == 'PENDING_APPROVAL';
@@ -737,7 +741,6 @@ class _RadarScreenState extends State<RadarScreen>
           heading: position.heading,
           isOnline: _isOnline,
           serviceType: _currentOrder.serviceType,
-          driverId: widget.driverId ?? DriverApiService().cachedDriverId,
         );
       },
     );

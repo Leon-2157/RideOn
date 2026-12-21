@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../aktivitas/presentation/pages/aktivitas_screen.dart';
+import '../../../../core/services/app_update_service.dart';
 import '../../../../core/services/customer_api_service.dart';
 import '../../../auth/presentation/pages/login_screen.dart';
 import '../../../chat/presentation/pages/chat_screen.dart';
@@ -60,6 +61,9 @@ class _MainScreenState extends State<MainScreen> {
     CustomerApiService.unauthorizedSessionNotifier
         .addListener(_onUnauthorizedSession);
     _loadUserData(notify: false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService().checkAndPromptUpdate(context);
+    });
   }
 
   void _loadUserData() {
