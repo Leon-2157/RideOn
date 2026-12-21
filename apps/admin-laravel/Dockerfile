@@ -24,4 +24,4 @@ RUN composer dump-autoload --optimize --no-dev \
 
 EXPOSE 3001
 
-CMD ["sh", "-c", "if [ ! -f .env ]; then echo 'APP_KEY=' > .env; fi && if [ -z \"$APP_KEY\" ]; then php artisan key:generate --force; fi && cd public && php -d variables_order=EGPCS -S 0.0.0.0:3001 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"]
+CMD ["sh", "-c", "if [ ! -f .env ]; then echo 'APP_KEY=' > .env; fi && if [ -z \"$APP_KEY\" ]; then php artisan key:generate --force; fi && cd public && PHP_CLI_SERVER_WORKERS=4 php -d variables_order=EGPCS -S 0.0.0.0:3001 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"]
