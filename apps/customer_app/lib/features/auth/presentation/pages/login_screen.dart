@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/app_update_service.dart';
 import '../../../../core/services/customer_api_service.dart';
 import '../../../main/presentation/pages/main_screen.dart';
 import '../../data/auth_service.dart';
@@ -44,6 +45,9 @@ class _LoginScreenState extends State<LoginScreen> {
     super.initState();
     _identifierController =
         TextEditingController(text: widget.initialIdentifier ?? '');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService().checkAndPromptUpdate(context);
+    });
   }
 
   @override

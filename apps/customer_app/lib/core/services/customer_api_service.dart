@@ -517,4 +517,9 @@ class CustomerApiService {
     }
     throw CustomerApiException('Gagal mengunggah berkas ($lastErr)');
   }
+
+  /// Fetches the latest app version configuration from `/v1/app-version`.
+  Future<Map<String, dynamic>> getAppVersion({String app = 'customer'}) async {
+    return _requestJson('GET', '/v1/app-version?app=$app');
+  }
 }
