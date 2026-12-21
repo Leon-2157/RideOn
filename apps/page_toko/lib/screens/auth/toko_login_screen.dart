@@ -49,7 +49,6 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
   final TextEditingController _postalController = TextEditingController();
   final TextEditingController _countryController = TextEditingController(text: 'Indonesia');
   final TextEditingController _identityNumberController = TextEditingController();
-  final TextEditingController _regEmailController = TextEditingController();
   final TextEditingController _regPhoneController = TextEditingController();
   final TextEditingController _regPasswordController = TextEditingController();
 
@@ -97,7 +96,6 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
     _postalController.dispose();
     _countryController.dispose();
     _identityNumberController.dispose();
-    _regEmailController.dispose();
     _regPhoneController.dispose();
     _regPasswordController.dispose();
     super.dispose();
@@ -1186,16 +1184,6 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
           const SizedBox(height: 12),
 
           _buildGlassInputField(
-            controller: _regEmailController,
-            hintText: 'Email Akun Toko (opsional jika offline)',
-            prefixIcon: Icons.email_outlined,
-            keyboardType: TextInputType.emailAddress,
-            keyName: 'input_reg_email',
-          ),
-
-          const SizedBox(height: 12),
-
-          _buildGlassInputField(
             controller: _regPhoneController,
             hintText: 'No. WhatsApp Toko (08...)',
             prefixIcon: Icons.phone_outlined,
@@ -1382,10 +1370,9 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                 }
                 TokoState.storeCountry.value = country;
 
-                final regEmail = _regEmailController.text.trim();
                 final regPhone = _regPhoneController.text.trim();
                 final regPass = _regPasswordController.text;
-                if (regEmail.isNotEmpty && regPhone.isNotEmpty && regPass.isNotEmpty) {
+                if (regPhone.isNotEmpty && regPass.isNotEmpty) {
                   if (regPass.length < 6) {
                     messenger.clearSnackBars();
                     messenger.showSnackBar(
@@ -1401,11 +1388,12 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                     final docMeta = _identityType != null
                         ? '$_identityType:${_identityNumberController.text.trim()}'
                         : '';
+                    final phoneDigits = regPhone.replaceAll(RegExp(r'\D'), '');
                     final registered = await TokoApiService().registerStore(
                       ownerName: _ownerNameController.text.trim().isNotEmpty
                           ? _ownerNameController.text.trim()
                           : storeName,
-                      email: regEmail,
+                      email: '${phoneDigits.isNotEmpty ? phoneDigits : 'store'}@toko.rideon.app',
                       phone: regPhone,
                       password: regPass,
                       storeName: storeName,
