@@ -3,8 +3,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
-import 'package:rideon/core/services/webrtc_call_service.dart';
 import '../modules/call/voice_call_overlay.dart';
 import '../modules/conversation/chat_input_bar.dart';
 import '../modules/conversation/conversation_header.dart';
@@ -21,6 +21,11 @@ class ChatScreen extends StatefulWidget {
   final bool initialShowDetail;
   final bool isCustomerService;
   final String? orderId;
+  final String? driverId;
+  final String? driverName;
+  final String? driverAvatarUrl;
+  final String? driverVehicleInfo;
+  final String? orderStatus;
   final VoidCallback? onBack;
   final int refreshTick;
 
@@ -30,6 +35,11 @@ class ChatScreen extends StatefulWidget {
     this.initialShowDetail = true,
     this.isCustomerService = false,
     this.orderId,
+    this.driverId,
+    this.driverName,
+    this.driverAvatarUrl,
+    this.driverVehicleInfo,
+    this.orderStatus,
     this.onBack,
     this.refreshTick = 0,
   });
@@ -43,21 +53,39 @@ class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
 
-  late final List<Map<String, dynamic>> _messages;
+  late List<Map<String, dynamic>> _messages;
   late List<String> _quickReplies;
+  StreamSubscription<DatabaseEvent>? _rtdbChatSub;
+  StreamSubscription<DatabaseEvent>? _rtdbDriverPresenceSub;
+  StreamSubscription<DatabaseEvent>? _rtdbDriverLocationSub;
   bool _isWaitingAiReply = false;
   bool _isEscalatingTicket = false;
-  bool _isLoadingQuickReplies = false;
-  bool _hasIncomingCall = false;
-  String? _incomingCallerRole;
-  StreamSubscription<DatabaseEvent>? _rtdbChatSub;
-  WebRtcCallService? _incomingRtc;
 
-  bool get _isLiveOrderChat =>
-      !widget.isCustomerService &&
-      (widget.orderId ?? '').isNotEmpty &&
-      CustomerApiService().hasSession &&
-      !CustomerApiService.enableLocalFallback;
+  // Live inbox & driver presence state
+  List<CustomerOrder> _inboxDriverOrders = [];
+  bool _isLoadingInbox = false;
+  String? _resolvedDriverId;
+  String? _resolvedDriverName;
+  String? _resolvedDriverAvatarUrl;
+  String? _resolvedDriverVehicleInfo;
+  String? _resolvedOrderStatus;
+  bool _presenceOnline = false;
+  bool _locationOnline = false;
+
+  bool get _isDriverOnline => _presenceOnline || _locationOnline;
+
+  bool get _isOrderClosed {
+    final st = (_resolvedOrderStatus ?? '').toUpperCase();
+    return st == 'COMPLETED' || st == 'CANCELLED';
+  }
+
+  bool get _canCallDriver {
+    if (CustomerApiService.enableLocalFallback) return true;
+    return !widget.isCustomerService &&
+        (widget.orderId ?? '').isNotEmpty &&
+        _isDriverOnline &&
+        !_isOrderClosed;
+  }
 
   @override
   void initState() {
@@ -145,97 +173,6 @@ class _ChatScreenState extends State<ChatScreen> {
         'Segera meluncur ya mas',
       ];
     }
-
-    if (_isLiveOrderChat) {
-      _messages.clear();
-      _loadOrderChat();
-      _subscribeIncomingCalls();
-    }
-  }
-
-  Future<void> _loadOrderChat() async {
-    final oid = widget.orderId ?? '';
-    if (oid.isEmpty) return;
-    try {
-      final rows = await CustomerApiService().getOrderMessages(oid);
-      if (mounted && rows.isNotEmpty) {
-        setState(() {
-          _messages
-            ..clear()
-            ..addAll(rows.map((m) {
-              final role = (m['sender_role'] ?? '').toString().toUpperCase();
-              return {
-                'sender': role == 'CUSTOMER' ? 'user' : 'driver',
-                'text': (m['message'] ?? '').toString(),
-                'time': _formatIsoTime((m['created_at'] ?? '').toString()),
-              };
-            }));
-        });
-      }
-    } catch (_) {}
-
-    if (Firebase.apps.isEmpty) return;
-    _rtdbChatSub?.cancel();
-    _rtdbChatSub = FirebaseDatabase.instance
-        .ref('order_chats/$oid')
-        .onValue
-        .listen((event) {
-      final raw = event.snapshot.value;
-      if (raw is Map && mounted) {
-        final list = <Map<String, dynamic>>[];
-        for (final entry in raw.entries) {
-          final v = entry.value;
-          if (v is Map) {
-            final role = (v['sender_role'] ?? '').toString().toUpperCase();
-            list.add({
-              'sender': role == 'CUSTOMER' ? 'user' : 'driver',
-              'text': (v['message'] ?? '').toString(),
-              'time': _formatIsoTime((v['created_at'] ?? '').toString()),
-              '_ts': (v['created_at'] ?? '').toString(),
-            });
-          }
-        }
-        list.sort((a, b) => (a['_ts'] as String).compareTo(b['_ts'] as String));
-        if (list.isNotEmpty) {
-          setState(() {
-            _messages
-              ..clear()
-              ..addAll(list);
-          });
-        }
-      }
-    }, onError: (_) {});
-  }
-
-  String _formatIsoTime(String iso) {
-    final dt = DateTime.tryParse(iso);
-    if (dt == null) return 'Sekarang';
-    final local = dt.toLocal();
-    return '${local.hour.toString().padLeft(2, '0')}.${local.minute.toString().padLeft(2, '0')}';
-  }
-
-  void _subscribeIncomingCalls() {
-    final oid = widget.orderId ?? '';
-    if (oid.isEmpty || Firebase.apps.isEmpty) return;
-    _incomingRtc = WebRtcCallService();
-    _incomingRtc!.listenIncomingCalls(
-      orderId: oid,
-      selfRole: 'CUSTOMER',
-      onIncomingCall: (callerRole) {
-        if (!mounted) return;
-        setState(() {
-          _hasIncomingCall = true;
-          _incomingCallerRole = callerRole;
-        });
-      },
-      onCallEnded: () {
-        if (!mounted) return;
-        setState(() {
-          _hasIncomingCall = false;
-          _incomingCallerRole = null;
-        });
-      },
-    );
   }
 
   @override
@@ -416,7 +353,8 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _rtdbChatSub?.cancel();
-    _incomingRtc?.endCall();
+    _rtdbDriverPresenceSub?.cancel();
+    _rtdbDriverLocationSub?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -445,13 +383,14 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     });
 
-    if (_isLiveOrderChat) {
-      try {
-        await CustomerApiService().sendOrderMessage(
-          orderId: widget.orderId!,
-          message: text,
-        );
-      } catch (_) {}
+    if (!widget.isCustomerService &&
+        widget.orderId != null &&
+        widget.orderId!.isNotEmpty &&
+        CustomerApiService().hasSession &&
+        !CustomerApiService.enableLocalFallback) {
+      CustomerApiService()
+          .sendOrderMessage(orderId: widget.orderId!, message: text)
+          .catchError((_) => OrderChatMessage(senderRole: 'CUSTOMER', message: text));
       return;
     }
 
@@ -527,33 +466,8 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _fetchAiQuickReplies() async {
-    if (_isLoadingQuickReplies) return;
-    setState(() => _isLoadingQuickReplies = true);
-    try {
-      final api = CustomerApiService();
-      final reply = await api.aiChat(
-        sessionId: 'qr_${api.cachedUserId ?? 'guest'}',
-        message:
-            'Berikan 3 balasan singkat Bahasa Indonesia (pisahkan dengan |) untuk customer menjawab driver ojol/kurir.',
-      );
-      final parsed = reply
-          .split('|')
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty && s.length <= 45)
-          .take(3)
-          .toList();
-      if (mounted && parsed.isNotEmpty) {
-        setState(() => _quickReplies = parsed);
-      }
-    } catch (_) {
-    } finally {
-      if (mounted) setState(() => _isLoadingQuickReplies = false);
-    }
-  }
-
-  void _showCallModal({bool isIncoming = false}) {
-    setState(() => _hasIncomingCall = false);
+  void _showCallModal() {
+    if (!_canCallDriver) return;
     showGeneralDialog(
       context: context,
       barrierDismissible: true,
@@ -563,7 +477,10 @@ class _ChatScreenState extends State<ChatScreen> {
       pageBuilder: (dialogContext, anim1, anim2) {
         return VoiceCallOverlay(
           orderId: widget.orderId,
-          isIncoming: isIncoming,
+          peerName: (_resolvedDriverName ?? '').isNotEmpty
+              ? '${_resolvedDriverName!} (Driver)'
+              : null,
+          peerAvatarUrl: _resolvedDriverAvatarUrl,
         );
       },
     );
@@ -660,49 +577,6 @@ class _ChatScreenState extends State<ChatScreen> {
             },
             onCall: _showCallModal,
           ),
-          if (_hasIncomingCall && (widget.orderId ?? '').isNotEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF17152B),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.phone_in_talk_rounded,
-                      color: Color(0xFF22C55E), size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Panggilan masuk dari ${_incomingCallerRole ?? 'Driver'}',
-                      style: GoogleFonts.roboto(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () async {
-                      await _incomingRtc?.rejectCall(orderId: widget.orderId!);
-                      if (mounted) setState(() => _hasIncomingCall = false);
-                    },
-                    child: const Text('Tolak',
-                        style: TextStyle(color: Colors.redAccent)),
-                  ),
-                  ElevatedButton(
-                    onPressed: () => _showCallModal(isIncoming: true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF22C55E),
-                      foregroundColor: Colors.white,
-                    ),
-                    child: const Text('Terima'),
-                  ),
-                ],
-              ),
-            ),
           Expanded(
             child: ListView(
               controller: _scrollController,
@@ -773,28 +647,6 @@ class _ChatScreenState extends State<ChatScreen> {
                       fontWeight: FontWeight.w600,
                       color: const Color(0xFF6B48FC),
                     ),
-                  ),
-                ),
-              ),
-            ),
-
-          if (!widget.isCustomerService &&
-              CustomerApiService().hasSession &&
-              !CustomerApiService.enableLocalFallback)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  key: const ValueKey('btn_ai_quick_replies'),
-                  onPressed:
-                      _isLoadingQuickReplies ? null : _fetchAiQuickReplies,
-                  icon: const Icon(Icons.auto_awesome_rounded, size: 14),
-                  label: Text(
-                    _isLoadingQuickReplies
-                        ? 'Menyiapkan Saran...'
-                        : 'Saran Balasan AI',
-                    style: GoogleFonts.roboto(fontSize: 11),
                   ),
                 ),
               ),

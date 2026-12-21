@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/services/customer_api_service.dart';
 import '../../../../core/widgets/user_avatar.dart';
 import '../modules/shared/sub_header_widget.dart';
@@ -105,7 +107,7 @@ class _UbahProfilScreenState extends State<UbahProfilScreen> {
         if (_pickedImageFile != null && _pickedImageFile!.existsSync()) {
           uploadedUrl = await api.uploadFile(
             _pickedImageFile!.path,
-            category: 'customer_avatar',
+            category: 'profil',
           );
           updatedPhotoUrl = api.resolveUrl(uploadedUrl);
         }
@@ -121,12 +123,13 @@ class _UbahProfilScreenState extends State<UbahProfilScreen> {
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
         if (_pickedImageFile != null) {
+          final imageBytes = await _pickedImageFile!.readAsBytes();
+          updatedPhotoUrl = 'data:image/jpeg;base64,${base64Encode(imageBytes)}';
           try {
             final appDir = await getApplicationDocumentsDirectory();
             await _pickedImageFile!.copy('${appDir.path}/profile_${user.uid}.jpg');
           } catch (_) {}
         }
-
         if (newName != user.displayName) {
           await user.updateDisplayName(newName);
         }

@@ -2,9 +2,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/services/customer_api_service.dart';
-import '../widgets/sub_header_widget.dart';
-import '../widgets/email_verification_dialog.dart';
+import '../../../auth/data/email_otp_service.dart';
+import '../modules/alamat_email/alamat_email_otp_section.dart';
+import '../modules/alamat_email/email_verification_dialog.dart';
+import '../modules/shared/sub_header_widget.dart';
 
 class AlamatEmailScreen extends StatefulWidget {
   final String currentEmail;
@@ -31,6 +34,13 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
   final _oldEmailController = TextEditingController();
   final _newEmailController = TextEditingController();
 
+  final List<TextEditingController> _otpControllers =
+      List.generate(6, (_) => TextEditingController());
+  final List<FocusNode> _otpFocusNodes = List.generate(6, (_) => FocusNode());
+
+  late final EmailOtpService _emailOtpService;
+
+  bool _hasPassword = true;
   bool _obscurePassword = true;
   bool _isOtpSent = false;
   bool _isLoading = false;
@@ -169,19 +179,38 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
 
     try {
       final api = CustomerApiService();
-      if (api.hasSession) {
-        await api.updateProfile(email: rawNewEmail);
+      if (api.hasSession && !CustomerApiService.enableLocalFallback) {
+        if (_hasPassword) {
+          final verified = await api.verifyPassword(password);
+          if (!verified) {
+            throw 'Kata sandi akun yang Anda masukkan salah.';
+          }
+        }
+        final sendRes = await _emailOtpService.sendOtp(rawNewEmail);
+        if (!sendRes.success) {
+          throw sendRes.error ?? 'Gagal mengirim kode OTP verifikasi ke email.';
+        }
         if (!mounted) return;
         setState(() {
           _isLoading = false;
+          _isOtpSent = true;
+          _pendingEmail = rawNewEmail;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Alamat email berhasil diperbarui ke $rawNewEmail!'),
-            backgroundColor: const Color(0xFF6B48FC),
-          ),
-        );
-        Navigator.of(context).pop(rawNewEmail);
+        _startCountdown();
+        Future.delayed(const Duration(milliseconds: 150), () {
+          if (mounted && _otpFocusNodes[0].canRequestFocus) {
+            _otpFocusNodes[0].requestFocus();
+          }
+        });
+        if (sendRes.devOtp != null && sendRes.devOtp!.isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Kode OTP Email Simulasi: [${sendRes.devOtp}]'),
+              backgroundColor: const Color(0xFF6B48FC),
+              duration: const Duration(seconds: 8),
+            ),
+          );
+        }
         return;
       }
 
@@ -190,11 +219,12 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
         throw 'Sesi login tidak aktif. Silakan masuk kembali.';
       }
 
-      String authEmail = user.email ?? '';
-      if (authEmail.isEmpty) {
-        final cleanDigits = widget.userPhone.replaceAll(RegExp(r'\D'), '');
-        authEmail = '$cleanDigits@rideon.id';
-      }
+      if (_hasPassword) {
+        String authEmail = user.email ?? api.cachedUserEmail ?? '';
+        if (authEmail.isEmpty) {
+          final cleanDigits = widget.userPhone.replaceAll(RegExp(r'\D'), '');
+          authEmail = '$cleanDigits@rideon.id';
+        }
 
         final credential = EmailAuthProvider.credential(
           email: authEmail,
@@ -214,7 +244,6 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
         }
       }
 
-      // Kirim tautan verifikasi ke email baru via Firebase Auth
       await user.verifyBeforeUpdateEmail(rawNewEmail);
 
       if (!mounted) return;

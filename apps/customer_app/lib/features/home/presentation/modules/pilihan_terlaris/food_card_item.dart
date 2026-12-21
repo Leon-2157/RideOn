@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:rideon/core/constants/app_assets.dart';
+import 'package:rideon/core/widgets/rideon_network_image.dart';
 import 'food_item_model.dart';
 
 /// Kartu makanan tunggal — proporsional, padat rapi tanpa ruang kosong:
@@ -90,19 +90,12 @@ class FoodCardItem extends StatelessWidget {
                       Center(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0),
-                          child: item.imageAsset.startsWith('http')
-                              ? Image.network(
-                                  item.imageAsset,
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, _, _) => Image.asset(
-                                    AppAssets.foodNasiGoreng,
-                                    fit: BoxFit.contain,
-                                  ),
-                                )
-                              : Image.asset(
-                                  item.imageAsset,
-                                  fit: BoxFit.contain,
-                                ),
+                          child: RideOnNetworkImage(
+                            imageUrl: item.imageAsset,
+                            fit: BoxFit.contain,
+                            fallbackIcon: Icons.fastfood_rounded,
+                            fallbackIconSize: 28,
+                          ),
                         ),
                       ),
                       Positioned(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../modules/receipt/activity_delivery_details.dart';
@@ -33,12 +34,24 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
   late int _driverRating;
   bool _isSubmittingRating = false;
   bool _ratingSent = false;
+  CustomerOrder? _order;
+  bool _isStoreFavorite = false;
+  String? _storeFavoriteId;
+  String? _favoriteLoadedForStoreId;
+  bool _isLoadingFavorite = false;
+  bool _isTogglingFavorite = false;
+  int _favoriteRequestSeq = 0;
 
-  String get _orderId => (widget.activity['id'] ?? '').toString();
-  String get _orderCode =>
-      (widget.activity['orderCode'] ?? 'F-120707').toString();
+  String get _orderId => _order?.id ?? (widget.activity['id'] ?? '').toString();
+  String get _storeId => (_order?.storeId ?? '').trim();
+  String get _orderCode {
+    final fromOrder = _order?.orderCode ?? '';
+    if (fromOrder.isNotEmpty) return fromOrder;
+    return (widget.activity['orderCode'] ?? '-').toString();
+  }
+
   String get _dateLabel =>
-      (widget.activity['date'] ?? '28 Sep, 08.13').toString();
+      (widget.activity['date'] ?? _order?.createdAt ?? '-').toString();
 
   @override
   void initState() {
@@ -420,36 +433,29 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                           ],
                         ),
                       ),
-                      const Spacer(),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            _dateLabel,
-                            style: GoogleFonts.roboto(
-                              fontSize: 11,
-                              color: const Color(0xFF17152B),
-                            ),
-                          ),
-                          Row(
-                            children: [
-                              Text(
-                                'Transaksi $_orderCode',
-                                style: GoogleFonts.roboto(
-                                  fontSize: 11,
-                                  color: const Color(0xFF17152B),
-                                ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              _dateLabel,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.roboto(
+                                fontSize: 11,
+                                color: const Color(0xFF17152B),
                               ),
-                              const SizedBox(width: 4),
-                              GestureDetector(
-                                onTap: () {
-                                  Clipboard.setData(
-                                      ClipboardData(text: _orderCode));
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content:
-                                          Text('ID Transaksi berhasil disalin!'),
-                                      duration: Duration(seconds: 1),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'Transaksi $_orderCode',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.roboto(
+                                      fontSize: 11,
+                                      color: const Color(0xFF17152B),
                                     ),
                                   ),
                                 ),
@@ -485,16 +491,24 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                   ActivityRatingCard(
                     foodRating: _foodRating,
                     driverRating: _driverRating,
-                    driverName: widget.activity['driver'] as String,
-                    vehicleInfo: widget.activity['vehicle'] as String,
-                    serviceType: widget.activity['service'] as String,
-                    isReadOnly: _orderId.isEmpty || _ratingSent,
+                    driverName: (_order?.driverName.isNotEmpty ?? false)
+                        ? _order!.driverName
+                        : (widget.activity['driver'] as String? ??
+                            'Mitra Driver RideOn'),
+                    driverAvatarUrl: (_order?.driverAvatarUrl.isNotEmpty ?? false)
+                        ? _order!.driverAvatarUrl
+                        : widget.activity['driverAvatarUrl'] as String?,
+                    vehicleInfo: _buildVehicleInfo(),
+                    serviceType: widget.activity['service'] as String? ??
+                        'FlexRide',
+                    isReadOnly: _orderId.isEmpty || _ratingSent || !_canSubmitRating,
                     onFoodRatingChanged: (v) => setState(() => _foodRating = v),
                     onDriverRatingChanged: (v) =>
                         setState(() => _driverRating = v),
                   ),
                   if (_orderId.isNotEmpty &&
                       !_ratingSent &&
+                      _canSubmitRating &&
                       CustomerApiService().hasSession &&
                       !CustomerApiService.enableLocalFallback) ...[
                     const SizedBox(height: 10),

@@ -8,6 +8,21 @@ class FlexFoodCatalog {
 
   static List<Map<String, dynamic>> createAllFoodItems() => [
         {
+          'title': 'Es Kopi Susu Gula Aren',
+          'desc': 'Perpaduan espresso arabika, susu segar, dan gula aren',
+          'price': 'Rp 15.000',
+          'priceInt': 15000,
+          'rating': '4.9',
+          'image': AppAssets.drinkKopiSusu,
+          'resto': 'Kopi Kita RideOn',
+          'distance': '0.9 km',
+          'fav': false,
+          'category': 'Minuman',
+          'isDrink': true,
+          'isTrending': true,
+          'isPromo': false,
+        },
+        {
           'title': 'Bakso Urat',
           'desc': 'Bakso unta bakso dino',
           'price': 'Rp 25.000',
@@ -186,9 +201,9 @@ class FlexFoodCatalog {
     {'name': 'Semua', 'icon': Icons.lunch_dining_rounded},
     {'name': 'Terlaris', 'icon': Icons.local_fire_department_rounded},
     {'name': 'Promo', 'icon': Icons.discount_rounded},
-    {'name': 'Ayam & Nasi', 'icon': Icons.rice_bowl_rounded},
-    {'name': 'Bakso & Mie', 'icon': Icons.ramen_dining_rounded},
-    {'name': 'Cepat Saji', 'icon': Icons.fastfood_rounded},
+    {'name': 'Makanan', 'icon': Icons.restaurant_rounded},
+    {'name': 'Minuman', 'icon': Icons.local_cafe_rounded},
+    {'name': 'Cemilan', 'icon': Icons.cookie_rounded},
   ];
 
   static const List<Map<String, dynamic>> restoCategories = [
@@ -295,7 +310,8 @@ class FlexFoodCatalog {
           if (food['isTrending'] != true && rating < 4.9) return false;
         } else if (category == 'Promo') {
           if (food['isPromo'] != true) return false;
-        } else if (food['category'] != category) {
+        } else if ((food['category'] as String? ?? '').toLowerCase() !=
+            category.toLowerCase()) {
           return false;
         }
       }

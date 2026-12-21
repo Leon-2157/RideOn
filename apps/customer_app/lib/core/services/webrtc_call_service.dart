@@ -6,8 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 /// Manages peer-to-peer VoIP voice calls via WebRTC + Firebase RTDB `/calls/{orderId}`.
-/// Supports both outgoing calls (`startCall`) and 2-way incoming calls
-/// (`listenIncomingCalls`, `answerCall`, `rejectCall`).
 class WebRtcCallService {
   static const Map<String, dynamic> _rtcConfig = {
     'iceServers': [
@@ -20,14 +18,11 @@ class WebRtcCallService {
   MediaStream? _localStream;
   DatabaseReference? _callRef;
   StreamSubscription<DatabaseEvent>? _answerSub;
-  StreamSubscription<DatabaseEvent>? _calleeIceSub;
-  StreamSubscription<DatabaseEvent>? _callerIceSub;
-  StreamSubscription<DatabaseEvent>? _incomingCallSub;
+  StreamSubscription<DatabaseEvent>? _iceSub;
 
   bool _isMuted = false;
   bool _isSpeakerOn = false;
   bool _disposed = false;
-  bool _notifiedIncoming = false;
   final void Function(String status)? onStatusChanged;
 
   WebRtcCallService({this.onStatusChanged});
@@ -35,21 +30,94 @@ class WebRtcCallService {
   bool get isMuted => _isMuted;
   bool get isSpeakerOn => _isSpeakerOn;
 
+  @visibleForTesting
+  static bool isIncomingCallValid(
+    Map<String, dynamic> data, {
+    required String localRole,
+  }) {
+    final status = (data['status'] ?? '').toString().toUpperCase();
+    final callerRole = (data['caller_role'] ?? '').toString().toUpperCase();
+    final hasOffer =
+        data['offer'] is Map && (data['offer']['sdp'] ?? '').toString().isNotEmpty;
+    return status == 'RINGING' &&
+        callerRole.isNotEmpty &&
+        callerRole != localRole.toUpperCase() &&
+        hasOffer;
+  }
+
+  static StreamSubscription<DatabaseEvent>? listenIncomingCalls({
+    required String orderId,
+    required String localRole,
+    required void Function(Map<String, dynamic> callData) onIncomingCall,
+  }) {
+    if (orderId.isEmpty || Firebase.apps.isEmpty) return null;
+    try {
+      String? lastRingingSdp;
+      return FirebaseDatabase.instance.ref('calls/$orderId').onValue.listen((event) {
+        final raw = event.snapshot.value;
+        if (raw is! Map) return;
+        final data = Map<String, dynamic>.from(raw);
+        if (!isIncomingCallValid(data, localRole: localRole)) return;
+        final sdp = (data['offer']['sdp'] ?? '').toString();
+        if (sdp == lastRingingSdp) return;
+        lastRingingSdp = sdp;
+        onIncomingCall(data);
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _initAudioPeerConnection(String iceNodeName) async {
+    _peerConnection = await createPeerConnection(_rtcConfig);
+    _localStream = await navigator.mediaDevices.getUserMedia({
+      'audio': true,
+      'video': false,
+    });
+    for (final track in _localStream!.getAudioTracks()) {
+      await _peerConnection!.addTrack(track, _localStream!);
+    }
+    _peerConnection!.onIceCandidate = (RTCIceCandidate candidate) {
+      if (_disposed || _callRef == null) return;
+      _callRef!.child(iceNodeName).push().set({
+        'candidate': candidate.candidate,
+        'sdpMid': candidate.sdpMid,
+        'sdpMLineIndex': candidate.sdpMLineIndex,
+      }).catchError((_) {});
+    };
+    _peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
+      onStatusChanged?.call(state.name);
+    };
+  }
+
+  void _listenRemoteIceCandidates(String childName) {
+    if (_callRef == null) return;
+    _iceSub?.cancel();
+    _iceSub = _callRef!.child(childName).onChildAdded.listen((event) async {
+      if (_disposed || _peerConnection == null) return;
+      final raw = event.snapshot.value;
+      if (raw is Map && raw['candidate'] != null) {
+        try {
+          await _peerConnection!.addCandidate(
+            RTCIceCandidate(
+              raw['candidate'].toString(),
+              raw['sdpMid']?.toString(),
+              raw['sdpMLineIndex'] is int
+                  ? raw['sdpMLineIndex'] as int
+                  : int.tryParse(raw['sdpMLineIndex']?.toString() ?? '0') ?? 0,
+            ),
+          );
+        } catch (_) {}
+      }
+    });
+  }
+
   Future<void> startCall({
     required String orderId,
     String callerRole = 'CUSTOMER',
   }) async {
     if (_disposed || orderId.isEmpty) return;
     try {
-      _peerConnection = await createPeerConnection(_rtcConfig);
-      _localStream = await navigator.mediaDevices.getUserMedia({
-        'audio': true,
-        'video': false,
-      });
-      for (final track in _localStream!.getAudioTracks()) {
-        await _peerConnection!.addTrack(track, _localStream!);
-      }
-
       if (Firebase.apps.isNotEmpty) {
         _callRef = FirebaseDatabase.instance.ref('calls/$orderId');
         await _callRef!.update({
@@ -58,19 +126,7 @@ class WebRtcCallService {
           'updated_at': ServerValue.timestamp,
         });
 
-        _peerConnection!.onIceCandidate = (RTCIceCandidate candidate) {
-          if (_disposed || _callRef == null) return;
-          _callRef!.child('caller_candidates').push().set({
-            'candidate': candidate.candidate,
-            'sdpMid': candidate.sdpMid,
-            'sdpMLineIndex': candidate.sdpMLineIndex,
-          }).catchError((_) {});
-        };
-
-        _peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
-          onStatusChanged?.call(state.name);
-        };
-
+        await _initAudioPeerConnection('caller_candidates');
         final offer = await _peerConnection!.createOffer({
           'offerToReceiveAudio': true,
           'offerToReceiveVideo': false,
@@ -81,7 +137,20 @@ class WebRtcCallService {
           'type': offer.type,
         });
 
-        _listenSignaling();
+        _answerSub?.cancel();
+        _answerSub = _callRef!.child('answer').onValue.listen((event) async {
+          if (_disposed || _peerConnection == null) return;
+          final raw = event.snapshot.value;
+          if (raw is Map && raw['sdp'] != null && raw['type'] != null) {
+            try {
+              await _peerConnection!.setRemoteDescription(
+                RTCSessionDescription(raw['sdp'].toString(), raw['type'].toString()),
+              );
+              onStatusChanged?.call('CONNECTED');
+            } catch (_) {}
+          }
+        });
+        _listenRemoteIceCandidates('callee_candidates');
       } else {
         onStatusChanged?.call('LOCAL_ONLY');
       }
@@ -91,106 +160,39 @@ class WebRtcCallService {
     }
   }
 
-  /// Listens for incoming WebRTC calls on `/calls/{orderId}` initiated by another role.
-  void listenIncomingCalls({
-    required String orderId,
-    required String selfRole,
-    required void Function(String callerRole) onIncomingCall,
-    VoidCallback? onCallEnded,
-  }) {
-    if (_disposed || orderId.isEmpty || Firebase.apps.isEmpty) return;
-    try {
-      _incomingCallSub?.cancel();
-      _notifiedIncoming = false;
-      final ref = FirebaseDatabase.instance.ref('calls/$orderId');
-      _incomingCallSub = ref.onValue.listen((event) {
-        if (_disposed) return;
-        final raw = event.snapshot.value;
-        if (raw is! Map) return;
-        final status = (raw['status'] ?? '').toString().toUpperCase();
-        final callerRole = (raw['caller_role'] ?? '').toString().toUpperCase();
-        final hasOffer = raw['offer'] is Map;
-
-        if (status == 'RINGING' &&
-            callerRole.isNotEmpty &&
-            callerRole != selfRole.toUpperCase() &&
-            hasOffer &&
-            !_notifiedIncoming) {
-          _notifiedIncoming = true;
-          onIncomingCall(callerRole);
-        } else if (status == 'ENDED' || status == 'REJECTED') {
-          _notifiedIncoming = false;
-          onCallEnded?.call();
-        }
-      });
-    } catch (e) {
-      debugPrint('[WebRtcCallService] listenIncomingCalls fallback: $e');
-    }
-  }
-
-  /// Answers an incoming call on `/calls/{orderId}` and writes SDP answer & callee ICE candidates.
   Future<void> answerCall({required String orderId}) async {
     if (_disposed || orderId.isEmpty) return;
-    if (Firebase.apps.isEmpty) {
-      onStatusChanged?.call('LOCAL_ONLY');
-      return;
-    }
-
     try {
+      if (Firebase.apps.isEmpty) {
+        onStatusChanged?.call('LOCAL_ONLY');
+        return;
+      }
       _callRef = FirebaseDatabase.instance.ref('calls/$orderId');
       final offerSnap = await _callRef!.child('offer').get();
-      final offerRaw = offerSnap.value;
-      if (offerRaw is! Map ||
-          offerRaw['sdp'] == null ||
-          offerRaw['type'] == null) {
+      final rawOffer = offerSnap.value;
+      if (rawOffer is! Map || rawOffer['sdp'] == null || rawOffer['type'] == null) {
         onStatusChanged?.call('UNAVAILABLE');
         return;
       }
 
-      _peerConnection = await createPeerConnection(_rtcConfig);
-      _localStream = await navigator.mediaDevices.getUserMedia({
-        'audio': true,
-        'video': false,
-      });
-      for (final track in _localStream!.getAudioTracks()) {
-        await _peerConnection!.addTrack(track, _localStream!);
-      }
-
-      _peerConnection!.onIceCandidate = (RTCIceCandidate candidate) {
-        if (_disposed || _callRef == null) return;
-        _callRef!.child('callee_candidates').push().set({
-          'candidate': candidate.candidate,
-          'sdpMid': candidate.sdpMid,
-          'sdpMLineIndex': candidate.sdpMLineIndex,
-        }).catchError((_) {});
-      };
-
-      _peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
-        onStatusChanged?.call(state.name);
-      };
-
+      await _initAudioPeerConnection('callee_candidates');
       await _peerConnection!.setRemoteDescription(
-        RTCSessionDescription(
-          offerRaw['sdp'].toString(),
-          offerRaw['type'].toString(),
-        ),
+        RTCSessionDescription(rawOffer['sdp'].toString(), rawOffer['type'].toString()),
       );
-
       final answer = await _peerConnection!.createAnswer({
         'offerToReceiveAudio': true,
         'offerToReceiveVideo': false,
       });
       await _peerConnection!.setLocalDescription(answer);
-      await _callRef!.child('answer').set({
-        'sdp': answer.sdp,
-        'type': answer.type,
-      });
       await _callRef!.update({
         'status': 'CONNECTED',
         'answered_at': ServerValue.timestamp,
+        'answer': {
+          'sdp': answer.sdp,
+          'type': answer.type,
+        },
       });
-
-      _listenForCallerIce();
+      _listenRemoteIceCandidates('caller_candidates');
       onStatusChanged?.call('CONNECTED');
     } catch (e) {
       debugPrint('[WebRtcCallService] answerCall error: $e');
@@ -198,8 +200,7 @@ class WebRtcCallService {
     }
   }
 
-  /// Rejects an incoming call on `/calls/{orderId}`.
-  Future<void> rejectCall({required String orderId}) async {
+  static Future<void> rejectCall(String orderId) async {
     if (orderId.isEmpty || Firebase.apps.isEmpty) return;
     try {
       await FirebaseDatabase.instance.ref('calls/$orderId').update({
@@ -207,66 +208,6 @@ class WebRtcCallService {
         'ended_at': ServerValue.timestamp,
       });
     } catch (_) {}
-  }
-
-  void _listenForCallerIce() {
-    if (_callRef == null) return;
-    _callerIceSub?.cancel();
-    _callerIceSub =
-        _callRef!.child('caller_candidates').onChildAdded.listen((event) async {
-      if (_disposed || _peerConnection == null) return;
-      final raw = event.snapshot.value;
-      if (raw is Map && raw['candidate'] != null) {
-        try {
-          await _peerConnection!.addCandidate(
-            RTCIceCandidate(
-              raw['candidate'].toString(),
-              raw['sdpMid']?.toString(),
-              raw['sdpMLineIndex'] is int
-                  ? raw['sdpMLineIndex'] as int
-                  : int.tryParse(raw['sdpMLineIndex']?.toString() ?? '0') ?? 0,
-            ),
-          );
-        } catch (_) {}
-      }
-    });
-  }
-
-  void _listenSignaling() {
-    if (_callRef == null) return;
-    _answerSub?.cancel();
-    _answerSub = _callRef!.child('answer').onValue.listen((event) async {
-      if (_disposed || _peerConnection == null) return;
-      final raw = event.snapshot.value;
-      if (raw is Map && raw['sdp'] != null && raw['type'] != null) {
-        try {
-          await _peerConnection!.setRemoteDescription(
-            RTCSessionDescription(raw['sdp'].toString(), raw['type'].toString()),
-          );
-          onStatusChanged?.call('CONNECTED');
-        } catch (_) {}
-      }
-    });
-
-    _calleeIceSub?.cancel();
-    _calleeIceSub =
-        _callRef!.child('callee_candidates').onChildAdded.listen((event) async {
-      if (_disposed || _peerConnection == null) return;
-      final raw = event.snapshot.value;
-      if (raw is Map && raw['candidate'] != null) {
-        try {
-          await _peerConnection!.addCandidate(
-            RTCIceCandidate(
-              raw['candidate'].toString(),
-              raw['sdpMid']?.toString(),
-              raw['sdpMLineIndex'] is int
-                  ? raw['sdpMLineIndex'] as int
-                  : int.tryParse(raw['sdpMLineIndex']?.toString() ?? '0') ?? 0,
-            ),
-          );
-        } catch (_) {}
-      }
-    });
   }
 
   Future<bool> toggleMute([bool? forceValue]) async {
@@ -290,10 +231,8 @@ class WebRtcCallService {
   Future<void> endCall() async {
     if (_disposed) return;
     _disposed = true;
-    await _incomingCallSub?.cancel();
     await _answerSub?.cancel();
-    await _calleeIceSub?.cancel();
-    await _callerIceSub?.cancel();
+    await _iceSub?.cancel();
     try {
       if (_callRef != null && Firebase.apps.isNotEmpty) {
         await _callRef!.update({
@@ -315,3 +254,4 @@ class WebRtcCallService {
     _peerConnection = null;
   }
 }
+

@@ -1,8 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import '../../../core/services/customer_api_service.dart';
+import '../../../core/services/customer_push_service.dart';
 
-/// Service untuk menangani Autentikasi Customer App (Firebase Auth + RideOn REST API)
+/// Service untuk menangani Autentikasi Firebase pada Customer App.
 class AuthService {
   FirebaseAuth? _auth;
   GoogleSignIn? _googleSignIn;
@@ -55,16 +55,8 @@ class AuthService {
       final UserCredential userCredential =
           await auth.signInWithCredential(credential);
 
-      final user = userCredential.user;
-      if (user != null && (user.email ?? '').isNotEmpty) {
-        try {
-          await CustomerApiService().loginWithGoogle(
-            email: user.email!,
-            googleUid: user.uid,
-            name: user.displayName,
-            avatarUrl: user.photoURL,
-          );
-        } catch (_) {}
+      if (userCredential.user != null) {
+        CustomerPushService.instance.initAndSync();
       }
 
       return userCredential;
@@ -73,15 +65,11 @@ class AuthService {
     }
   }
 
-  /// Pengecekan apakah nomor WhatsApp sudah terdaftar (ditangani di server API)
-  Future<bool> isPhoneRegistered(String rawPhone) async {
-    return false;
-  }
+  /// Pengecekan apakah nomor WhatsApp sudah terdaftar (delegated ke backend REST API saat register)
+  Future<bool> isPhoneRegistered(String rawPhone) async => false;
 
-  /// Pengecekan apakah email sudah terdaftar (ditangani di server API)
-  Future<bool> isEmailRegistered(String email) async {
-    return false;
-  }
+  /// Pengecekan apakah email sudah terdaftar (delegated ke backend REST API saat register)
+  Future<bool> isEmailRegistered(String email) async => false;
 
   /// Mengirim kode OTP verifikasi ke Nomor Telepon / WhatsApp
   Future<void> sendPhoneOtp({
@@ -143,8 +131,6 @@ class AuthService {
         );
       } on FirebaseAuthException catch (e) {
         if (e.code == 'email-already-in-use') {
-          // Jika akun Firebase Auth sudah sempat dibuat pada percobaan sebelumnya,
-          // masuk menggunakan kredensial tersebut lalu lanjutkan sinkronisasi profil API
           credential = await auth.signInWithEmailAndPassword(
             email: authEmail,
             password: password,
@@ -157,99 +143,12 @@ class AuthService {
       final User? user = credential.user;
       if (user != null) {
         await user.updateDisplayName(fullName);
-      }
-      await CustomerApiService().registerCustomer(
-        name: fullName,
-        phone: phone,
-        password: password,
-        email: hasEmail ? cleanEmail : null,
-      );
-
-      return credential;
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  /// Registrasi Akun Baru (Kompatibilitas fungsi lama)
-  Future<UserCredential> registerWithEmailOrPhone({
-    required String fullName,
-    required String identifier,
-    required String password,
-  }) async {
-    final bool isEmail = identifier.contains('@');
-    return registerCustomerAccount(
-      fullName: fullName,
-      email: isEmail ? identifier : null,
-      phoneNumber: isEmail ? '' : identifier,
-      password: password,
-    );
-  }
-
-  /// Smart Login: Mendukung Login via Email ATAU Nomor WhatsApp + Password
-  Future<UserCredential> signInWithIdentifier({
-    required String identifier,
-    required String password,
-  }) async {
-    try {
-      final trimmed = identifier.trim();
-      final bool isEmail = trimmed.contains('@');
-
-      String authEmail;
-
-      if (isEmail) {
-        authEmail = trimmed.toLowerCase();
-      } else {
-        final phone = normalizePhoneNumber(trimmed);
-        final cleanDigits = phone.replaceAll('+', '');
-        authEmail = '$cleanDigits@rideon.id';
+        CustomerPushService.instance.initAndSync();
       }
 
-      // Login ke Firebase Authentication menggunakan email & kata sandi
-      final credential = await auth.signInWithEmailAndPassword(
-        email: authEmail,
-        password: password,
-      );
-
       return credential;
     } catch (e) {
       rethrow;
     }
-  }
-
-  /// Sign In dengan Email & Password langsung
-  Future<UserCredential> signInWithEmailPassword({
-    required String email,
-    required String password,
-  }) async {
-    try {
-      final credential = await auth.signInWithEmailAndPassword(
-        email: email.trim().toLowerCase(),
-        password: password,
-      );
-      return credential;
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  /// Sign In Anonymous (untuk tamu / testing cepat)
-  Future<UserCredential> signInAnonymously() async {
-    try {
-      final credential = await auth.signInAnonymously();
-      return credential;
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  /// Sign Out & Bersihkan Sesi
-  Future<void> signOut() async {
-    try {
-      await googleSignIn.signOut();
-    } catch (_) {}
-    try {
-      await auth.signOut();
-    } catch (_) {}
   }
 }

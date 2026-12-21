@@ -123,11 +123,6 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
     try {
       if (widget.onUpdatePassword != null) {
         await widget.onUpdatePassword!(oldPass, newPass);
-      } else if (CustomerApiService().hasSession) {
-        await CustomerApiService().changePassword(
-          currentPassword: oldPass,
-          newPassword: newPass,
-        );
       } else {
         final api = CustomerApiService();
         if (api.hasSession && !CustomerApiService.enableLocalFallback) {
@@ -141,24 +136,26 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
             throw 'Sesi login tidak aktif. Silakan masuk kembali.';
           }
 
-        String authEmail = (user.email ?? '').trim().toLowerCase();
-        if (authEmail.isEmpty) {
-          final userPhone = user.phoneNumber ?? '';
-          final registeredPhone = _authService.normalizePhoneNumber(userPhone);
-          final cleanDigits = registeredPhone.replaceAll('+', '');
-          authEmail = '$cleanDigits@rideon.id';
-        }
+          String authEmail = (user.email ?? api.cachedUserEmail ?? '').trim().toLowerCase();
+          if (authEmail.isEmpty) {
+            final userPhone = user.phoneNumber ?? api.cachedUserPhone ?? '';
+            final registeredPhone = _authService.normalizePhoneNumber(userPhone);
+            final cleanDigits = registeredPhone.replaceAll('+', '');
+            authEmail = '$cleanDigits@rideon.id';
+          }
 
           if (authEmail.isEmpty || authEmail == '@rideon.id') {
             throw 'Tidak dapat menemukan kredensial akun. Silakan masuk kembali.';
           }
 
-        final credential = EmailAuthProvider.credential(
-          email: authEmail,
-          password: oldPass,
-        );
-        await user.reauthenticateWithCredential(credential);
-        await user.updatePassword(newPass);
+          final credential = EmailAuthProvider.credential(
+            email: authEmail,
+            password: oldPass,
+          );
+
+          await user.reauthenticateWithCredential(credential);
+          await user.updatePassword(newPass);
+        }
       }
 
       if (!mounted) return;

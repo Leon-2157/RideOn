@@ -102,9 +102,38 @@ class ChatInboxView extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.all(16.0),
               children: [
-                _buildConversationCard(),
-                const SizedBox(height: 12),
                 _buildCsAiCard(),
+                const SizedBox(height: 14),
+                if (isFallback) ...[
+                  _buildConversationCard(),
+                ] else if (isLoading) ...[
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 28),
+                    child: Center(
+                      child: CircularProgressIndicator(
+                        color: Color(0xFF6B48FC),
+                      ),
+                    ),
+                  ),
+                ] else if (driverOrders.isEmpty) ...[
+                  _buildEmptyDriverChatsCard(),
+                ] else ...[
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 8),
+                    child: Text(
+                      'Percakapan Driver',
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF17152B),
+                      ),
+                    ),
+                  ),
+                  for (final order in driverOrders) ...[
+                    _buildOrderDriverCard(order),
+                    const SizedBox(height: 10),
+                  ],
+                ],
               ],
             ),
           ),

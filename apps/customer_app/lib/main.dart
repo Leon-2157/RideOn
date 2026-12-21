@@ -15,9 +15,10 @@ void main() async {
     await Firebase.initializeApp();
   } catch (_) {}
   try {
-    await CustomerApiService().restoreSession();
-    if (CustomerApiService().hasSession) {
-      await CustomerPushService().initAndRegister();
+    final api = CustomerApiService();
+    await api.restoreSession();
+    if (api.hasSession) {
+      CustomerPushService.instance.initAndSync(api: api);
     }
   } catch (_) {}
   runApp(const RideOnApp());
@@ -28,6 +29,31 @@ bool _hasFirebaseUser() {
     return FirebaseAuth.instance.currentUser != null;
   } catch (_) {
     return false;
+  }
+}
+
+class _GlobalKeyboardDismissObserver extends NavigatorObserver {
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPush(route, previousRoute);
+    _dismissKeyboard();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPop(route, previousRoute);
+    _dismissKeyboard();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    _dismissKeyboard();
   }
 }
 

@@ -31,7 +31,7 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
   bool _isLoadingLive = false;
   late List<Map<String, dynamic>> _activities;
 
-  List<Map<String, dynamic>> _activities = [
+  static List<Map<String, dynamic>> _fallbackActivities() => [
     {
       'service': 'FlexFood',
       'title': 'Nasi Goreng Mas Fuad',
@@ -82,19 +82,53 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
   @override
   void initState() {
     super.initState();
+    _activities = CustomerApiService.enableLocalFallback
+        ? _fallbackActivities()
+        : [];
     _loadLiveOrders();
+  }
+
+  @override
+  void didUpdateWidget(covariant AktivitasScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTick != widget.refreshTick &&
+        !CustomerApiService.enableLocalFallback) {
+      _loadLiveOrders();
+    }
+  }
+
+  static String _formatOrderDate(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return 'Hari Ini';
+    final parsed = DateTime.tryParse(trimmed)?.toLocal();
+    if (parsed == null) return trimmed;
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+    ];
+    final hh = parsed.hour.toString().padLeft(2, '0');
+    final mm = parsed.minute.toString().padLeft(2, '0');
+    return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}, $hh:$mm';
   }
 
   Future<void> _loadLiveOrders() async {
     final api = CustomerApiService();
     if (!api.hasSession || CustomerApiService.enableLocalFallback) return;
+    if (mounted) {
+      setState(() => _isLoadingLive = true);
+    }
     try {
       final orders = await api.getMyOrders();
-      if (!mounted || orders.isEmpty) return;
+      if (!mounted) return;
       setState(() {
         _activities = orders.map(_mapOrderToActivity).toList();
+        _isLoadingLive = false;
       });
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingLive = false);
+      }
+    }
   }
 
   Map<String, dynamic> _mapOrderToActivity(CustomerOrder o) {
@@ -111,26 +145,38 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
     final priceText = o.totalCustomerPay
         .toString()
         .replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.');
+    final vehicleParts = <String>[
+      if (o.driverVehicleBrand.trim().isNotEmpty) o.driverVehicleBrand.trim(),
+      if (o.driverPlate.trim().isNotEmpty) o.driverPlate.trim(),
+    ];
+    final vehicleLabel = vehicleParts.isNotEmpty
+        ? vehicleParts.join(' | ')
+        : (o.vehicleType.isNotEmpty ? o.vehicleType : '-');
     return {
       'id': o.id,
+      'order': o,
       'orderCode': o.orderCode.isNotEmpty ? o.orderCode : o.id,
+      'status': o.status,
       'service': service,
       'title': o.storeName.isNotEmpty
           ? o.storeName
-          : '${o.pickupAddress} -> ${o.dropoffAddress}',
+          : (o.dropoffAddress.isNotEmpty
+              ? '${o.pickupAddress} -> ${o.dropoffAddress}'
+              : 'Pesanan $service'),
       'items': o.items.isNotEmpty
           ? o.items.map((i) => '${i.qty}x ${i.itemName}').join(', ')
           : o.status,
       'price': 'Rp $priceText',
-      'date': o.createdAt.isNotEmpty ? o.createdAt : 'Hari Ini',
+      'date': _formatOrderDate(o.createdAt),
       'icon': icon,
-      'driver': o.driverName.isNotEmpty ? o.driverName : 'Mitra Driver RideOn',
-      'vehicle': o.driverPlate.isNotEmpty ? o.driverPlate : o.vehicleType,
+      'driver': o.driverName.isNotEmpty ? o.driverName : 'Menunggu Driver',
+      'driverAvatarUrl': o.driverAvatarUrl,
+      'vehicle': vehicleLabel,
       'metode': o.paymentMethod == 'QRIS'
           ? 'Bayar Pakai QRIS'
           : 'Bayar Pakai Cash',
-      'foodRating': 5,
-      'driverRating': 5,
+      'foodRating': o.ratingStoreScore > 0 ? o.ratingStoreScore : 5,
+      'driverRating': o.ratingDriverScore > 0 ? o.ratingDriverScore : 5,
       'isFav': false,
       'pickup': o.pickupAddress,
       'destination': o.dropoffAddress,

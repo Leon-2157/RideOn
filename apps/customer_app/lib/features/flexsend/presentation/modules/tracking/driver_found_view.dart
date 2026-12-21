@@ -168,7 +168,9 @@ class DriverFoundView extends StatelessWidget {
                             const SizedBox(width: 8),
                             Flexible(
                               child: Text(
-                                'Estimasi tiba 3 mnt',
+                                CustomerApiService.enableLocalFallback
+                                    ? 'Estimasi tiba 3 mnt'
+                                    : 'Menuju lokasi belanja',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.roboto(

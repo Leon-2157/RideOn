@@ -165,16 +165,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       }
 
       try {
-        final isRegistered = await _authService.isPhoneRegistered(normalized);
-        if (!isRegistered) {
-          if (!mounted) return;
-          setState(() {
-            _isLoading = false;
-            _errorMessage = 'Nomor WhatsApp belum terdaftar di RideOn. Silakan daftar terlebih dahulu.';
-          });
-          return;
-        }
-
         final waResult = await _waGatewayService.sendOtp(
           normalized,
           purpose: 'reset_password',
@@ -310,8 +300,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         return;
       }
 
-      // Jika gateway belum memiliki serviceAccountKey.json,
-      // Akun pengguna memiliki email resmi di backend:
       if (_matchedUserEmail != null &&
           _matchedUserEmail!.isNotEmpty &&
           !_matchedUserEmail!.endsWith('@rideon.id')) {

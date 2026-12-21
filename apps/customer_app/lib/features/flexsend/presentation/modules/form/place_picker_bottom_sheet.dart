@@ -4,19 +4,37 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
 import '../../../../flexride/presentation/modules/map/simulated_map_view.dart';
 
 class PlacePickerBottomSheet extends StatefulWidget {
   final int locationIndex; // 1, 2, or 3
   final Function(String placeName, String address) onPlaceSelected;
+  final Function(String placeName, String address, double? lat, double? lng)?
+      onPlaceSelectedWithCoords;
   final OsmNominatimService? nominatimService;
+  final String? title;
+  final String? subtitle;
+  final String? searchHint;
+  final String? liveSearchGuide;
+  final bool showStoreSuggestions;
+  final double? initialLat;
+  final double? initialLng;
 
   const PlacePickerBottomSheet({
     super.key,
     required this.locationIndex,
     required this.onPlaceSelected,
+    this.onPlaceSelectedWithCoords,
     this.nominatimService,
+    this.title,
+    this.subtitle,
+    this.searchHint,
+    this.liveSearchGuide,
+    this.showStoreSuggestions = true,
+    this.initialLat,
+    this.initialLng,
   });
 
   @override
@@ -32,7 +50,13 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
   int _searchGeneration = 0;
   bool _isLoadingOsm = false;
   List<OsmPlaceResult> _osmResults = const [];
+  List<Map<String, dynamic>> _savedAddresses = const [];
   LatLng? _userLatLng;
+  LatLng? _mapCenterLatLng;
+  LatLng? _cameraTargetLatLng;
+  int _cameraMoveTick = 0;
+  bool _isResolvingMapPin = false;
+  bool _isLocatingGps = false;
 
   final List<Map<String, String>> _suggestions = [
     {
@@ -70,14 +94,101 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
   @override
   void initState() {
     super.initState();
+    _cameraTargetLatLng = _referenceLatLng;
+    _mapCenterLatLng = _referenceLatLng;
     _initUserPosition();
   }
 
-  Future<void> _initUserPosition() async {
-    final pos = await OsmNominatimService.tryGetKnownUserPosition();
-    if (pos != null && mounted) {
-      setState(() => _userLatLng = pos);
+  LatLng? get _referenceLatLng {
+    if (_userLatLng != null) return _userLatLng;
+    if (widget.initialLat != null &&
+        widget.initialLng != null &&
+        (widget.initialLat != 0 || widget.initialLng != 0)) {
+      return LatLng(widget.initialLat!, widget.initialLng!);
     }
+    return null;
+  }
+
+  Future<void> _initUserPosition() async {
+    if (!CustomerApiService.enableLocalFallback) {
+      OsmNominatimService.loadSavedAddresses().then((saved) {
+        if (!mounted) return;
+        setState(() {
+          _savedAddresses = saved.where((item) {
+            final label = (item['label'] ?? '').toString().trim();
+            final addr = (item['address'] ?? '').toString().trim();
+            return label.isNotEmpty || addr.isNotEmpty;
+          }).toList();
+        });
+      }).catchError((_) {});
+    }
+    final pos = await OsmNominatimService.requestAndGetUserPosition();
+    if (mounted && pos != null) {
+      setState(() {
+        _userLatLng = pos;
+        _mapCenterLatLng ??= pos;
+        _cameraTargetLatLng ??= pos;
+      });
+    }
+  }
+
+  Future<void> _useCurrentGpsLocation() async {
+    if (_isLocatingGps) return;
+    setState(() => _isLocatingGps = true);
+    final pos = await OsmNominatimService.requestAndGetUserPosition();
+    if (!mounted) return;
+    setState(() {
+      _isLocatingGps = false;
+      if (pos != null) {
+        _userLatLng = pos;
+        _mapCenterLatLng = pos;
+        _cameraTargetLatLng = pos;
+        _cameraMoveTick++;
+      }
+    });
+    if (pos == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Aktifkan GPS dan izinkan akses lokasi untuk memakai posisi saat ini.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _confirmMapPinLocation() async {
+    if (_isResolvingMapPin) return;
+    final target = _mapCenterLatLng ??
+        _cameraTargetLatLng ??
+        _referenceLatLng ??
+        const LatLng(
+          OsmNominatimService.defaultLat,
+          OsmNominatimService.defaultLng,
+        );
+    setState(() => _isResolvingMapPin = true);
+    final address =
+        await _nominatim.reverseGeocode(target.latitude, target.longitude);
+    if (!mounted) return;
+    setState(() => _isResolvingMapPin = false);
+    Navigator.of(context).pop();
+    _selectPlace(
+      address,
+      address,
+      lat: target.latitude,
+      lng: target.longitude,
+    );
+  }
+
+  void _submitTypedAddress(String rawValue) {
+    final typed = rawValue.trim();
+    if (typed.isEmpty) return;
+    Navigator.of(context).pop();
+    _selectPlace(
+      typed,
+      widget.showStoreSuggestions ? 'Lokasi ditentukan pengguna' : typed,
+      lat: _mapCenterLatLng?.latitude ?? _userLatLng?.latitude,
+      lng: _mapCenterLatLng?.longitude ?? _userLatLng?.longitude,
+    );
   }
 
   void _onSearchChanged(String rawValue) {
@@ -98,10 +209,11 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
     });
 
     _debounceTimer = Timer(const Duration(milliseconds: 450), () async {
+      final ref = _referenceLatLng;
       final results = await _nominatim.searchPlaces(
         query,
-        nearLat: _userLatLng?.latitude,
-        nearLng: _userLatLng?.longitude,
+        nearLat: ref?.latitude,
+        nearLng: ref?.longitude,
         limit: 6,
       );
       if (!mounted || currentGen != _searchGeneration) return;
@@ -370,9 +482,11 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: TextField(
               controller: _searchController,
+              textInputAction: TextInputAction.done,
               onChanged: _onSearchChanged,
+              onSubmitted: _submitTypedAddress,
               decoration: InputDecoration(
-                hintText: 'Ketik nama toko, pasar, jalan...',
+                hintText: widget.searchHint ?? 'Ketik nama toko, pasar, jalan...',
                 hintStyle: GoogleFonts.roboto(
                   fontSize: 12,
                   color: const Color(0xFF9CA3AF),
@@ -458,6 +572,105 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                 children: [
+                if (!isFallback && _searchController.text.trim().length < 2)
+                  Container(
+                    margin: const EdgeInsets.only(top: 8, bottom: 10),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF9F8FF),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE5DEFF)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.travel_explore_rounded,
+                          size: 20,
+                          color: Color(0xFF6B48FC),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            widget.liveSearchGuide ??
+                                'Ketik minimal 2 huruf nama pasar, toko, atau apotek untuk mencari lokasi asli lewat OpenStreetMap.',
+                            style: GoogleFonts.roboto(
+                              fontSize: 11.5,
+                              color: const Color(0xFF6B6680),
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (!isFallback && filteredSaved.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 4, left: 4),
+                    child: Text(
+                      'Alamat Tersimpan Anda',
+                      style: GoogleFonts.poppins(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF6B48FC),
+                      ),
+                    ),
+                  ),
+                  ...filteredSaved.map((saved) {
+                    final label = (saved['label'] ?? 'Alamat Tersimpan')
+                        .toString()
+                        .trim();
+                    final address = (saved['address'] ?? '').toString().trim();
+                    final lat = (saved['lat'] as num?)?.toDouble();
+                    final lng = (saved['lng'] as num?)?.toDouble();
+                    return Column(
+                      children: [
+                        ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 2),
+                          leading: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF2EFFF),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(Icons.bookmark_rounded,
+                                color: Color(0xFF6B48FC), size: 20),
+                          ),
+                          title: Text(
+                            label.isNotEmpty ? label : 'Alamat Tersimpan',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF17152B),
+                            ),
+                          ),
+                          subtitle: Text(
+                            address,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.roboto(
+                              fontSize: 11,
+                              color: const Color(0xFF6B6680),
+                            ),
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded,
+                              color: Color(0xFFC6BCFF)),
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            _selectPlace(
+                              label.isNotEmpty ? label : address,
+                              address,
+                              lat: lat,
+                              lng: lng,
+                            );
+                          },
+                        ),
+                        const Divider(color: Color(0xFFF3F0FF), height: 1),
+                      ],
+                    );
+                  }),
+                ],
                 ...filtered.map((place) {
                   return Column(
                     children: [
@@ -483,7 +696,9 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
                           ),
                         ),
                         subtitle: Text(
-                          '${place['category']} • ${place['distance']}',
+                          isFallback
+                              ? '${place['category']} • ${place['distance']}'
+                              : '${place['category']} • ${place['address']}',
                           style: GoogleFonts.roboto(
                             fontSize: 11,
                             color: const Color(0xFF6B6680),
@@ -495,7 +710,12 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
                           final selectedName = place['name']!;
                           final selectedAddress = place['address']!;
                           Navigator.of(context).pop();
-                          widget.onPlaceSelected(selectedName, selectedAddress);
+                          _selectPlace(
+                            selectedName,
+                            selectedAddress,
+                            lat: _userLatLng?.latitude,
+                            lng: _userLatLng?.longitude,
+                          );
                         },
                       ),
                       const Divider(color: Color(0xFFF3F0FF), height: 1),
@@ -590,9 +810,11 @@ class _PlacePickerBottomSheetState extends State<PlacePickerBottomSheet> {
                               color: Color(0xFFC6BCFF)),
                           onTap: () {
                             Navigator.of(context).pop();
-                            widget.onPlaceSelected(
+                            _selectPlace(
                               place.title,
                               place.formattedAddress,
+                              lat: place.lat,
+                              lng: place.lng,
                             );
                           },
                         ),

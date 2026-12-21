@@ -116,16 +116,9 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
 
     if (widget.initialFood != null) {
       final food = widget.initialFood!;
-      _selectedStoreId = food['storeId']?.toString();
-      _selectedMenuId = food['menuId']?.toString();
-      _currentFoodTitle = food['title'] as String? ?? _currentFoodTitle;
-      _currentFoodDesc = food['desc'] as String? ?? _currentFoodDesc;
-      _currentFoodImage = food['image'] as String? ?? _currentFoodImage;
-      _currentRestaurantName = food['resto'] as String? ?? _currentRestaurantName;
-      _itemPrice = food['priceInt'] as int? ??
-          (int.tryParse((food['price'] as String? ?? '').replaceAll(RegExp(r'[^0-9]'), '')) ?? 10000);
-      
-      // Jika dari favorite user memilih makanan, langsung tampilkan bottomsheet kustomisasi
+      _applyFoodSelection(food);
+      if (_cartQuantity <= 0) _cartQuantity = 1;
+
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _currentState == FlexFoodState.grid) {
           _openCustomizationSheet(food: food);
@@ -281,16 +274,7 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
 
   void _openCustomizationSheet({Map<String, dynamic>? food}) {
     if (food != null) {
-      _selectedStoreId = food['storeId']?.toString() ?? _selectedStoreId;
-      _selectedMenuId = food['menuId']?.toString() ?? _selectedMenuId;
-      _currentFoodTitle = food['title'] as String? ?? _currentFoodTitle;
-      _currentFoodDesc = food['desc'] as String? ?? _currentFoodDesc;
-      _currentFoodImage = food['image'] as String? ?? _currentFoodImage;
-      _currentRestaurantName = food['resto'] as String? ?? _currentRestaurantName;
-      _itemPrice = food['priceInt'] as int? ??
-          (int.tryParse((food['price'] as String? ?? '').replaceAll(RegExp(r'[^0-9]'), '')) ?? 10000);
-      
-      // Reset pilihan ke kondisi awal untuk item menu yang baru dipilih
+      _applyFoodSelection(food);
       _cartQuantity = 1;
       _spicyLevel = null;
       _extraEgg = false;
@@ -350,6 +334,22 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
               _currentState = FlexFoodState.restaurant;
             });
           },
+          onSelectRestaurant: (storeId, name) {
+            setState(() {
+              if (!CustomerApiService.enableLocalFallback &&
+                  storeId.isNotEmpty &&
+                  _selectedStoreId != null &&
+                  _selectedStoreId != storeId) {
+                _cartQuantity = 0;
+                _itemPrice = 0;
+                _currentFoodTitle = '';
+                _selectedMenuId = null;
+              }
+              if (storeId.isNotEmpty) _selectedStoreId = storeId;
+              _currentRestaurantName = name;
+              _currentState = FlexFoodState.restaurant;
+            });
+          },
         );
 
       case FlexFoodState.restaurant:
@@ -386,8 +386,7 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
           onOrderCreated: (id) {
             _activeOrderId = id;
           },
-          onBack: () =>
-              setState(() => _currentState = _previousState),
+          onBack: () => setState(() => _currentState = _previousState),
           onAddMoreItems: () =>
               setState(() => _currentState = FlexFoodState.restaurant),
           onPlaceOrder: () {
@@ -439,8 +438,7 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
       case FlexFoodState.tracking:
         return FoodTrackingView(
           orderId: _activeOrderId,
-          onBack: () =>
-              setState(() => _currentState = FlexFoodState.checkout),
+          onBack: () => setState(() => _currentState = FlexFoodState.checkout),
           restaurantName: _currentRestaurantName,
           foodTitle: _currentFoodTitle,
           cartQuantity: _cartQuantity,

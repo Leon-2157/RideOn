@@ -47,22 +47,17 @@ class OsmPlaceResult {
 }
 
 /// Service bersama untuk pencarian alamat & tempat via OpenStreetMap Nominatim
-/// serta pembacaan alamat tersimpan pengguna dari RideOn API.
-///
-/// Mengikuti kebijakan penggunaan Nominatim:
-/// - Mengirim header `User-Agent` aplikasi yang valid
-/// - Timeout ketat agar UI tetap responsif saat jaringan lambat
-/// - Cache in-memory untuk menghindari request berulang pada query yang sama
+/// serta pembacaan alamat tersimpan pengguna dari REST API / SharedPreferences.
 class OsmNominatimService {
   static final OsmNominatimService instance = OsmNominatimService();
 
   static const String _userAgent =
       'RideOnCustomerApp/1.0 (https://github.com/Leon-2157/RideOn)';
   static const int _maxCacheEntries = 60;
+  static const String _kSavedAddressesKey = 'customer_saved_addresses_json';
 
-  // Fallback referensi koordinat area operasional awal (Lhokseumawe / Dewantara)
-  static const double defaultLat = 5.2472;
-  static const double defaultLng = 97.0261;
+  static const double defaultLat = -2.5;
+  static const double defaultLng = 118.0;
 
   final Future<String> Function(Uri uri)? httpGetOverride;
   final Map<String, List<OsmPlaceResult>> _cache = {};
@@ -145,6 +140,35 @@ class OsmNominatimService {
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Reverse geocoding koordinat menjadi nama jalan/lokasi via OpenStreetMap Nominatim.
+  Future<String> reverseGeocode(double lat, double lng) async {
+    final fallback =
+        'Titik Peta (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)})';
+    final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+      'lat': lat.toString(),
+      'lon': lng.toString(),
+      'format': 'jsonv2',
+      'addressdetails': '1',
+      'accept-language': 'id',
+    });
+    try {
+      final rawBody = await _performGet(uri);
+      final decoded = jsonDecode(rawBody);
+      if (decoded is Map<String, dynamic>) {
+        final displayName = (decoded['display_name'] as String? ?? '').trim();
+        if (displayName.isNotEmpty) {
+          final parsed = _parseTitleAndSubtitle(decoded, displayName);
+          if (parsed.$2.isNotEmpty &&
+              parsed.$1.toLowerCase() != parsed.$2.toLowerCase()) {
+            return '${parsed.$1}, ${parsed.$2}';
+          }
+          return parsed.$1;
+        }
+      }
+    } catch (_) {}
+    return fallback;
   }
 
   Future<String> _performGet(Uri uri) async {
@@ -236,6 +260,43 @@ class OsmNominatimService {
     return (title, subtitleParts.join(', '));
   }
 
+  static bool _hasRequestedGpsThisSession = false;
+
+  /// Mengambil koordinat GPS real-time dengan permintaan izin lokasi (1x per sesi)
+  /// jika izin sebelumnya belum diputuskan (denied).
+  static Future<LatLng?> requestAndGetUserPosition() async {
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) return null;
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied && !_hasRequestedGpsThisSession) {
+        _hasRequestedGpsThisSession = true;
+        permission = await Geolocator.requestPermission();
+      }
+
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        return null;
+      }
+
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null) {
+        return LatLng(lastKnown.latitude, lastKnown.longitude);
+      }
+
+      final current = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 5),
+        ),
+      );
+      return LatLng(current.latitude, current.longitude);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Mengambil koordinat terakhir/saat ini hanya jika izin lokasi sudah diberikan
   /// (tidak memicu dialog izin lokasi secara mendadak saat user membuka search).
   static Future<LatLng?> tryGetKnownUserPosition() async {
@@ -266,31 +327,41 @@ class OsmNominatimService {
     }
   }
 
-  /// Memuat alamat tersimpan pengguna dari RideOn API (`GET /v1/auth/addresses`)
-  /// dengan fallback aman ke SharedPreferences lokal.
-  static Future<List<Map<String, dynamic>>> loadSavedAddresses() async {
-    final results = <Map<String, dynamic>>[];
+  static Future<void> saveCachedAddresses(
+    List<Map<String, dynamic>> items,
+  ) async {
     try {
-      final api = CustomerApiService();
-      if (api.hasSession) {
-        final remote = await api.getAddresses();
-        results.addAll(remote);
-      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kSavedAddressesKey, jsonEncode(items));
     } catch (_) {}
+  }
 
-    if (results.isEmpty) {
+  /// Memuat alamat tersimpan pengguna dari REST API (`/v1/auth/addresses`)
+  /// dengan cache/fallback lokal di SharedPreferences.
+  static Future<List<Map<String, dynamic>>> loadSavedAddresses() async {
+    final api = CustomerApiService();
+    if (api.hasSession && !CustomerApiService.enableLocalFallback) {
       try {
-        final prefs = await SharedPreferences.getInstance();
-        final raw = prefs.getString('rideon_local_saved_address');
-        if (raw != null && raw.isNotEmpty) {
-          final parsed = jsonDecode(raw);
-          if (parsed is Map<String, dynamic> &&
-              (parsed['address'] as String? ?? '').isNotEmpty) {
-            results.add(parsed);
-          }
-        }
+        final addrs = await api.getSavedAddresses();
+        final mapped = addrs.map((a) => a.toJson()).toList();
+        await saveCachedAddresses(mapped);
+        return mapped;
       } catch (_) {}
     }
-    return results;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kSavedAddressesKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          return decoded
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return <Map<String, dynamic>>[];
   }
 }

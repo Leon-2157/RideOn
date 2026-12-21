@@ -11,7 +11,7 @@ class WisataSectionLogic {
       imageAsset: AppAssets.wisataRinjani,
       isBestseller: true,
       lat: -8.4113,
-      lng: 116.4573,
+      lng: 116.4574,
     ),
     WisataItemModel(
       title: 'Ranu Kumbolo',
@@ -19,8 +19,8 @@ class WisataSectionLogic {
           'Pesona magis Ranu Kumbolo menantimu! Bebaskan penatmu dan nikmati syahdunya berkemah di surga Semeru. Siapkan ranselmu dan rencanakan pendakianmu sekarang',
       imageAsset: AppAssets.wisataRanuKumbolo,
       isBestseller: true,
-      lat: -8.0468,
-      lng: 112.9193,
+      lat: -8.0510,
+      lng: 112.9219,
     ),
     WisataItemModel(
       title: 'Banda Neira',
@@ -29,7 +29,7 @@ class WisataSectionLogic {
       imageAsset: AppAssets.wisataBandaNeira,
       isBestseller: true,
       lat: -4.5256,
-      lng: 129.8981,
+      lng: 129.8992,
     ),
   ];
 

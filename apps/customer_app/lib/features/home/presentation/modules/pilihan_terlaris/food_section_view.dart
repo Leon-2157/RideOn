@@ -29,10 +29,56 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
   @override
   void initState() {
     super.initState();
-    _items = List<FoodItemModel>.from(
-      widget.items ?? FoodSectionLogic.defaultItems,
-    );
-    _loadLiveMenus();
+    if (widget.items != null) {
+      _items = List<FoodItemModel>.from(widget.items!);
+    } else if (CustomerApiService.enableLocalFallback) {
+      _items = List<FoodItemModel>.from(FoodSectionLogic.defaultItems);
+    } else {
+      _items = [];
+      _isLoading = true;
+      CustomerApiService.favoriteChangeNotifier.addListener(_onFavoritesChanged);
+      _loadLiveMenus();
+    }
+  }
+
+  @override
+  void dispose() {
+    CustomerApiService.favoriteChangeNotifier
+        .removeListener(_onFavoritesChanged);
+    super.dispose();
+  }
+
+  void _onFavoritesChanged() {
+    if (!mounted || widget.items != null || CustomerApiService.enableLocalFallback) {
+      return;
+    }
+    if (_items.isEmpty) {
+      _loadLiveMenus();
+    } else {
+      _syncFavoriteStates();
+    }
+  }
+
+  Future<void> _syncFavoriteStates() async {
+    try {
+      final favs = await CustomerApiService().getFavorites();
+      final favByMenuId = <String, String>{};
+      for (final f in favs) {
+        if (f.targetType == 'MENU' && f.menuId.isNotEmpty) {
+          favByMenuId[f.menuId] = f.id;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _items = _items.map((item) {
+          final favId = favByMenuId[item.menuId] ?? '';
+          return item.copyWith(
+            isFavorite: favId.isNotEmpty,
+            favoriteId: favId,
+          );
+        }).toList();
+      });
+    } catch (_) {}
   }
 
   Future<void> _loadLiveMenus() async {
@@ -40,28 +86,48 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
     try {
       final api = CustomerApiService();
       final menus = await api.getPublicMenus();
-      if (!mounted || menus.isEmpty) return;
-      final defaultAssets = FoodSectionLogic.defaultItems;
+      final favByMenuId = <String, String>{};
+      try {
+        final favs = await api.getFavorites();
+        for (final f in favs) {
+          if (f.targetType == 'MENU' && f.menuId.isNotEmpty) {
+            favByMenuId[f.menuId] = f.id;
+          }
+        }
+      } catch (_) {}
+      if (!mounted) return;
       setState(() {
-        _items = List.generate(menus.length.clamp(0, 12), (i) {
-          final m = menus[i];
+        _isLoading = false;
+        _items = menus.take(12).map((m) {
           final formatted = m.price
               .toString()
               .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (x) => '${x[1]}.');
+          final favId = favByMenuId[m.id] ?? '';
           return FoodItemModel(
-            id: m.id,
+            menuId: m.id,
+            storeId: m.storeId,
             title: m.name,
             description: m.storeName.isNotEmpty ? m.storeName : m.description,
+            storeName: m.storeName,
+            category: m.category,
             price: 'Rp $formatted',
-            imageAsset: m.photoUrl.isNotEmpty
-                ? api.resolveUrl(m.photoUrl)
-                : defaultAssets[i % defaultAssets.length].imageAsset,
+            priceInt: m.price,
+            imageAsset: m.photoUrl,
+            customizationJson: m.customizationJson,
             rating: m.ratingAvg.toStringAsFixed(1),
-            isFavorite: false,
+            isFavorite: favId.isNotEmpty,
+            favoriteId: favId,
+            storeLat: m.storeLat,
+            storeLng: m.storeLng,
           );
-        });
+        }).toList();
       });
-    } catch (_) {}
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+      });
+    }
   }
 
   @override
@@ -72,21 +138,53 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
     }
   }
 
-  void _toggleFavorite(int index) {
+  Future<void> _toggleFavorite(int index) async {
     final current = _items[index];
-    final nextFav = !current.isFavorite;
+    final previousFav = current.isFavorite;
+    final previousFavId = current.favoriteId;
+    final nextFav = !previousFav;
     setState(() {
       _items[index] = current.copyWith(isFavorite: nextFav);
     });
-    final menuId = current.id ?? '';
+
+    if (CustomerApiService.enableLocalFallback) return;
     final api = CustomerApiService();
-    if (api.hasSession && menuId.isNotEmpty) {
-      if (nextFav) {
-        api
-            .addFavorite(targetType: 'MENU', menuId: menuId)
-            .then<void>((_) {}, onError: (_) {});
-      } else {
-        api.deleteFavorite(menuId).then<void>((_) {}, onError: (_) {});
+    try {
+      if (nextFav &&
+          (current.menuId.isNotEmpty || current.storeId.isNotEmpty)) {
+        final res = await api.addFavorite(
+          targetType: current.menuId.isNotEmpty ? 'MENU' : 'STORE',
+          menuId: current.menuId.isNotEmpty ? current.menuId : null,
+          storeId: current.storeId.isNotEmpty ? current.storeId : null,
+        );
+        final createdId = (res['id'] ?? '').toString();
+        if (mounted && createdId.isNotEmpty && index < _items.length) {
+          setState(() {
+            _items[index] = _items[index].copyWith(favoriteId: createdId);
+          });
+        }
+      } else if (!nextFav && previousFavId.isNotEmpty) {
+        await api.deleteFavorite(previousFavId);
+        if (mounted && index < _items.length) {
+          setState(() {
+            _items[index] = _items[index].copyWith(favoriteId: '');
+          });
+        }
+      }
+    } catch (_) {
+      if (mounted && index < _items.length) {
+        setState(() {
+          _items[index] = _items[index].copyWith(
+            isFavorite: previousFav,
+            favoriteId: previousFavId,
+          );
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal memperbarui favorit, silakan coba lagi.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
       }
     }
   }
@@ -149,11 +247,18 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
             ],
           ),
         ),
-
-        // List horizontal kartu makanan
-        SizedBox(
-          height: 176,
-          child: ListView.separated(
+        if (_isLoading)
+          const SizedBox(
+            height: 176,
+            child: Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFF6B48FC),
+              ),
+            ),
+          )
+        else if (_items.isEmpty)
+          Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Container(
               width: double.infinity,

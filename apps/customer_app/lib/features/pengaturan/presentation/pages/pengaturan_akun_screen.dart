@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 
 import 'ubah_profil_screen.dart';
@@ -106,6 +107,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
           _email = u.email.isNotEmpty ? u.email : 'Belum ditambahkan';
           _isEmailAdded = u.email.isNotEmpty;
           _isEmailVerified = u.email.isNotEmpty;
+          _hasPassword = u.hasPassword;
           if (u.avatarUrl.isNotEmpty) {
             _photoUrl = api.resolveUrl(u.avatarUrl);
           }
@@ -128,16 +130,6 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
         }
         if (user.photoURL != null && user.photoURL!.isNotEmpty) {
           setState(() => _photoUrl = user.photoURL);
-        }
-        final email = (user.email ?? '').trim();
-        if (email.isNotEmpty &&
-            !email.endsWith('@rideon.id') &&
-            user.emailVerified) {
-          setState(() {
-            _email = email;
-            _isEmailAdded = true;
-            _isEmailVerified = true;
-          });
         }
       }
     } catch (_) {}

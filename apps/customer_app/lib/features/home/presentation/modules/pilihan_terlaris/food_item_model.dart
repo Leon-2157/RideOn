@@ -1,6 +1,7 @@
 /// Model data satu item makanan/minuman di section Pilihan Terlaris.
 class FoodItemModel {
-  final String? id;
+  final String menuId;
+  final String storeId;
   final String title;
   final String description;
   final String storeName;
@@ -16,7 +17,8 @@ class FoodItemModel {
   final double storeLng;
 
   const FoodItemModel({
-    this.id,
+    this.menuId = '',
+    this.storeId = '',
     required this.title,
     required this.description,
     this.storeName = '',
@@ -33,7 +35,8 @@ class FoodItemModel {
   });
 
   FoodItemModel copyWith({
-    String? id,
+    String? menuId,
+    String? storeId,
     String? title,
     String? description,
     String? storeName,
@@ -49,7 +52,8 @@ class FoodItemModel {
     double? storeLng,
   }) {
     return FoodItemModel(
-      id: id ?? this.id,
+      menuId: menuId ?? this.menuId,
+      storeId: storeId ?? this.storeId,
       title: title ?? this.title,
       description: description ?? this.description,
       storeName: storeName ?? this.storeName,
@@ -66,16 +70,28 @@ class FoodItemModel {
     );
   }
 
-  /// Factory untuk integrasi REST API:
-  factory FoodItemModel.fromJson(Map<String, dynamic> json) => FoodItemModel(
-        id: json['id'] as String?,
-        title: json['name'] as String? ?? '',
-        description: json['description'] as String? ?? '',
-        price: json['formatted_price'] as String? ?? '',
-        imageAsset: json['image_url'] as String? ?? '',
-        rating: json['rating'] as String? ?? '4.9',
-        isFavorite: json['is_favorite'] as bool? ?? false,
-      );
+  factory FoodItemModel.fromJson(Map<String, dynamic> json) {
+    final priceVal = (json['price'] as num?)?.toInt() ?? 0;
+    final formattedPrice = (json['formatted_price'] as String?) ??
+        'Rp ${priceVal.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]}.')}';
+    return FoodItemModel(
+      menuId: (json['id'] ?? json['menu_id'] ?? '').toString(),
+      storeId: (json['store_id'] ?? '').toString(),
+      title: (json['name'] ?? '').toString(),
+      description: (json['description'] ?? '').toString(),
+      storeName: (json['store_name'] ?? '').toString(),
+      category: (json['category'] ?? 'Makanan').toString(),
+      price: formattedPrice,
+      priceInt: priceVal,
+      imageAsset: (json['image_url'] ?? json['photo_url'] ?? '').toString(),
+      customizationJson: (json['customization_json'] ?? '').toString(),
+      rating: (json['rating'] ?? json['rating_avg'] ?? '4.9').toString(),
+      isFavorite: json['is_favorite'] == true,
+      favoriteId: (json['favorite_id'] ?? '').toString(),
+      storeLat: (json['store_lat'] as num?)?.toDouble() ?? 0,
+      storeLng: (json['store_lng'] as num?)?.toDouble() ?? 0,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'menu_id': menuId,

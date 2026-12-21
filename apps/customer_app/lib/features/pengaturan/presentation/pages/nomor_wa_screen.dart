@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/services/customer_api_service.dart';
 import '../../../auth/data/auth_service.dart';
 import '../../../auth/data/wa_gateway_service.dart';
@@ -212,16 +213,23 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
 
     try {
       final api = CustomerApiService();
-      if (!api.hasSession) {
+      if (_requiresPassword &&
+          api.hasSession &&
+          !CustomerApiService.enableLocalFallback) {
+        final verified = await api.verifyPassword(password);
+        if (!verified) {
+          throw 'Kata sandi akun yang Anda masukkan salah.';
+        }
+      } else if (_requiresPassword && !api.hasSession) {
         final user = FirebaseAuth.instance.currentUser;
         if (user == null) {
           throw 'Sesi login tidak aktif. Silakan masuk kembali.';
         }
 
-        // Verifikasi kecocokan kata sandi akun ke Firebase Authentication
-        String authEmail = user.email ?? '';
+        String authEmail = user.email ?? api.cachedUserEmail ?? '';
         if (authEmail.isEmpty) {
-          final registeredPhone = _authService.normalizePhoneNumber(widget.currentPhone);
+          final registeredPhone =
+              _authService.normalizePhoneNumber(_effectiveCurrentPhone);
           final cleanDigits = registeredPhone.replaceAll('+', '');
           authEmail = '$cleanDigits@rideon.id';
         }
@@ -359,8 +367,11 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
       }
 
       final api = CustomerApiService();
-      if (api.hasSession) {
-        await api.updateProfile(phone: _targetNormalizedPhone);
+      if (api.hasSession && !CustomerApiService.enableLocalFallback) {
+        await api.updateProfile(
+          phone: _targetNormalizedPhone,
+          currentPassword: _requiresPassword ? _passwordController.text : null,
+        );
       }
       try {
         final prefs = await SharedPreferences.getInstance();

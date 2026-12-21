@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../aktivitas/presentation/pages/aktivitas_screen.dart';
-import '../../../../core/services/app_update_service.dart';
 import '../../../../core/services/customer_api_service.dart';
 import '../../../auth/presentation/pages/login_screen.dart';
 import '../../../chat/presentation/pages/chat_screen.dart';
@@ -61,27 +60,62 @@ class _MainScreenState extends State<MainScreen> {
     CustomerApiService.unauthorizedSessionNotifier
         .addListener(_onUnauthorizedSession);
     _loadUserData(notify: false);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) AppUpdateService().checkAndPromptUpdate(context);
-    });
   }
 
-  void _loadUserData() {
+  @override
+  void dispose() {
+    CustomerApiService.unauthorizedSessionNotifier
+        .removeListener(_onUnauthorizedSession);
+    super.dispose();
+  }
+
+  void _onUnauthorizedSession() {
+    _handleUnauthorizedSession();
+  }
+
+  Future<void> _handleUnauthorizedSession() async {
+    if (_isRedirectingUnauthorized || !mounted) return;
+    _isRedirectingUnauthorized = true;
+    await CustomerApiService().logout();
+    try {
+      await FirebaseAuth.instance.signOut();
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
+  }
+
+  void _loadUserData({bool notify = true}) {
     final api = CustomerApiService();
     if (api.hasSession) {
-      _userName = api.cachedUserName ?? _userName;
+      final nextName = api.cachedUserName ?? _userName;
       final cachedAvt = api.cachedAvatarUrl;
-      if (cachedAvt != null && cachedAvt.isNotEmpty) {
-        _photoUrl = api.resolveUrl(cachedAvt);
+      final nextPhoto = (cachedAvt != null && cachedAvt.isNotEmpty)
+          ? api.resolveUrl(cachedAvt)
+          : _photoUrl;
+      if (notify && mounted) {
+        setState(() {
+          _userName = nextName;
+          _photoUrl = nextPhoto;
+        });
+      } else {
+        _userName = nextName;
+        _photoUrl = nextPhoto;
       }
       api.getMe().then<void>((u) {
         if (!mounted) return;
         setState(() {
           _userName = u.name;
           _photoUrl =
-              u.avatarUrl.isNotEmpty ? api.resolveUrl(u.avatarUrl) : _photoUrl;
+              u.avatarUrl.isNotEmpty ? api.resolveUrl(u.avatarUrl) : null;
         });
-      }).catchError((_) {});
+      }).catchError((Object err) {
+        if (err is CustomerApiException && err.statusCode == 401) {
+          _handleUnauthorizedSession();
+        }
+      });
       return;
     }
 
@@ -96,7 +130,7 @@ class _MainScreenState extends State<MainScreen> {
         } else {
           _userName = user.displayName;
           _photoUrl = user.photoURL;
-        });
+        }
       }
     } catch (_) {}
   }

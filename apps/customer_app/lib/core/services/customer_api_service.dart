@@ -7,6 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/customer_models.dart';
 
+part 'customer_api_catalog_ext.dart';
+part 'customer_api_orders_ext.dart';
+
 class CustomerApiException implements Exception {
   final String message;
   final int? statusCode;
@@ -40,7 +43,14 @@ class CustomerApiService {
   static const String _kUserEmail = 'customer_user_email';
   static const String _kUserPhone = 'customer_user_phone';
   static const String _kAvatarUrl = 'customer_avatar_url';
+  static const String _kHasPassword = 'customer_has_password';
+  static const String _kGuestFavoritesKey = 'customer_guest_favorites_json';
   static const Duration _timeout = Duration(seconds: 10);
+
+  static final ValueNotifier<int> favoriteChangeNotifier =
+      ValueNotifier<int>(0);
+  static final ValueNotifier<int> unauthorizedSessionNotifier =
+      ValueNotifier<int>(0);
 
   http.Client? clientOverride;
   String? _resolvedBaseUrl;
@@ -50,6 +60,8 @@ class CustomerApiService {
   String? _userEmail;
   String? _userPhone;
   String? _avatarUrl;
+  bool _hasPassword = true;
+  bool _isSyncingGuestFavorites = false;
 
   bool get hasSession => (_token ?? '').isNotEmpty;
   String? get cachedUserId => _userId;
@@ -57,10 +69,13 @@ class CustomerApiService {
   String? get cachedUserEmail => _userEmail;
   String? get cachedUserPhone => _userPhone;
   String? get cachedAvatarUrl => _avatarUrl;
+  bool get cachedHasPassword => _hasPassword;
 
   List<String> get _baseCandidates {
+    if (_envBaseUrl.isNotEmpty) {
+      return [_envBaseUrl];
+    }
     final list = <String>[];
-    if (_envBaseUrl.isNotEmpty) list.add(_envBaseUrl);
     if (_resolvedBaseUrl != null && !list.contains(_resolvedBaseUrl)) {
       list.add(_resolvedBaseUrl!);
     }
@@ -71,10 +86,18 @@ class CustomerApiService {
   }
 
   String resolveUrl(String path) {
-    if (path.isEmpty || path.startsWith('http')) return path;
-    final base = _resolvedBaseUrl ??
-        (_envBaseUrl.isNotEmpty ? _envBaseUrl : _fallbackUrls.first);
-    return path.startsWith('/') ? '$base$path' : '$base/$path';
+    final trimmed = path.trim();
+    if (trimmed.isEmpty ||
+        trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('assets/') ||
+        trimmed.startsWith('data:image')) {
+      return trimmed;
+    }
+    final base = _envBaseUrl.isNotEmpty
+        ? _envBaseUrl
+        : (_resolvedBaseUrl ?? _fallbackUrls.first);
+    return trimmed.startsWith('/') ? '$base$trimmed' : '$base/$trimmed';
   }
 
   /// Resets in-memory state and optionally injects a mock `http.Client` for tests.
@@ -87,16 +110,20 @@ class CustomerApiService {
     _userEmail = null;
     _userPhone = null;
     _avatarUrl = null;
+    _hasPassword = true;
   }
 
   Future<void> restoreSession() async {
-    final prefs = await SharedPreferences.getInstance();
-    _token = prefs.getString(_kToken);
-    _userId = prefs.getString(_kUserId);
-    _userName = prefs.getString(_kUserName);
-    _userEmail = prefs.getString(_kUserEmail);
-    _userPhone = prefs.getString(_kUserPhone);
-    _avatarUrl = prefs.getString(_kAvatarUrl);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _token = prefs.getString(_kToken);
+      _userId = prefs.getString(_kUserId);
+      _userName = prefs.getString(_kUserName);
+      _userEmail = prefs.getString(_kUserEmail);
+      _userPhone = prefs.getString(_kUserPhone);
+      _avatarUrl = prefs.getString(_kAvatarUrl);
+      _hasPassword = prefs.getBool(_kHasPassword) ?? true;
+    } catch (_) {}
   }
 
   Future<String?> getToken() async {
@@ -109,21 +136,27 @@ class CustomerApiService {
     String? token,
     required CustomerUser user,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
     if (token != null && token.isNotEmpty) {
       _token = token;
-      await prefs.setString(_kToken, token);
     }
     _userId = user.id;
     _userName = user.name;
     _userEmail = user.email;
     _userPhone = user.phone;
     _avatarUrl = user.avatarUrl;
-    await prefs.setString(_kUserId, user.id);
-    await prefs.setString(_kUserName, user.name);
-    await prefs.setString(_kUserEmail, user.email);
-    await prefs.setString(_kUserPhone, user.phone);
-    await prefs.setString(_kAvatarUrl, user.avatarUrl);
+    _hasPassword = user.hasPassword;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (token != null && token.isNotEmpty) {
+        await prefs.setString(_kToken, token);
+      }
+      await prefs.setString(_kUserId, user.id);
+      await prefs.setString(_kUserName, user.name);
+      await prefs.setString(_kUserEmail, user.email);
+      await prefs.setString(_kUserPhone, user.phone);
+      await prefs.setString(_kAvatarUrl, user.avatarUrl);
+      await prefs.setBool(_kHasPassword, user.hasPassword);
+    } catch (_) {}
   }
 
   Future<void> logout() async {
@@ -133,17 +166,21 @@ class CustomerApiService {
     _userEmail = null;
     _userPhone = null;
     _avatarUrl = null;
-    final prefs = await SharedPreferences.getInstance();
-    for (final k in const [
-      _kToken,
-      _kUserId,
-      _kUserName,
-      _kUserEmail,
-      _kUserPhone,
-      _kAvatarUrl,
-    ]) {
-      await prefs.remove(k);
-    }
+    _hasPassword = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final k in const [
+        _kToken,
+        _kUserId,
+        _kUserName,
+        _kUserEmail,
+        _kUserPhone,
+        _kAvatarUrl,
+        _kHasPassword,
+      ]) {
+        await prefs.remove(k);
+      }
+    } catch (_) {}
   }
 
   Future<Map<String, String>> _headers() async {
@@ -156,8 +193,13 @@ class CustomerApiService {
   }
 
   Map<String, dynamic> _decodeJson(http.Response res) {
-    final decoded =
-        res.body.isNotEmpty ? jsonDecode(res.body) : <String, dynamic>{};
+    dynamic decoded;
+    try {
+      decoded =
+          res.body.isNotEmpty ? jsonDecode(res.body) : <String, dynamic>{};
+    } catch (_) {
+      throw CustomerApiException('HTTP ${res.statusCode}', res.statusCode);
+    }
     final map = decoded is Map<String, dynamic>
         ? decoded
         : <String, dynamic>{'data': decoded};
@@ -217,7 +259,14 @@ class CustomerApiService {
         } finally {
           if (clientOverride == null) client.close();
         }
-      } on CustomerApiException {
+      } on CustomerApiException catch (e) {
+        if (e.statusCode == 401 &&
+            hasSession &&
+            path != '/v1/auth/login' &&
+            path != '/v1/auth/verify-password') {
+          await logout();
+          unauthorizedSessionNotifier.value++;
+        }
         rethrow;
       } catch (e) {
         lastErr = e;
@@ -241,6 +290,7 @@ class CustomerApiService {
       data['user'] as Map<String, dynamic>? ?? {},
     );
     await _persistSession(token: token, user: user);
+    unawaited(syncGuestFavoritesToServer());
     return (token: token, user: user);
   }
 
@@ -265,6 +315,7 @@ class CustomerApiService {
       data['user'] as Map<String, dynamic>? ?? {},
     );
     await _persistSession(token: token, user: user);
+    unawaited(syncGuestFavoritesToServer());
     return (token: token, user: user);
   }
 
@@ -292,6 +343,7 @@ class CustomerApiService {
       data['user'] as Map<String, dynamic>? ?? {},
     );
     await _persistSession(token: token, user: user);
+    unawaited(syncGuestFavoritesToServer());
     return (token: token, user: user);
   }
 
@@ -309,7 +361,7 @@ class CustomerApiService {
     String? phone,
     String? email,
     String? avatarUrl,
-    String? fcmToken,
+    String? currentPassword,
   }) async {
     final body = <String, dynamic>{};
     if (name != null && name.trim().isNotEmpty) body['name'] = name.trim();
@@ -318,8 +370,8 @@ class CustomerApiService {
     if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
       body['avatar_url'] = avatarUrl.trim();
     }
-    if (fcmToken != null && fcmToken.trim().isNotEmpty) {
-      body['fcm_token'] = fcmToken.trim();
+    if (currentPassword != null && currentPassword.isNotEmpty) {
+      body['current_password'] = currentPassword;
     }
     final data = await _requestJson('PATCH', '/v1/auth/me', body: body);
     final user = CustomerUser.fromJson(
@@ -329,16 +381,27 @@ class CustomerApiService {
     return user;
   }
 
-  Future<void> updateFcmToken(String fcmToken) async {
-    if (!hasSession || fcmToken.trim().isEmpty) return;
-    await _requestJson(
-      'PATCH',
-      '/v1/auth/me',
-      body: {'fcm_token': fcmToken.trim()},
+  Future<bool> verifyPassword(String password) async {
+    final data = await _requestJson(
+      'POST',
+      '/v1/auth/verify-password',
+      body: {'password': password},
     );
+    return data['verified'] == true;
   }
 
-  Future<void> changePassword({
+  Future<bool> updateFcmToken(String fcmToken) async {
+    final trimmed = fcmToken.trim();
+    if (!hasSession || trimmed.isEmpty) return false;
+    try {
+      await _requestJson('PATCH', '/v1/auth/me', body: {'fcm_token': trimmed});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> updatePassword({
     required String currentPassword,
     required String newPassword,
   }) async {
@@ -350,34 +413,46 @@ class CustomerApiService {
         'new_password': newPassword,
       },
     );
+    _hasPassword = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kHasPassword, true);
+    } catch (_) {}
   }
 
-  Future<List<Map<String, dynamic>>> getAddresses() async {
+  Future<List<SavedAddress>> getSavedAddresses() async {
     final data = await _requestJson('GET', '/v1/auth/addresses');
-    final raw = data['addresses'] as List? ?? const [];
-    return raw.whereType<Map<String, dynamic>>().toList();
+    final list = data['addresses'] as List? ?? const [];
+    return list
+        .whereType<Map>()
+        .map((e) => SavedAddress.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
   }
 
-  Future<Map<String, dynamic>> saveAddress({
-    String? id,
+  Future<SavedAddress> saveAddress({
     required String label,
     required String address,
-    required double lat,
-    required double lng,
     String note = '',
-    bool isPrimary = true,
+    double lat = 0,
+    double lng = 0,
+    bool isDefault = false,
   }) async {
-    final body = <String, dynamic>{
-      'label': label,
-      'address': address,
-      'lat': lat,
-      'lng': lng,
-      'note': note,
-      'is_primary': isPrimary,
-    };
-    if (id != null && id.isNotEmpty) body['id'] = id;
-    final data = await _requestJson('POST', '/v1/auth/addresses', body: body);
-    return data['address'] as Map<String, dynamic>? ?? data;
+    final data = await _requestJson(
+      'POST',
+      '/v1/auth/addresses',
+      body: {
+        'label': label.trim(),
+        'address': address.trim(),
+        'note': note.trim(),
+        'lat': lat,
+        'lng': lng,
+        'is_default': isDefault,
+      },
+    );
+    final map = data['address'] is Map
+        ? Map<String, dynamic>.from(data['address'] as Map)
+        : data;
+    return SavedAddress.fromJson(map);
   }
 
   Future<void> deleteAddress(String id) async {
@@ -411,7 +486,7 @@ class CustomerApiService {
 
   Future<String> uploadFile(
     String filePath, {
-    String category = 'customer_avatar',
+    String category = 'profil',
   }) async {
     final token = await getToken();
     final candidates =
@@ -442,271 +517,4 @@ class CustomerApiService {
     }
     throw CustomerApiException('Gagal mengunggah berkas ($lastErr)');
   }
-
-  Future<List<PublicStore>> getStores() async {
-    final data = await _requestJson('GET', '/v1/stores');
-    final raw = data['stores'] as List? ?? const [];
-    return raw
-        .whereType<Map<String, dynamic>>()
-        .map(PublicStore.fromJson)
-        .toList();
-  }
-
-  Future<PublicStore> getStoreDetail(String storeId) async {
-    final data = await _requestJson('GET', '/v1/stores/$storeId');
-    final map = data['store'] as Map<String, dynamic>? ?? data;
-    return PublicStore.fromJson(map);
-  }
-
-  Future<List<PublicMenuItem>> getPublicMenus({
-    String? query,
-    String? category,
-    String? storeId,
-  }) async {
-    final params = <String, String>{};
-    if (query != null && query.trim().isNotEmpty) params['q'] = query.trim();
-    if (category != null && category.trim().isNotEmpty) {
-      params['category'] = category.trim();
-    }
-    if (storeId != null && storeId.trim().isNotEmpty) {
-      params['store_id'] = storeId.trim();
-    }
-    final q = Uri(queryParameters: params).query;
-    final path = q.isNotEmpty ? '/v1/menus?$q' : '/v1/menus';
-    final data = await _requestJson('GET', path);
-    final raw = data['menus'] as List? ?? const [];
-    return raw
-        .whereType<Map<String, dynamic>>()
-        .map(PublicMenuItem.fromJson)
-        .toList();
-  }
-
-  Future<List<PromotionItem>> getPromotions() async {
-    final data = await _requestJson('GET', '/v1/promotions');
-    final raw = data['promotions'] as List? ?? const [];
-    return raw
-        .whereType<Map<String, dynamic>>()
-        .map(PromotionItem.fromJson)
-        .toList();
-  }
-
-  Future<List<UserFavorite>> getFavorites({String? userId}) async {
-    final uid = userId ?? _userId;
-    final path = (uid != null && uid.isNotEmpty)
-        ? '/v1/favorites?user_id=$uid'
-        : '/v1/favorites';
-    final data = await _requestJson('GET', path);
-    final raw = data['favorites'] as List? ?? const [];
-    return raw
-        .whereType<Map<String, dynamic>>()
-        .map(UserFavorite.fromJson)
-        .toList();
-  }
-
-  Future<Map<String, dynamic>> addFavorite({
-    required String targetType,
-    String? storeId,
-    String? menuId,
-  }) {
-    final body = <String, dynamic>{'target_type': targetType};
-    if (_userId != null && _userId!.isNotEmpty) body['user_id'] = _userId;
-    if (storeId != null && storeId.isNotEmpty) body['store_id'] = storeId;
-    if (menuId != null && menuId.isNotEmpty) body['menu_id'] = menuId;
-    return _requestJson('POST', '/v1/favorites', body: body);
-  }
-
-  Future<void> deleteFavorite(String favoriteId) async {
-    await _requestJson('DELETE', '/v1/favorites/$favoriteId');
-  }
-
-  Future<OrderEstimate> estimateOrder({
-    required String serviceType,
-    String vehicleType = 'MOTOR',
-    double pickupLat = 5.2041,
-    double pickupLng = 97.0638,
-    double dropoffLat = 5.2015,
-    double dropoffLng = 97.0619,
-    int itemsSubtotal = 0,
-    int talanganEstAmount = 0,
-    int extraStops = 0,
-    String? promoCode,
-  }) async {
-    final body = <String, dynamic>{
-      'service_type': serviceType,
-      'vehicle_type': vehicleType,
-      'pickup_lat': pickupLat,
-      'pickup_lng': pickupLng,
-      'dropoff_lat': dropoffLat,
-      'dropoff_lng': dropoffLng,
-      'items_subtotal': itemsSubtotal,
-      'talangan_est_amount': talanganEstAmount,
-      'extra_stops': extraStops,
-    };
-    if (promoCode != null && promoCode.isNotEmpty) {
-      body['promo_code'] = promoCode;
-    }
-    final data = await _requestJson('POST', '/v1/orders/estimate', body: body);
-    return OrderEstimate.fromJson(data);
-  }
-
-  Future<CustomerOrder> createOrder({
-    required String serviceType,
-    String vehicleType = 'MOTOR',
-    String paymentMethod = 'CASH',
-    String? storeId,
-    required String pickupAddress,
-    required String dropoffAddress,
-    double pickupLat = 5.2041,
-    double pickupLng = 97.0638,
-    double dropoffLat = 5.2015,
-    double dropoffLng = 97.0619,
-    int itemsSubtotal = 0,
-    int talanganEstAmount = 0,
-    int extraStops = 0,
-    List<CustomerOrderItem> items = const [],
-    String? promoCode,
-    String? notes,
-  }) async {
-    final body = <String, dynamic>{
-      'service_type': serviceType,
-      'vehicle_type': vehicleType,
-      'payment_method': paymentMethod,
-      'pickup_address': pickupAddress,
-      'dropoff_address': dropoffAddress,
-      'pickup_lat': pickupLat,
-      'pickup_lng': pickupLng,
-      'dropoff_lat': dropoffLat,
-      'dropoff_lng': dropoffLng,
-      'items_subtotal': itemsSubtotal,
-      'talangan_est_amount': talanganEstAmount,
-      'extra_stops': extraStops,
-      'items': items.map((e) => e.toJson()).toList(),
-    };
-    if (_userId != null && _userId!.isNotEmpty) body['customer_id'] = _userId;
-    if (storeId != null && storeId.isNotEmpty) body['store_id'] = storeId;
-    if (promoCode != null && promoCode.isNotEmpty) {
-      body['promo_code'] = promoCode;
-    }
-    if (notes != null && notes.isNotEmpty) body['notes'] = notes;
-
-    final data = await _requestJson('POST', '/v1/orders', body: body);
-    final rawMap = data['order'] as Map<String, dynamic>? ?? data;
-    final map = Map<String, dynamic>.from(rawMap);
-    if (data['qris'] is Map<String, dynamic> && map['qris'] == null) {
-      map['qris'] = data['qris'];
-    }
-    return CustomerOrder.fromJson(map);
-  }
-
-  Future<List<CustomerOrder>> getMyOrders() async {
-    final uid = _userId ?? '';
-    final path =
-        uid.isNotEmpty ? '/v1/orders?customer_id=$uid' : '/v1/orders';
-    final data = await _requestJson('GET', path);
-    final raw = data['orders'] as List? ?? const [];
-    return raw
-        .whereType<Map<String, dynamic>>()
-        .map(CustomerOrder.fromJson)
-        .toList();
-  }
-
-  Future<CustomerOrder> getOrder(String orderId) async {
-    final data = await _requestJson('GET', '/v1/orders/$orderId');
-    final map = data['order'] as Map<String, dynamic>? ?? data;
-    return CustomerOrder.fromJson(map);
-  }
-
-  Future<void> submitRating(
-    String orderId, {
-    int? driverScore,
-    int? storeScore,
-    String comment = '',
-  }) async {
-    final body = <String, dynamic>{'comment': comment};
-    if (_userId != null && _userId!.isNotEmpty) body['customer_id'] = _userId;
-    if (driverScore != null) body['driver_score'] = driverScore;
-    if (storeScore != null) body['store_score'] = storeScore;
-    await _requestJson('POST', '/v1/orders/$orderId/rating', body: body);
-  }
-
-  Future<QrisPaymentResult> generateOrderQris({
-    required String orderId,
-    required int baseAmount,
-  }) async {
-    final body = <String, dynamic>{
-      'purpose': 'ORDER_PAYMENT',
-      'order_id': orderId,
-      'base_amount': baseAmount,
-      'amount': baseAmount,
-    };
-    if (_userId != null && _userId!.isNotEmpty) body['user_id'] = _userId;
-    final data = await _requestJson('POST', '/pay/qris/generate', body: body);
-    return QrisPaymentResult.fromJson(data);
-  }
-
-  Future<QrisPaymentResult> getQrisStatus(String referenceId) async {
-    final data = await _requestJson('GET', '/pay/qris/$referenceId/status');
-    return QrisPaymentResult.fromJson(data);
-  }
-
-  Future<String> aiChat({
-    required String sessionId,
-    required String message,
-    String? systemPrompt,
-  }) async {
-    final body = <String, dynamic>{
-      'session_id': sessionId,
-      'app_role': 'CUSTOMER',
-      'message': message,
-    };
-    if (_userId != null && _userId!.isNotEmpty) body['user_id'] = _userId;
-    if (systemPrompt != null && systemPrompt.isNotEmpty) {
-      body['system_prompt'] = systemPrompt;
-    }
-    final data = await _requestJson('POST', '/ai/chat', body: body);
-    return (data['reply'] ?? data['message'] ?? data['content'] ?? '')
-        .toString();
-  }
-
-  Future<Map<String, dynamic>> createSupportTicket({
-    String? orderId,
-    required String subject,
-    required String bodyText,
-  }) {
-    final body = <String, dynamic>{
-      'channel': 'IN_APP',
-      'subject': subject,
-      'body': bodyText,
-    };
-    if (_userId != null && _userId!.isNotEmpty) body['user_id'] = _userId;
-    if (orderId != null && orderId.isNotEmpty) body['order_id'] = orderId;
-    return _requestJson('POST', '/v1/support-tickets', body: body);
-  }
-
-  Future<List<Map<String, dynamic>>> getOrderMessages(String orderId) async {
-    final data = await _requestJson('GET', '/v1/orders/$orderId/messages');
-    final raw = data['messages'] as List? ?? const [];
-    return raw.whereType<Map<String, dynamic>>().toList();
-  }
-
-  Future<Map<String, dynamic>> sendOrderMessage({
-    required String orderId,
-    required String message,
-    String senderRole = 'CUSTOMER',
-  }) async {
-    final data = await _requestJson(
-      'POST',
-      '/v1/orders/$orderId/messages',
-      body: {
-        'message': message,
-        'sender_role': senderRole,
-      },
-    );
-    return data['message'] as Map<String, dynamic>? ?? data;
-  }
-
-  Future<Map<String, dynamic>> getAppVersion({String app = 'customer'}) async {
-    return _requestJson('GET', '/v1/app-version?app=$app');
-  }
 }
-

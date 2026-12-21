@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 
 /// Dialog Menunggu Verifikasi Email dari Gmail (Auto-reload Polling 3 Detik)
@@ -77,14 +78,8 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
 
     if (isVerified) {
       _timer?.cancel();
-
-      try {
-        final api = CustomerApiService();
-        if (api.hasSession) {
-          await api.updateProfile(email: widget.newEmail);
-        }
-      } catch (e) {
-        debugPrint('API profile email update error in dialog: $e');
+      if (widget.onCheckVerification == null || CustomerApiService().hasSession) {
+        unawaited(_persistVerifiedEmail());
       }
       if (mounted) {
         Navigator.of(context).pop(true);

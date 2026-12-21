@@ -2,8 +2,13 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
+import 'package:geocoding/geocoding.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/services/osm_nominatim_service.dart';
+import 'package:rideon/core/widgets/order_account_guard.dart';
+import '../../data/flexsend_fallback_data.dart';
 import '../modules/form/add_item_sheet.dart';
 import '../modules/form/place_picker_bottom_sheet.dart';
 import '../modules/models/flexsend_item_model.dart';
@@ -41,12 +46,39 @@ class _FlexSendScreenState extends State<FlexSendScreen>
   Timer? _searchTimer;
   Timer? _pollTimer;
   StreamSubscription<DatabaseEvent>? _rtdbSub;
+
   String? _activeOrderId;
+  String _orderCode = '';
+  String _orderStatus = 'CREATED';
+  String _driverId = '';
+  String _driverName = '';
+  String _driverPlate = '';
+  String _driverVehicleBrand = '';
+  String _driverAvatarUrl = '';
+  String _driverRating = '';
   int? _talanganActualAmount;
   int? _parkingFee;
 
-  bool get _isLiveMode =>
-      CustomerApiService().hasSession && !CustomerApiService.enableLocalFallback;
+  int? _liveDeliveryFee;
+  int? _liveExtraStopFee;
+  int _liveAppServiceFee = 0;
+  int _discountAmount = 0;
+  String _appliedPromoCode = '';
+  String? _promoFeedbackMessage;
+  bool _isEstimatingPromo = false;
+  int _estimateGeneration = 0;
+
+  String _dropoffAddress = '';
+  double _dropoffLat = 0;
+  double _dropoffLng = 0;
+  bool _dropoffManuallySelected = false;
+
+  bool get _isDropoffAddressUnset {
+    final trimmed = _dropoffAddress.trim();
+    return trimmed.isEmpty ||
+        trimmed.toLowerCase() == 'alamat pengantaran' ||
+        trimmed.toLowerCase().contains('belum diatur');
+  }
 
   @override
   void initState() {
@@ -184,7 +216,119 @@ class _FlexSendScreenState extends State<FlexSendScreen>
 
   int get _totalBayar => _totalTalangan + _totalOngkir;
 
+  Future<void> _refreshLiveEstimate({String? overridePromoCode}) async {
+    if (CustomerApiService.enableLocalFallback) return;
+    final gen = ++_estimateGeneration;
+    if (_locations.isEmpty) {
+      setState(() {
+        _liveDeliveryFee = null;
+        _liveExtraStopFee = null;
+        _liveAppServiceFee = 0;
+        _discountAmount = 0;
+      });
+      return;
+    }
+
+    final promoToUse = overridePromoCode ?? _appliedPromoCode;
+    if (mounted) {
+      setState(() {
+        _isEstimatingPromo = true;
+        _promoFeedbackMessage = null;
+      });
+    }
+    try {
+      final extraStops = _locations.length > 1 ? _locations.length - 1 : 0;
+      final pickupLat = _locations.first.lat ?? 0;
+      final pickupLng = _locations.first.lng ?? 0;
+      final est = await CustomerApiService().estimateOrder(
+        serviceType: 'FLEX_SEND',
+        vehicleType: 'MOTOR',
+        pickupLat: pickupLat,
+        pickupLng: pickupLng,
+        dropoffLat: _dropoffLat,
+        dropoffLng: _dropoffLng,
+        extraStops: extraStops,
+        talanganEstAmount: _totalTalangan,
+        promoCode: promoToUse.trim().isNotEmpty ? promoToUse.trim() : null,
+      );
+      if (!mounted || gen != _estimateGeneration) return;
+      setState(() {
+        _liveDeliveryFee = est.deliveryFee;
+        _liveExtraStopFee = est.extraStopFee;
+        _liveAppServiceFee = est.appServiceFee;
+        if (promoToUse.trim().isNotEmpty) {
+          if (est.promoApplied || est.discountAmount > 0) {
+            _appliedPromoCode = est.promoCode.isNotEmpty
+                ? est.promoCode
+                : promoToUse.trim().toUpperCase();
+            _discountAmount = est.discountAmount;
+            _promoFeedbackMessage = null;
+          } else {
+            _appliedPromoCode = promoToUse.trim().toUpperCase();
+            _discountAmount = 0;
+            _promoFeedbackMessage = est.promoMessage.isNotEmpty
+                ? est.promoMessage
+                : 'Kode promo tidak berlaku untuk layanan FlexSend.';
+          }
+        } else {
+          _appliedPromoCode = '';
+          _discountAmount = 0;
+          _promoFeedbackMessage = null;
+        }
+        _isEstimatingPromo = false;
+      });
+    } catch (_) {
+      if (!mounted || gen != _estimateGeneration) return;
+      setState(() {
+        _isEstimatingPromo = false;
+        if (promoToUse.trim().isNotEmpty) {
+          _discountAmount = 0;
+          _promoFeedbackMessage = 'Gagal memvalidasi kode promo.';
+        }
+      });
+    }
+  }
+
   Future<void> _startSearching() async {
+    if (CustomerApiService.enableLocalFallback) {
+      setState(() {
+        _currentState = FlexSendState.searching;
+        _radarController.repeat();
+      });
+      _searchTimer?.cancel();
+      _searchTimer = Timer(const Duration(milliseconds: 2500), () {
+        if (mounted && _currentState == FlexSendState.searching) {
+          _radarController.stop();
+          setState(() => _currentState = FlexSendState.driverFound);
+        }
+      });
+      return;
+    }
+
+    final api = CustomerApiService();
+    if (!api.hasSession) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Silakan masuk ke akun terlebih dahulu untuk memesan FlexSend.'),
+        ),
+      );
+      return;
+    }
+    final ready = await ensureAccountReadyForOrder(context);
+    if (!ready || !mounted) return;
+
+    if (_isDropoffAddressUnset && _dropoffLat == 0 && _dropoffLng == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Harap pilih alamat pengantaran terlebih dahulu.'),
+          backgroundColor: Color(0xFF6B48FC),
+        ),
+      );
+      _openDropoffPicker();
+      return;
+    }
+
     setState(() {
       _activeOrderId = null;
       _orderCode = '';
@@ -201,50 +345,49 @@ class _FlexSendScreenState extends State<FlexSendScreen>
       _radarController.repeat();
     });
 
-    if (_isLiveMode) {
-      final api = CustomerApiService();
-      final pickupText = _locations.isNotEmpty
-          ? _locations.map((e) => e.name).join(' -> ')
-          : 'Pasar Inpres Lhokseumawe';
-      final items = _locations
-          .expand((loc) => loc.items.map(
-                (it) => CustomerOrderItem(
-                  itemName: '${it.name} (${loc.name})',
-                  unitPrice: it.price > 0 ? it.price : 10000,
-                  qty: it.qty > 0 ? it.qty : 1,
-                  notes: it.notes ?? '',
-                ),
-              ))
-          .toList();
-      try {
-        final order = await api.createOrder(
-          serviceType: 'FLEX_SEND',
-          vehicleType: 'MOTOR',
-          paymentMethod: 'CASH',
-          pickupAddress: pickupText,
-          dropoffAddress: 'Alamat Customer (Lhokseumawe)',
-          talanganEstAmount: _totalTalangan,
-          extraStops: _locations.length > 1 ? _locations.length - 1 : 0,
-          items: items,
-        );
-        _activeOrderId = order.id;
-        _subscribeFlexSendOrder(order.id);
-        return;
-      } catch (e) {
-        if (mounted) {
-          _radarController.stop();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Gagal membuat order FlexSend: $e')),
-          );
-          setState(() => _currentState = FlexSendState.form);
-        }
-        return;
-      }
-    }
-
-    _searchTimer?.cancel();
-    _searchTimer = Timer(const Duration(milliseconds: 2500), () {
-      if (mounted && _currentState == FlexSendState.searching) {
+    final pickupText = _locations.isNotEmpty
+        ? _locations.map((e) => e.name).join(' -> ')
+        : 'Lokasi Belanja';
+    final items = _locations
+        .expand((loc) => loc.items.map(
+              (it) => CustomerOrderItem(
+                itemName: '${it.name} (${loc.name})',
+                unitPrice: it.price > 0 ? it.price : 0,
+                qty: it.qty > 0 ? it.qty : 1,
+                notes: it.notes ?? '',
+              ),
+            ))
+        .toList();
+    try {
+      final extraStops = _locations.length > 1 ? _locations.length - 1 : 0;
+      final pickupLat = _locations.isNotEmpty ? (_locations.first.lat ?? 0) : 0.0;
+      final pickupLng = _locations.isNotEmpty ? (_locations.first.lng ?? 0) : 0.0;
+      final resolvedDropoffAddress = !_isDropoffAddressUnset
+          ? _dropoffAddress.trim()
+          : 'Lokasi Saat Ini (${_dropoffLat.toStringAsFixed(4)}, ${_dropoffLng.toStringAsFixed(4)})';
+      final order = await api.createOrder(
+        serviceType: 'FLEX_SEND',
+        vehicleType: 'MOTOR',
+        paymentMethod: 'CASH',
+        pickupAddress: pickupText,
+        dropoffAddress: resolvedDropoffAddress,
+        pickupLat: pickupLat,
+        pickupLng: pickupLng,
+        dropoffLat: _dropoffLat,
+        dropoffLng: _dropoffLng,
+        talanganEstAmount: _totalTalangan,
+        extraStops: extraStops,
+        promoCode: _appliedPromoCode.trim().isNotEmpty
+            ? _appliedPromoCode.trim().toUpperCase()
+            : null,
+        items: items,
+      );
+      _activeOrderId = order.id;
+      _orderCode = order.orderCode.isNotEmpty ? order.orderCode : order.id;
+      _orderStatus = order.status;
+      _subscribeFlexSendOrder(order.id);
+    } catch (e) {
+      if (mounted) {
         _radarController.stop();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Gagal membuat order FlexSend: $e')),
@@ -370,66 +513,6 @@ class _FlexSendScreenState extends State<FlexSendScreen>
     _rtdbSub?.cancel();
   }
 
-  void _subscribeFlexSendOrder(String orderId) {
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(
-      const Duration(seconds: 10),
-      (_) => _fetchFlexSendSnapshot(orderId),
-    );
-    _fetchFlexSendSnapshot(orderId);
-    if (Firebase.apps.isEmpty) return;
-    _rtdbSub?.cancel();
-    _rtdbSub = FirebaseDatabase.instance
-        .ref('live_orders/$orderId')
-        .onValue
-        .listen((event) {
-      final raw = event.snapshot.value;
-      if (raw is Map && mounted) {
-        final status = (raw['status'] ?? '').toString();
-        final talangan = (raw['talangan_actual_amount'] as num?)?.toInt();
-        final parking = (raw['parking_fee'] as num?)?.toInt();
-        setState(() {
-          if (talangan != null && talangan > 0) {
-            _talanganActualAmount = talangan;
-          }
-          if (parking != null && parking >= 0) _parkingFee = parking;
-          if (status.isNotEmpty) _applyFlexSendStatus(status);
-        });
-      }
-    }, onError: (_) {});
-  }
-
-  Future<void> _fetchFlexSendSnapshot(String orderId) async {
-    try {
-      final order = await CustomerApiService().getOrder(orderId);
-      if (!mounted) return;
-      setState(() {
-        if (order.talanganActualAmount > 0) {
-          _talanganActualAmount = order.talanganActualAmount;
-        }
-        if (order.parkingFee >= 0) _parkingFee = order.parkingFee;
-        _applyFlexSendStatus(order.status);
-      });
-    } catch (_) {}
-  }
-
-  void _applyFlexSendStatus(String status) {
-    final up = status.toUpperCase();
-    if (up == 'DRIVER_ASSIGNED') {
-      _radarController.stop();
-      _currentState = FlexSendState.driverFound;
-    } else if (up == 'DRIVER_AT_PICKUP' || up == 'SHOPPING') {
-      _radarController.stop();
-      _currentState = FlexSendState.shopping;
-    } else if (up == 'IN_TRANSIT' || up == 'ON_THE_WAY' || up == 'PICKED_UP') {
-      _radarController.stop();
-      _currentState = FlexSendState.delivering;
-    } else if (up == 'DELIVERED' || up == 'ARRIVED_AT_DROPOFF' || up == 'COMPLETED') {
-      _radarController.stop();
-      _currentState = FlexSendState.arrived;
-    }
-  }
-
   void _cancelSearching() {
     _stopLiveSubscriptions();
     _radarController.stop();
@@ -549,105 +632,54 @@ class _FlexSendScreenState extends State<FlexSendScreen>
 
   @override
   Widget build(BuildContext context) {
-    switch (_currentState) {
-      case FlexSendState.form:
-        return ShoppingFormView(
-          onBack: () => Navigator.of(context).maybePop(),
-          locations: _locations,
-          onAddLocation: _openPlacePicker,
-          onDeleteLocation: (index) {
-            setState(() {
-              _locations.removeAt(index);
-            });
-          },
-          onAddItem: _openAddItemSheet,
-          onStartSearching: _startSearching,
-          baseOngkir: _baseOngkir,
-          extraStopFee: _extraStopFee,
-          itemQuotaFee: _itemQuotaFee,
-          totalOngkir: _totalOngkir,
-          totalTalangan: _totalTalangan,
-          totalBayar: _totalBayar,
-        );
-
-      case FlexSendState.searching:
-        return FlexSendSearchingView(
-          radarController: _radarController,
-          locations: _locations,
-          totalBayar: _totalBayar,
-          onCancel: _cancelSearching,
-          onDriverFound: () {
-            _searchTimer?.cancel();
-            _radarController.stop();
-            setState(() => _currentState = FlexSendState.driverFound);
-          },
-        );
-
-      case FlexSendState.driverFound:
-        return DriverFoundView(
-          onBack: () {
-            _searchTimer?.cancel();
-            _radarController.stop();
-            setState(() => _currentState = FlexSendState.form);
-          },
-          onProceed: () {
-            setState(() {
-              _currentState = FlexSendState.shopping;
-            });
-          },
-        );
-
-      case FlexSendState.shopping:
-        return ShoppingProgressView(
-          locations: _locations,
-          onBack: () {
-            _searchTimer?.cancel();
-            _radarController.stop();
-            setState(() => _currentState = FlexSendState.form);
-          },
-          onAdvanceToDelivering: () {
-            setState(() => _currentState = FlexSendState.delivering);
-          },
-        );
-
-      case FlexSendState.delivering:
-        return DeliveringProgressView(
-          locations: _locations,
-          onBack: () {
-            _searchTimer?.cancel();
-            _radarController.stop();
-            setState(() => _currentState = FlexSendState.form);
-          },
-          onAdvanceToArrived: () {
-            setState(() => _currentState = FlexSendState.arrived);
-          },
-        );
-
-      case FlexSendState.arrived:
-        return DriverArrivedView(
-          locations: _locations,
-          onBack: () {
-            setState(() => _currentState = FlexSendState.delivering);
-          },
-          onSeeReceipt: () {
-            setState(() => _currentState = FlexSendState.receipt);
-          },
-        );
-
-      case FlexSendState.receipt:
-        return ShoppingReceiptView(
-          locations: _locations,
-          baseOngkir: _baseOngkir,
-          extraStopFee: _extraStopFee,
-          itemQuotaFee: _itemQuotaFee,
-          totalOngkir: _totalOngkir,
-          totalTalangan: _totalTalangan,
-          totalBayar: _totalBayar,
-          orderId: _activeOrderId,
-          talanganActualOverride: _talanganActualAmount,
-          parkingFeeOverride: _parkingFee,
-          onFinish: () => Navigator.of(context).maybePop(),
-        );
-    }
+    return FlexSendStateViewBuilder(
+      currentState: _currentState,
+      radarController: _radarController,
+      locations: _locations,
+      baseOngkir: _baseOngkir,
+      extraStopFee: _extraStopFee,
+      itemQuotaFee: _itemQuotaFee,
+      appServiceFee: _liveAppServiceFee,
+      discountAmount: _discountAmount,
+      appliedPromoCode: _appliedPromoCode,
+      promoFeedbackMessage: _promoFeedbackMessage,
+      isEstimatingPromo: _isEstimatingPromo,
+      totalOngkir: _totalOngkir,
+      totalTalangan: _totalTalangan,
+      totalBayar: _totalBayar,
+      dropoffAddress: _dropoffAddress,
+      activeOrderId: _activeOrderId,
+      orderCode: _orderCode,
+      driverId: _driverId,
+      driverName: _driverName,
+      driverPlate: _driverPlate,
+      driverVehicleBrand: _driverVehicleBrand,
+      driverRating: _driverRating,
+      driverAvatarUrl: _driverAvatarUrl,
+      orderStatus: _orderStatus,
+      talanganActualAmount: _talanganActualAmount,
+      parkingFee: _parkingFee,
+      onAddLocation: _openPlacePicker,
+      onDeleteLocation: (index) {
+        setState(() => _locations.removeAt(index));
+        _refreshLiveEstimate();
+      },
+      onAddItem: _openAddItemSheet,
+      onStartSearching: _startSearching,
+      onApplyPromo: (code) => _refreshLiveEstimate(overridePromoCode: code),
+      onRemovePromo: () => _refreshLiveEstimate(overridePromoCode: ''),
+      onEditDropoffAddress: _openDropoffPicker,
+      onCancelSearching: _cancelSearching,
+      onStopAndBackToForm: () {
+        _stopLiveSubscriptions();
+        _radarController.stop();
+        setState(() => _currentState = FlexSendState.form);
+      },
+      onTransitionState: (next) {
+        _searchTimer?.cancel();
+        _radarController.stop();
+        setState(() => _currentState = next);
+      },
+    );
   }
 }

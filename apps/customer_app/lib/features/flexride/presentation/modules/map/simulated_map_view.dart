@@ -15,6 +15,9 @@ class SimulatedMapView extends StatefulWidget {
   final double? driverLng;
   final List<latlong.LatLng>? routePoints;
   final bool useLiveOsm;
+  final String? driverLabel;
+  final void Function(double lat, double lng)? onMapMoved;
+  final int cameraMoveTick;
 
   const SimulatedMapView({
     super.key,
@@ -29,6 +32,9 @@ class SimulatedMapView extends StatefulWidget {
     this.driverLng,
     this.routePoints,
     this.useLiveOsm = false,
+    this.driverLabel,
+    this.onMapMoved,
+    this.cameraMoveTick = 0,
   });
 
   @override
@@ -69,29 +75,48 @@ class _SimulatedMapViewState extends State<SimulatedMapView> {
 
   @override
   Widget build(BuildContext context) {
-    if (useLiveOsm) {
-      final pickup = latlong.LatLng(pickupLat ?? 5.2041, pickupLng ?? 97.0638);
-      final dropoff =
-          latlong.LatLng(dropoffLat ?? 5.2015, dropoffLng ?? 97.0619);
-      final driver = latlong.LatLng(
-        driverLat ?? (isArrived ? pickup.latitude : 5.2030),
-        driverLng ?? (isArrived ? pickup.longitude : 97.0628),
-      );
-      final polyline = (routePoints != null && routePoints!.isNotEmpty)
-          ? routePoints!
-          : [pickup, dropoff];
+    if (widget.useLiveOsm) {
+      final hasPickup = _hasValidCoord(widget.pickupLat, widget.pickupLng);
+      final hasDropoff = _hasValidCoord(widget.dropoffLat, widget.dropoffLng);
+      final hasDriver = _hasValidCoord(widget.driverLat, widget.driverLng);
+      final center = hasPickup
+          ? latlong.LatLng(widget.pickupLat!, widget.pickupLng!)
+          : (hasDropoff
+              ? latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!)
+              : const latlong.LatLng(-2.5, 118.0));
+      final pickup =
+          hasPickup ? latlong.LatLng(widget.pickupLat!, widget.pickupLng!) : null;
+      final dropoff = hasDropoff
+          ? latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!)
+          : null;
+      final driver = hasDriver
+          ? latlong.LatLng(widget.driverLat!, widget.driverLng!)
+          : (widget.isArrived && pickup != null ? pickup : null);
+      final polyline =
+          (widget.routePoints != null && widget.routePoints!.isNotEmpty)
+              ? widget.routePoints!
+              : (pickup != null && dropoff != null
+                  ? [pickup, dropoff]
+                  : const <latlong.LatLng>[]);
 
       return FlutterMap(
+        mapController: _mapController,
         options: MapOptions(
-          initialCenter: pickup,
-          initialZoom: 14.5,
+          initialCenter: center,
+          initialZoom: hasPickup || hasDropoff ? 14.5 : 5.0,
+          onPositionChanged: (camera, hasGesture) {
+            if (hasGesture) {
+              widget.onMapMoved
+                  ?.call(camera.center.latitude, camera.center.longitude);
+            }
+          },
         ),
         children: [
           TileLayer(
             urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
             userAgentPackageName: 'app.rideons.customer',
           ),
-          if (showRoute)
+          if (widget.showRoute && polyline.length >= 2)
             PolylineLayer(
               polylines: [
                 Polyline(
@@ -103,27 +128,29 @@ class _SimulatedMapViewState extends State<SimulatedMapView> {
             ),
           MarkerLayer(
             markers: [
-              Marker(
-                point: pickup,
-                width: 36,
-                height: 36,
-                child: const Icon(
-                  Icons.location_on_rounded,
-                  color: Color(0xFF27AE60),
-                  size: 32,
+              if (pickup != null)
+                Marker(
+                  point: pickup,
+                  width: 36,
+                  height: 36,
+                  child: const Icon(
+                    Icons.location_on_rounded,
+                    color: Color(0xFF27AE60),
+                    size: 32,
+                  ),
                 ),
-              ),
-              Marker(
-                point: dropoff,
-                width: 36,
-                height: 36,
-                child: const Icon(
-                  Icons.location_pin,
-                  color: Color(0xFFEB5757),
-                  size: 32,
+              if (dropoff != null)
+                Marker(
+                  point: dropoff,
+                  width: 36,
+                  height: 36,
+                  child: const Icon(
+                    Icons.location_pin,
+                    color: Color(0xFFEB5757),
+                    size: 32,
+                  ),
                 ),
-              ),
-              if (showDriver)
+              if (widget.showDriver && driver != null)
                 Marker(
                   point: driver,
                   width: 36,

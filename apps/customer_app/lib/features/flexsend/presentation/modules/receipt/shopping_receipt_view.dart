@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
@@ -27,6 +26,14 @@ class ShoppingReceiptView extends StatefulWidget {
   final int totalTalangan;
   final int totalBayar;
   final String? orderId;
+  final String? orderCode;
+  final String? driverId;
+  final String? driverName;
+  final String? driverPlate;
+  final String? driverVehicleBrand;
+  final String? driverRating;
+  final String? driverAvatarUrl;
+  final String? orderStatus;
   final int? talanganActualOverride;
   final int? parkingFeeOverride;
   final VoidCallback onFinish;
@@ -44,6 +51,14 @@ class ShoppingReceiptView extends StatefulWidget {
     this.totalTalangan = 0,
     this.totalBayar = 12000,
     this.orderId,
+    this.orderCode,
+    this.driverId,
+    this.driverName,
+    this.driverPlate,
+    this.driverVehicleBrand,
+    this.driverRating,
+    this.driverAvatarUrl,
+    this.orderStatus,
     this.talanganActualOverride,
     this.parkingFeeOverride,
     required this.onFinish,
@@ -93,14 +108,40 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
     if ((widget.talanganActualOverride ?? 0) > 0) {
       return widget.talanganActualOverride!;
     }
-    if (widget.locations.isEmpty) return 35000;
-    return _driverActualReceiptPrices.values.fold(0, (sum, val) => sum + val);
+    if (widget.locations.isEmpty) {
+      return CustomerApiService.enableLocalFallback
+          ? 35000
+          : widget.totalTalangan;
+    }
+    final sum =
+        _driverActualReceiptPrices.values.fold(0, (acc, val) => acc + val);
+    if (sum == 0 && widget.totalTalangan > 0) {
+      return widget.totalTalangan;
+    }
+    return sum;
   }
 
-  int get _actualGrandTotal =>
-      _actualTotalTalangan +
-      widget.totalOngkir +
-      (widget.parkingFeeOverride ?? 0);
+  int get _parkingFee =>
+      (widget.parkingFeeOverride ?? 0) > 0 ? widget.parkingFeeOverride! : 0;
+
+  int get _subtotalTalanganAndParking => _actualTotalTalangan + _parkingFee;
+
+  int get _netOngkir {
+    final grossComponents =
+        widget.baseOngkir + widget.extraStopFee + widget.itemQuotaFee;
+    if (widget.totalOngkir == grossComponents &&
+        (widget.appServiceFee > 0 || widget.discountAmount > 0)) {
+      final net =
+          grossComponents + widget.appServiceFee - widget.discountAmount;
+      return net < 0 ? 0 : net;
+    }
+    return widget.totalOngkir < 0 ? 0 : widget.totalOngkir;
+  }
+
+  int get _actualGrandTotal {
+    final gross = _subtotalTalanganAndParking + _netOngkir;
+    return gross < 0 ? 0 : gross;
+  }
 
   Future<void> _prepareLiveQris() async {
     final oid = widget.orderId ?? '';
@@ -246,703 +287,85 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
                     ),
                   ),
                   const SizedBox(height: 12),
-
-                  // Kartu Profil Driver
-                  const DriverCardWidget(),
-                  const SizedBox(height: 12),
-
-                  // Kartu 1: Talangan Riil Driver (Struk Asli dari Driver)
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFE2DCFE)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.03),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF2EFFF),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'BIAYA BELANJAAN',
-                                style: GoogleFonts.roboto(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF6B48FC),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Talangan Riil Driver',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF17152B),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        if (widget.locations.isEmpty)
-                          _buildPriceRow(
-                            'Nota Pasar Pagi Batuphat',
-                            'Rp ${_formatRupiah(_actualTotalTalangan)}',
-                          )
-                        else
-                          ...widget.locations.asMap().entries.map((entry) {
-                            final idx = entry.key;
-                            final loc = entry.value;
-                            final price =
-                                _driverActualReceiptPrices[idx] ?? 35000;
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: _buildPriceRow(
-                                'Nota Toko ${idx + 1}: ${loc.name} (${loc.items.length} item)',
-                                'Rp ${_formatRupiah(price)}',
-                              ),
-                            );
-                          }),
-
-                        _buildPriceRow(
-                          'Retribusi Parkir Belanja',
-                          'Rp 0 (Gratis)',
-                          color: const Color(0xFF28A745),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Divider(color: Color(0xFFE2DCFE), height: 1),
-                        ),
-                        _buildPriceRow(
-                          'Subtotal Uang Talangan:',
-                          'Rp ${_formatRupiah(_actualTotalTalangan)}',
-                          isBold: true,
-                        ),
-                      ],
-                    ),
+                  DriverCardWidget(
+                    orderId: widget.orderId,
+                    driverId: widget.driverId,
+                    driverName: widget.driverName,
+                    driverPlate: widget.driverPlate,
+                    driverVehicleBrand: widget.driverVehicleBrand,
+                    driverRating: widget.driverRating,
+                    driverAvatarUrl: widget.driverAvatarUrl,
+                    orderStatus: widget.orderStatus,
                   ),
                   const SizedBox(height: 12),
-
-                  // Kartu 2: Ongkos Kirim Aplikasi
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFE2DCFE)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.03),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF2EFFF),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'ONGKOS KIRIM',
-                                style: GoogleFonts.roboto(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF6B48FC),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Ongkos Kirim Aplikasi',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF17152B),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        _buildPriceRow(
-                          'Ongkir Rute Perjalanan',
-                          'Rp ${_formatRupiah(widget.baseOngkir)}',
-                        ),
-                        if (widget.extraStopFee > 0) ...[
-                          const SizedBox(height: 8),
-                          _buildPriceRow(
-                            'Biaya Lokasi Singgah Tambahan',
-                            'Rp ${_formatRupiah(widget.extraStopFee)}',
-                          ),
-                        ],
-                        if (widget.itemQuotaFee > 0) ...[
-                          const SizedBox(height: 8),
-                          _buildPriceRow(
-                            'Biaya Kuota Item Tambahan',
-                            'Rp ${_formatRupiah(widget.itemQuotaFee)}',
-                          ),
-                        ],
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Divider(color: Color(0xFFE2DCFE), height: 1),
-                        ),
-                        _buildPriceRow(
-                          'Subtotal Ongkir Driver:',
-                          'Rp ${_formatRupiah(widget.totalOngkir)}',
-                          isBold: true,
-                        ),
-                      ],
-                    ),
+                  ShoppingTalanganCard(
+                    locations: widget.locations,
+                    driverActualReceiptPrices: _driverActualReceiptPrices,
+                    talanganActualOverride: widget.talanganActualOverride,
+                    actualTotalTalangan: _actualTotalTalangan,
+                    parkingFee: _parkingFee,
+                    subtotalTalanganAndParking: _subtotalTalanganAndParking,
+                  ),
+                  const SizedBox(height: 12),
+                  ShoppingOngkirCard(
+                    baseOngkir: widget.baseOngkir,
+                    extraStopFee: widget.extraStopFee,
+                    itemQuotaFee: widget.itemQuotaFee,
+                    appServiceFee: widget.appServiceFee,
+                    discountAmount: widget.discountAmount,
+                    promoCode: widget.promoCode,
+                    netOngkir: _netOngkir,
                   ),
                   const SizedBox(height: 14),
-
-                  // Total Pelunasan Box
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF17152B),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'TOTAL PELUNASAN',
-                                style: GoogleFonts.roboto(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white.withValues(alpha: 0.8),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Talangan Riil + Ongkir',
-                                style: GoogleFonts.roboto(
-                                  fontSize: 11,
-                                  color: Colors.white.withValues(alpha: 0.9),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Rp ${_formatRupiah(_actualGrandTotal)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.poppins(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  ShoppingTotalPelunasanBanner(
+                    actualGrandTotal: _actualGrandTotal,
                   ),
                   const SizedBox(height: 16),
-
-                  // Bagian Pilih Metode Pembayaran (Tunai & QRIS)
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFE2DCFE)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.03),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Pilih Metode Pembayaran',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF17152B),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Opsi 1: Tunai / Cash (Terkunci jika QRIS sudah terbayar/lunas)
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: _isQrScannedAndPaid
-                              ? null
-                              : () {
-                                  _qrVerificationTimer?.cancel();
-                                  setState(() {
-                                    _selectedPaymentMethod = 'tunai';
-                                  });
-                                },
-                          child: Opacity(
-                            opacity: _isQrScannedAndPaid ? 0.45 : 1.0,
-                            child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _selectedPaymentMethod == 'tunai'
-                                  ? const Color(0xFFF2EFFF)
-                                  : const Color(0xFFF9F8FF),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: _selectedPaymentMethod == 'tunai'
-                                    ? const Color(0xFF6B48FC)
-                                    : const Color(0xFFE9E4FF),
-                                width: _selectedPaymentMethod == 'tunai'
-                                    ? 1.5
-                                    : 1,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: const Icon(
-                                    Icons.money_rounded,
-                                    size: 20,
-                                    color: Color(0xFF22C55E),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Tunai / Cash Langsung',
-                                        style: GoogleFonts.poppins(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF17152B),
-                                        ),
-                                      ),
-                                      Text(
-                                        'Bayar langsung ke tangan driver di tempat',
-                                        style: GoogleFonts.roboto(
-                                          fontSize: 11,
-                                          color: const Color(0xFF6B6680),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                  Icon(
-                                    _selectedPaymentMethod == 'tunai'
-                                        ? Icons.radio_button_checked_rounded
-                                        : Icons.radio_button_off_rounded,
-                                    color: _selectedPaymentMethod == 'tunai'
-                                        ? const Color(0xFF6B48FC)
-                                        : const Color(0xFFC6BCFF),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-
-                        // Opsi 2: QRIS / Non-Tunai
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            _qrVerificationTimer?.cancel();
-                            _qrisPollTimer?.cancel();
-                            _rtdbSub?.cancel();
-                            setState(() {
-                              _selectedPaymentMethod = 'qris';
-                              _isQrScannedAndPaid = false;
-                            });
-
-                            if ((widget.orderId ?? '').isNotEmpty &&
-                                CustomerApiService().hasSession &&
-                                !CustomerApiService.enableLocalFallback) {
-                              _prepareLiveQris();
-                            } else {
-                              _qrVerificationTimer = Timer(
-                                const Duration(seconds: 5),
-                                () {
-                                  if (mounted &&
-                                      _selectedPaymentMethod == 'qris') {
-                                    setState(() {
-                                      _isQrScannedAndPaid = true;
-                                    });
-                                  }
-                                },
-                              );
-                            }
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _selectedPaymentMethod == 'qris'
-                                  ? const Color(0xFFF2EFFF)
-                                  : const Color(0xFFF9F8FF),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: _selectedPaymentMethod == 'qris'
-                                    ? const Color(0xFF6B48FC)
-                                    : const Color(0xFFE9E4FF),
-                                width: _selectedPaymentMethod == 'qris'
-                                    ? 1.5
-                                    : 1,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: const Icon(
-                                    Icons.qr_code_2_rounded,
-                                    size: 20,
-                                    color: Color(0xFF6B48FC),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'QRIS (Non-Tunai)',
-                                        style: GoogleFonts.poppins(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF17152B),
-                                        ),
-                                      ),
-                                      Text(
-                                        'Scan barcode pembayaran ke driver',
-                                        style: GoogleFonts.roboto(
-                                          fontSize: 11,
-                                          color: const Color(0xFF6B6680),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Icon(
-                                  _selectedPaymentMethod == 'qris'
-                                      ? Icons.radio_button_checked_rounded
-                                      : Icons.radio_button_off_rounded,
-                                  color: _selectedPaymentMethod == 'qris'
-                                      ? const Color(0xFF6B48FC)
-                                      : const Color(0xFFC6BCFF),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                        // Area Barcode QRIS & Verifikasi Masuk Saldo
-                        if (_selectedPaymentMethod == 'qris') ...[
-                          const SizedBox(height: 16),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF9F8FF),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: const Color(0xFFE2DCFE),
-                              ),
-                            ),
-                            child: Column(
-                              children: [
-                                Text(
-                                  'Scan QRIS Driver Pikri Haykal',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF17152B),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Nominal: Rp ${_formatRupiah(_qrisPayment?.payableAmount ?? _actualGrandTotal)}',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF6B48FC),
-                                  ),
-                                ),
-                                if (_qrisPayment != null) ...[
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    'Base: Rp ${_formatRupiah(_qrisPayment!.baseAmount)} + Kode Unik: ${_qrisPayment!.uniqueCode}',
-                                    style: GoogleFonts.roboto(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: const Color(0xFF4B4763),
-                                    ),
-                                  ),
-                                  if (_qrisPayment!.qrisPayload.isNotEmpty)
-                                    TextButton.icon(
-                                      onPressed: () {
-                                        Clipboard.setData(ClipboardData(
-                                            text: _qrisPayment!.qrisPayload));
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(const SnackBar(
-                                                content: Text(
-                                                    'Payload QRIS disalin')));
-                                      },
-                                      icon: const Icon(Icons.copy_rounded,
-                                          size: 14),
-                                      label: const Text('Salin Payload QRIS',
-                                          style: TextStyle(fontSize: 11)),
-                                    ),
-                                ],
-                                if (_qrisError != null)
-                                  Text(
-                                    _qrisError!,
-                                    textAlign: TextAlign.center,
-                                    style: GoogleFonts.roboto(
-                                      fontSize: 10,
-                                      color: const Color(0xFFDC2626),
-                                    ),
-                                  ),
-                                const SizedBox(height: 12),
-
-                                // Kotak QR Code Mockup
-                                Container(
-                                  width: 160,
-                                  height: 160,
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: _isQrScannedAndPaid
-                                          ? const Color(0xFF22C55E)
-                                          : const Color(0xFF6B48FC),
-                                      width: 2,
-                                    ),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Colors.black12,
-                                        blurRadius: 8,
-                                        offset: Offset(0, 3),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Center(
-                                    child: _isQrScannedAndPaid
-                                        ? Column(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: [
-                                              const Icon(
-                                                Icons.check_circle_rounded,
-                                                color: Color(0xFF22C55E),
-                                                size: 48,
-                                              ),
-                                              const SizedBox(height: 6),
-                                              Text(
-                                                'Saldo Masuk & Lunas',
-                                                textAlign: TextAlign.center,
-                                                style: GoogleFonts.poppins(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: const Color(
-                                                    0xFF22C55E,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          )
-                                        : const Icon(
-                                            Icons.qr_code_scanner_rounded,
-                                            size: 96,
-                                            color: Color(0xFF17152B),
-                                          ),
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-
-                                // Keterangan Verifikasi Otomatis Sistem
-                                if (!_isQrScannedAndPaid)
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                                Color(0xFF6B48FC),
-                                              ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        'Menunggu sistem mendeteksi pembayaran...',
-                                        style: GoogleFonts.roboto(
-                                          fontSize: 11,
-                                          color: const Color(0xFF6B6680),
-                                        ),
-                                      ),
-                                    ],
-                                  )
-                                else
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFD4F7DF),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.check_circle_rounded,
-                                          size: 16,
-                                          color: Color(0xFF1E7E34),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          'Saldo Berhasil Masuk ke Sistem',
-                                          style: GoogleFonts.roboto(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w700,
-                                            color: const Color(0xFF1E7E34),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                if (!_isQrScannedAndPaid) ...[
-                                  const SizedBox(height: 8),
-                                  if (_qrisPayment != null) ...[
-                                    OutlinedButton.icon(
-                                      key: const ValueKey(
-                                          'btn_check_flexsend_qris'),
-                                      onPressed: _isCheckingQris
-                                          ? null
-                                          : () => _checkLiveQris(silent: false),
-                                      icon: const Icon(Icons.refresh_rounded,
-                                          size: 14),
-                                      label: const Text(
-                                        'Cek Status QRIS',
-                                        style: TextStyle(fontSize: 11),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                  ],
-                                  GestureDetector(
-                                    onTap: () {
-                                      _qrVerificationTimer?.cancel();
-                                      _qrisPollTimer?.cancel();
-                                      setState(() {
-                                        _selectedPaymentMethod = 'tunai';
-                                      });
-                                    },
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 14, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: const Color(0xFFE2DCFE),
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Icon(
-                                            Icons.close_rounded,
-                                            size: 14,
-                                            color: Color(0xFF6B6680),
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            'Batal / Ganti ke Tunai',
-                                            style: GoogleFonts.poppins(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: const Color(0xFF6B6680),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+                  ShoppingPaymentMethodSection(
+                    selectedPaymentMethod: _selectedPaymentMethod,
+                    isQrScannedAndPaid: _isQrScannedAndPaid,
+                    isCheckingQris: _isCheckingQris,
+                    driverName: widget.driverName,
+                    qrisPayment: _qrisPayment,
+                    qrisError: _qrisError,
+                    actualGrandTotal: _actualGrandTotal,
+                    onSelectTunai: () {
+                      _qrVerificationTimer?.cancel();
+                      setState(() => _selectedPaymentMethod = 'tunai');
+                    },
+                    onSelectQris: () {
+                      _qrVerificationTimer?.cancel();
+                      _qrisPollTimer?.cancel();
+                      _rtdbSub?.cancel();
+                      setState(() {
+                        _selectedPaymentMethod = 'qris';
+                        _isQrScannedAndPaid = false;
+                      });
+                      if (!CustomerApiService.enableLocalFallback) {
+                        if ((widget.orderId ?? '').isNotEmpty &&
+                            CustomerApiService().hasSession) {
+                          _prepareLiveQris();
+                        } else {
+                          setState(() {
+                            _qrisError =
+                                'Order belum terdaftar di server untuk membuat QRIS.';
+                          });
+                        }
+                      } else {
+                        _qrVerificationTimer =
+                            Timer(const Duration(seconds: 5), () {
+                          if (mounted && _selectedPaymentMethod == 'qris') {
+                            setState(() => _isQrScannedAndPaid = true);
+                          }
+                        });
+                      }
+                    },
+                    onCheckLiveQris: () => _checkLiveQris(silent: false),
+                    onCancelQrisToTunai: () {
+                      _qrVerificationTimer?.cancel();
+                      _qrisPollTimer?.cancel();
+                      setState(() => _selectedPaymentMethod = 'tunai');
+                    },
                   ),
                   const SizedBox(height: 20),
                   Center(

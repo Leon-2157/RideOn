@@ -3,19 +3,66 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/webrtc_call_service.dart';
+import 'package:rideon/core/widgets/user_avatar.dart';
 
 class VoiceCallOverlay extends StatefulWidget {
   final String? orderId;
   final String? peerName;
+  final String? peerAvatarUrl;
   final bool isIncoming;
 
   const VoiceCallOverlay({
     super.key,
     this.orderId,
     this.peerName,
+    this.peerAvatarUrl,
     this.isIncoming = false,
   });
+
+  static Future<void> showIncomingCallDialog(
+    BuildContext context, {
+    required String orderId,
+    String callerLabel = 'Driver Anda',
+    String? callerAvatarUrl,
+  }) {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Panggilan Suara Masuk'),
+        content: Text('$callerLabel memanggil melalui aplikasi.'),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogCtx).pop();
+              WebRtcCallService.rejectCall(orderId);
+            },
+            child: const Text('Tolak'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(dialogCtx).pop();
+              showGeneralDialog(
+                context: context,
+                barrierDismissible: true,
+                barrierLabel: 'VoiceCall',
+                barrierColor: Colors.black.withValues(alpha: 0.35),
+                pageBuilder: (_, _, _) => VoiceCallOverlay(
+                  orderId: orderId,
+                  peerName: callerLabel,
+                  peerAvatarUrl: callerAvatarUrl,
+                  isIncoming: true,
+                ),
+              );
+            },
+            child: const Text('Terima'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   State<VoiceCallOverlay> createState() => _VoiceCallOverlayState();
@@ -42,32 +89,20 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
           setState(() {
             _rtcStatus = status;
             if (status == 'CONNECTED') {
+              if (!_isConnected) {
+                _secondsElapsed = 0;
+              }
               _isConnected = true;
               _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
                 if (mounted) setState(() => _secondsElapsed++);
               });
             }
           });
-        },
-      );
-      if (widget.isIncoming) {
-        _rtc!.answerCall(orderId: oid);
-      } else {
-        _rtc!.startCall(orderId: oid);
-      }
-    }
-
-    _connectTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted && !_isConnected) {
-        setState(() {
-          _isConnected = true;
-          _secondsElapsed = oid.isNotEmpty ? 0 : 92;
-        });
-        _timer ??= Timer.periodic(const Duration(seconds: 1), (timer) {
-          if (mounted) {
-            setState(() {
-              _secondsElapsed++;
-            });
+          if (status == 'ENDED' || status == 'REJECTED') {
+            _timer?.cancel();
+            if (mounted && Navigator.of(context).canPop()) {
+              Navigator.of(context).pop();
+            }
           }
         },
       );
@@ -158,7 +193,11 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
                             Text(
                               (widget.peerName ?? '').isNotEmpty
                                   ? widget.peerName!
-                                  : 'Fikri haykal (Driver)',
+                                  : (CustomerApiService.enableLocalFallback
+                                      ? 'Fikri haykal (Driver)'
+                                      : 'Mitra Driver RideOn'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.poppins(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
@@ -171,7 +210,7 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
                                   ? _formatDuration(_secondsElapsed)
                                   : (_rtcStatus == 'LOCAL_ONLY' ||
                                           _rtcStatus == 'UNAVAILABLE')
-                                      ? 'Menghubungkan (${_rtcStatus!})...'
+                                      ? 'Panggilan suara tidak tersedia'
                                       : 'Berdering...',
                               style: GoogleFonts.roboto(
                                 fontSize: 13,
