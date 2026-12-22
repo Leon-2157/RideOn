@@ -540,8 +540,8 @@
   document.querySelectorAll('.js-download-apk').forEach((btn) => {
     btn.addEventListener('click', () => {
       const app = btn.getAttribute('data-app') || 'RideOn';
-      const version = btn.getAttribute('data-version') || 'v2.4.1';
-      const size = btn.getAttribute('data-size') || '34.2 MB';
+      const version = btn.getAttribute('data-version') || 'v1.0.0';
+      const size = btn.getAttribute('data-size') || '99.4 MB';
       openDownloadModal(app, version, size);
     });
   });
@@ -569,14 +569,14 @@
     driver: {
       label: 'Download APK RideOn Driver',
       app: 'RideOn Driver',
-      version: 'v2.4.0',
-      size: '29.8 MB'
+      version: 'v1.0.0',
+      size: '89.4 MB'
     },
     toko: {
       label: 'Download APK RideOn Toko',
       app: 'RideOn Toko',
-      version: 'v2.3.8',
-      size: '27.4 MB'
+      version: 'v1.0.0',
+      size: '56.2 MB'
     }
   };
 
