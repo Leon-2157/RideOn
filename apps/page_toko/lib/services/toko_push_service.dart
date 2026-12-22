@@ -8,6 +8,7 @@ import 'toko_api_service.dart';
 /// for Mitra Toko with graceful fallback when Firebase is absent in local/test runs.
 class TokoPushService {
   static final TokoPushService _instance = TokoPushService._internal();
+  static TokoPushService get instance => _instance;
   factory TokoPushService() => _instance;
   TokoPushService._internal();
 
@@ -15,12 +16,19 @@ class TokoPushService {
       StreamController<RemoteMessage>.broadcast();
   Stream<RemoteMessage> get foregroundMessages => _foregroundController.stream;
 
+  final StreamController<Map<String, dynamic>> _eventsController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get events => _eventsController.stream;
+
   StreamSubscription<String>? _tokenRefreshSub;
   StreamSubscription<RemoteMessage>? _onMessageSub;
   bool _initialized = false;
 
-  Future<String?> initAndRegister() async {
+  Future<String?> initAndRegister({TokoApiService? api}) => initAndSync(api: api);
+
+  Future<String?> initAndSync({TokoApiService? api}) async {
     if (Firebase.apps.isEmpty) return null;
+    final clientApi = api ?? TokoApiService();
     try {
       final messaging = FirebaseMessaging.instance;
       await messaging.requestPermission(
@@ -31,18 +39,23 @@ class TokoPushService {
 
       final token = await messaging.getToken();
       if (token != null && token.isNotEmpty) {
-        await _sendTokenSafely(token);
+        await _sendTokenSafely(clientApi, token);
       }
 
       if (!_initialized) {
         _initialized = true;
         _tokenRefreshSub = messaging.onTokenRefresh.listen((newToken) {
           if (newToken.isNotEmpty) {
-            unawaited(_sendTokenSafely(newToken));
+            unawaited(_sendTokenSafely(clientApi, newToken));
           }
         });
         _onMessageSub = FirebaseMessaging.onMessage.listen((msg) {
           _foregroundController.add(msg);
+          handleForegroundPayload(<String, dynamic>{
+            ...msg.data,
+            if (msg.notification?.title != null) 'title': msg.notification!.title,
+            if (msg.notification?.body != null) 'body': msg.notification!.body,
+          });
         });
       }
       return token;
@@ -52,9 +65,13 @@ class TokoPushService {
     }
   }
 
-  Future<void> _sendTokenSafely(String token) async {
+  void handleForegroundPayload(Map<String, dynamic> payload) {
+    _eventsController.add(payload);
+  }
+
+  Future<void> _sendTokenSafely(TokoApiService api, String token) async {
     try {
-      await TokoApiService().updateFcmToken(token);
+      await api.updateFcmToken(token);
     } catch (_) {}
   }
 

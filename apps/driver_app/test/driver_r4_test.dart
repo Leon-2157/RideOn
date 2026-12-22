@@ -86,7 +86,7 @@ void main() {
     expect(msgs.length, 1);
     expect(msgs.first['message'], 'Saya di lobi depan');
 
-    await api.sendOrderMessage(orderId: 'ord-101', message: 'Otw titik jemput');
+    await api.sendOrderMessage('ord-101', 'Otw titik jemput');
     expect(calls[0].method, 'PATCH');
     expect(calls[0].path, '/v1/auth/me');
     expect(calls[0].body?['fcm_token'], 'fcm-drv-99');

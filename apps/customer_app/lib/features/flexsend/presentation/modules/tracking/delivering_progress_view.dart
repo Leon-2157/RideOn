@@ -20,6 +20,7 @@ class DeliveringProgressView extends StatefulWidget {
   final String? driverRating;
   final String? driverAvatarUrl;
   final String? orderStatus;
+  final Widget? mapBackground;
 
   const DeliveringProgressView({
     super.key,
@@ -34,6 +35,7 @@ class DeliveringProgressView extends StatefulWidget {
     this.driverRating,
     this.driverAvatarUrl,
     this.orderStatus,
+    this.mapBackground,
   });
 
   @override
@@ -74,10 +76,11 @@ class _DeliveringProgressViewState extends State<DeliveringProgressView> {
         children: [
           // Background Peta
           Positioned.fill(
-            child: Image.asset(
-              AppAssets.mapFlexSend,
-              fit: BoxFit.cover,
-            ),
+            child: widget.mapBackground ??
+                Image.asset(
+                  AppAssets.mapFlexSend,
+                  fit: BoxFit.cover,
+                ),
           ),
 
           // Header FlexSend Konsisten di bagian atas

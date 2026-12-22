@@ -36,7 +36,11 @@ class OrderModel {
   final String customerName;
   final String customerPhone;
   final String pickupAddress;
+  final double pickupLat;
+  final double pickupLng;
   final String deliveryAddress;
+  final double dropoffLat;
+  final double dropoffLng;
   final String storeName;
   final int subtotal;
   final int deliveryFee;
@@ -60,7 +64,11 @@ class OrderModel {
     required this.customerName,
     required this.customerPhone,
     required this.pickupAddress,
+    this.pickupLat = 0.0,
+    this.pickupLng = 0.0,
     required this.deliveryAddress,
+    this.dropoffLat = 0.0,
+    this.dropoffLng = 0.0,
     required this.storeName,
     required this.subtotal,
     required this.deliveryFee,
@@ -92,8 +100,12 @@ class OrderModel {
       customerPhone:
           (j['customer_phone'] ?? customer?['phone'] ?? '').toString(),
       pickupAddress: (j['pickup_address'] ?? '').toString(),
+      pickupLat: (j['pickup_lat'] as num?)?.toDouble() ?? 0.0,
+      pickupLng: (j['pickup_lng'] as num?)?.toDouble() ?? 0.0,
       deliveryAddress:
           (j['dropoff_address'] ?? j['delivery_address'] ?? '').toString(),
+      dropoffLat: (j['dropoff_lat'] as num?)?.toDouble() ?? 0.0,
+      dropoffLng: (j['dropoff_lng'] as num?)?.toDouble() ?? 0.0,
       storeName: (j['store_name'] ?? store?['name'] ?? '').toString(),
       subtotal: (j['subtotal_items'] as num?)?.toInt() ??
           (j['subtotal'] as num?)?.toInt() ??
@@ -130,7 +142,11 @@ class OrderModel {
         'customer_name': customerName,
         'customer_phone': customerPhone,
         'pickup_address': pickupAddress,
+        'pickup_lat': pickupLat,
+        'pickup_lng': pickupLng,
         'dropoff_address': deliveryAddress,
+        'dropoff_lat': dropoffLat,
+        'dropoff_lng': dropoffLng,
         'store_name': storeName,
         'subtotal_items': subtotal,
         'delivery_fee': deliveryFee,

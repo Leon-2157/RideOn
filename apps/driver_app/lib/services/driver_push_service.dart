@@ -9,6 +9,7 @@ import 'driver_api_service.dart';
 /// for Mitra Driver with graceful fallback when Firebase is absent in local/test runs.
 class DriverPushService {
   static final DriverPushService _instance = DriverPushService._();
+  static DriverPushService get instance => _instance;
   factory DriverPushService() => _instance;
   DriverPushService._();
 
@@ -19,6 +20,8 @@ class DriverPushService {
   StreamSubscription<String>? _tokenRefreshSub;
   StreamSubscription<RemoteMessage>? _onMessageSub;
   bool _initialized = false;
+
+  Future<String?> initAndSync({DriverApiService? api}) => initAndRegister();
 
   Future<String?> initAndRegister() async {
     if (Firebase.apps.isEmpty) return null;

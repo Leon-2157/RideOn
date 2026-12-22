@@ -117,6 +117,29 @@ class _FoodGridViewState extends State<FoodGridView> {
       final stores = await api.getStores();
       final promos =
           await api.getPromotions().catchError((_) => <PromotionItem>[]);
+      final userPos = await OsmNominatimService.tryGetKnownUserPosition();
+
+      String formatStoreDistance(double lat, double lng) {
+        if (userPos == null || (lat == 0 && lng == 0)) return '';
+        final meters = const Distance().as(
+          LengthUnit.Meter,
+          userPos,
+          LatLng(lat, lng),
+        );
+        if (meters < 1000) return '${meters.round()} m';
+        return '${(meters / 1000).toStringAsFixed(1)} km';
+      }
+
+      String formatStoreDuration(double lat, double lng) {
+        if (userPos == null || (lat == 0 && lng == 0)) return '';
+        final km = const Distance().as(
+          LengthUnit.Kilometer,
+          userPos,
+          LatLng(lat, lng),
+        );
+        final mins = (km * 3 + 5).round().clamp(5, 60);
+        return '$mins mnt';
+      }
 
       try {
         final favs = await api.getFavorites();
@@ -135,6 +158,8 @@ class _FoodGridViewState extends State<FoodGridView> {
       final mappedMenus = List.generate(menus.length, (i) {
         final m = menus[i];
         final store = storeById[m.storeId];
+        final sLat = (store != null && store.lat != 0) ? store.lat : m.storeLat;
+        final sLng = (store != null && store.lng != 0) ? store.lng : m.storeLng;
         return <String, dynamic>{
           'menuId': m.id,
           'storeId': m.storeId,
@@ -145,9 +170,9 @@ class _FoodGridViewState extends State<FoodGridView> {
           'rating': m.ratingAvg > 0 ? m.ratingAvg.toStringAsFixed(1) : 'Baru',
           'image': m.photoUrl,
           'resto': m.storeName,
-          'distance': '',
-          'storeLat': (store != null && store.lat != 0) ? store.lat : m.storeLat,
-          'storeLng': (store != null && store.lng != 0) ? store.lng : m.storeLng,
+          'distance': formatStoreDistance(sLat, sLng),
+          'storeLat': sLat,
+          'storeLng': sLng,
           'fav': _favoriteIdsByMenu.containsKey(m.id),
           'category': m.category,
           'customizationJson': m.customizationJson,
@@ -166,8 +191,8 @@ class _FoodGridViewState extends State<FoodGridView> {
           'name': s.storeName,
           'category': s.category.isNotEmpty ? s.category : 'Kuliner',
           'rating': s.ratingAvg > 0 ? s.ratingAvg.toStringAsFixed(1) : 'Baru',
-          'distance': '',
-          'duration': '',
+          'distance': formatStoreDistance(s.lat, s.lng),
+          'duration': formatStoreDuration(s.lat, s.lng),
           'lat': s.lat,
           'lng': s.lng,
           'image': s.bannerUrl.isNotEmpty

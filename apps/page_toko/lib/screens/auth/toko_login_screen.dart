@@ -237,36 +237,6 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
     }
   }
 
-  Future<void> _detectGpsLocation() async {
-    setState(() => _detectingGps = true);
-    try {
-      var perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) {
-        perm = await Geolocator.requestPermission();
-      }
-      if (perm == LocationPermission.always || perm == LocationPermission.whileInUse) {
-        final pos = await Geolocator.getCurrentPosition().timeout(const Duration(seconds: 6));
-        _regLat = pos.latitude;
-        _regLng = pos.longitude;
-      } else {
-        final geo = await TokoApiService().geocodeAddress(_addressController.text.trim());
-        _regLat = geo['lat'] ?? 5.1801;
-        _regLng = geo['lng'] ?? 97.1507;
-      }
-    } catch (_) {
-      final geo = await TokoApiService().geocodeAddress(_addressController.text.trim());
-      _regLat = geo['lat'] ?? 5.1801;
-      _regLng = geo['lng'] ?? 97.1507;
-    } finally {
-      if (mounted) {
-        setState(() => _detectingGps = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Koordinat toko diset: ${_regLat.toStringAsFixed(4)}, ${_regLng.toStringAsFixed(4)}')),
-        );
-      }
-    }
-  }
-
   Future<void> _handleGoogleLogin() async {
     setState(() {
       _isLoading = true;

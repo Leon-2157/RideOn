@@ -6,6 +6,7 @@ import 'customer_api_service.dart';
 class CustomerPushService {
   CustomerPushService._internal();
   static final CustomerPushService instance = CustomerPushService._internal();
+  factory CustomerPushService() => instance;
 
   final StreamController<Map<String, dynamic>> _events =
       StreamController<Map<String, dynamic>>.broadcast();
@@ -13,6 +14,9 @@ class CustomerPushService {
   StreamSubscription<RemoteMessage>? _foregroundSub;
 
   Stream<Map<String, dynamic>> get events => _events.stream;
+
+  Future<String?> initAndRegister({CustomerApiService? api}) =>
+      initAndSync(api: api);
 
   Future<String?> initAndSync({CustomerApiService? api}) async {
     final service = api ?? CustomerApiService();

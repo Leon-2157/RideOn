@@ -180,8 +180,8 @@ class TokoApiService {
     return user;
   }
 
-  Future<void> updateFcmToken(String fcmToken) async {
-    if (!hasSession || fcmToken.trim().isEmpty) return;
+  Future<bool> updateFcmToken(String fcmToken) async {
+    if (!hasSession || fcmToken.trim().isEmpty) return false;
     final res = await _requestWithFallback(
       (base, headers) => _client.patch(
         Uri.parse('$base/v1/auth/me'),
@@ -190,6 +190,7 @@ class TokoApiService {
       ),
     );
     _decodeOrThrow(res);
+    return true;
   }
 
   Future<Map<String, dynamic>> sendOtp(
@@ -247,9 +248,13 @@ class TokoApiService {
     return (data['url'] ?? '').toString();
   }
 
+  static String normalizeGeocodeQuery(String raw) => raw.trim();
+
   Future<Map<String, double>> geocodeAddress(String address) async {
+    final cleaned = normalizeGeocodeQuery(address);
+    if (cleaned.isEmpty) return {'lat': 0.0, 'lng': 0.0};
     try {
-      final q = Uri.encodeQueryComponent('$address, Lhokseumawe, Aceh, Indonesia');
+      final q = Uri.encodeQueryComponent(cleaned);
       final res = await _client
           .get(
             Uri.parse('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=$q'),
@@ -268,7 +273,7 @@ class TokoApiService {
         }
       }
     } catch (_) {}
-    return {'lat': 5.1801, 'lng': 97.1507};
+    return {'lat': 0.0, 'lng': 0.0};
   }
 
   /// Reverse-geocodes coordinates to a human-readable address and postal code via Nominatim.

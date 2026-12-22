@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/driver_api_service.dart';
+import '../../widgets/driver_live_map.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
 import '../chat/call_screen.dart';
@@ -1220,21 +1221,12 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
   // ==========================================
 
   Widget _buildMapBackground() {
-    return Image.asset(
-      'assets/images/radar_driver_map.png',
-      fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) {
-        return Container(
-          color: const Color(0xFF2C392D),
-          child: const Center(
-            child: Icon(
-              Icons.map_outlined,
-              size: 64,
-              color: Colors.white24,
-            ),
-          ),
-        );
-      },
+    return DriverLiveMap(
+      pickupLat: widget.liveOrder?.pickupLat,
+      pickupLng: widget.liveOrder?.pickupLng,
+      dropoffLat: widget.liveOrder?.dropoffLat,
+      dropoffLng: widget.liveOrder?.dropoffLng,
+      showRoute: _orderState != FlexSendOrderState.radarSearching,
     );
   }
 

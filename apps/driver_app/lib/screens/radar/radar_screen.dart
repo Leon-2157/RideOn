@@ -12,10 +12,9 @@ import '../../services/app_update_service.dart';
 import '../../services/driver_service.dart';
 import '../../services/driver_api_service.dart';
 import '../../services/location_service.dart';
-import '../../services/webrtc_call_service.dart';
+import '../../widgets/driver_live_map.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
-import '../chat/call_screen.dart';
 import '../chat/chat_detail_screen.dart';
 import '../chat/chat_history_screen.dart';
 import '../wallet/wallet_screen.dart';
@@ -1362,23 +1361,17 @@ class _RadarScreenState extends State<RadarScreen>
     );
   }
 
-  /// 1. Tampilan Background Peta
+  /// 1. Tampilan Background Peta Realtime (OpenStreetMap)
   Widget _buildMapBackground() {
-    return Image.asset(
-      'assets/images/radar_driver_map.png',
-      fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) {
-        return Container(
-          color: const Color(0xFF2C392D),
-          child: const Center(
-            child: Icon(
-              Icons.map_outlined,
-              size: 64,
-              color: Colors.white24,
-            ),
-          ),
-        );
-      },
+    final live = _activeLiveOrder ?? _liveIncomingOrder;
+    return DriverLiveMap(
+      driverLat: _currentPosition?.latitude,
+      driverLng: _currentPosition?.longitude,
+      pickupLat: live?.pickupLat,
+      pickupLng: live?.pickupLng,
+      dropoffLat: live?.dropoffLat,
+      dropoffLng: live?.dropoffLng,
+      showRoute: _orderState != RadarOrderState.searching,
     );
   }
 

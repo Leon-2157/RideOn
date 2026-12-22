@@ -168,7 +168,7 @@ void main() {
         lat: 5.2,
         lng: 97.0,
       );
-      expect(saved['id'], 'addr-1');
+      expect(saved.id, 'addr-1');
       final addrs = await api.getAddresses();
       expect(addrs.length, 1);
       await api.deleteAddress('addr-1');
@@ -205,7 +205,7 @@ void main() {
       final rtc = WebRtcCallService(onStatusChanged: (s) => status = s);
       await rtc.answerCall(orderId: 'ord-offline');
       expect(status, 'LOCAL_ONLY');
-      await rtc.rejectCall(orderId: 'ord-offline');
+      await WebRtcCallService.rejectCall('ord-offline');
       await rtc.endCall();
     });
 
@@ -252,7 +252,7 @@ void main() {
       await tester.tap(find.text('QRIS (Non-Tunai)'));
       await tester.pump();
       expect(method, 'qris');
-      expect(find.text('Bayar QRIS & Pesan'), findsOneWidget);
+      expect(find.text('Pesan Flex Motor Sekarang'), findsOneWidget);
 
       await tester.ensureVisible(
         find.byKey(const Key('btn_pesan_flexride_order')),

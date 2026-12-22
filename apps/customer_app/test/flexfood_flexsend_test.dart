@@ -139,7 +139,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Driver Sedang Belanja'), findsOneWidget);
-      expect(find.text('Di Pasar Pagi Batuphat (Toko 1 dari 2)'), findsOneWidget);
+      expect(find.text('Di Pasar Tradisional Terdekat (Toko 1 dari 2)'), findsOneWidget);
 
       // Advance via shopping timer (4.5s) to Delivering
       await tester.pump(const Duration(milliseconds: 4600));

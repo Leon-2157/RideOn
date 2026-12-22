@@ -299,13 +299,14 @@ class DriverApiService {
     return user;
   }
 
-  Future<void> updateFcmToken(String fcmToken) async {
-    if (!hasSession || fcmToken.trim().isEmpty) return;
+  Future<bool> updateFcmToken(String fcmToken) async {
+    if (!hasSession || fcmToken.trim().isEmpty) return false;
     await _requestJson(
       'PATCH',
       '/v1/auth/me',
       body: {'fcm_token': fcmToken.trim()},
     );
+    return true;
   }
 
   Future<List<Map<String, dynamic>>> getOrderMessages(String orderId) async {
@@ -321,7 +322,7 @@ class DriverApiService {
     final data = await _requestJson(
       'POST',
       '/v1/orders/$orderId/messages',
-      body: {'message': message},
+      body: {'message': message, 'sender_role': 'DRIVER'},
     );
     return (data['message'] as Map<String, dynamic>?) ?? data;
   }

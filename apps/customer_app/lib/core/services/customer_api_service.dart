@@ -401,6 +401,15 @@ class CustomerApiService {
     }
   }
 
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) =>
+      updatePassword(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      );
+
   Future<void> updatePassword({
     required String currentPassword,
     required String newPassword,
@@ -419,6 +428,8 @@ class CustomerApiService {
       await prefs.setBool(_kHasPassword, true);
     } catch (_) {}
   }
+
+  Future<List<SavedAddress>> getAddresses() => getSavedAddresses();
 
   Future<List<SavedAddress>> getSavedAddresses() async {
     final data = await _requestJson('GET', '/v1/auth/addresses');

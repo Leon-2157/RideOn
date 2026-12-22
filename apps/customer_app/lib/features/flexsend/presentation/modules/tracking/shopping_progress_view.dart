@@ -21,6 +21,7 @@ class ShoppingProgressView extends StatefulWidget {
   final String? driverRating;
   final String? driverAvatarUrl;
   final String? orderStatus;
+  final Widget? mapBackground;
 
   const ShoppingProgressView({
     super.key,
@@ -35,6 +36,7 @@ class ShoppingProgressView extends StatefulWidget {
     this.driverRating,
     this.driverAvatarUrl,
     this.orderStatus,
+    this.mapBackground,
   });
 
   @override
@@ -297,10 +299,11 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
         children: [
           // Background Peta
           Positioned.fill(
-            child: Image.asset(
-              AppAssets.mapFlexSend,
-              fit: BoxFit.cover,
-            ),
+            child: widget.mapBackground ??
+                Image.asset(
+                  AppAssets.mapFlexSend,
+                  fit: BoxFit.cover,
+                ),
           ),
 
           // Header FlexSend Konsisten di bagian atas

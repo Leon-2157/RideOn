@@ -1,6 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
-import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'driver_api_service.dart';
 
@@ -85,6 +84,25 @@ class DriverService {
     );
   }
 
+  static Map<String, dynamic> buildLocationPayload({
+    required String driverId,
+    required double lat,
+    required double lng,
+    required double heading,
+    required bool isOnline,
+    required String serviceType,
+    Object? updatedAt,
+  }) =>
+      {
+        'driver_id': driverId,
+        'lat': lat,
+        'lng': lng,
+        'heading': heading,
+        'is_online': isOnline,
+        'service_type': serviceType,
+        'updated_at': updatedAt ?? ServerValue.timestamp,
+      };
+
   /// Update Lokasi GPS Driver ke Realtime Database (`driver_locations/{driverId}`)
   /// menggunakan kontrak key tunggal `lat`, `lng`, `heading`, `is_online`, `driver_id`.
   Future<void> updateDriverLocation({
@@ -101,15 +119,16 @@ class DriverService {
       if (uid == null || uid.isEmpty || rtdb == null) return;
 
       final locationRef = rtdb.ref('driver_locations/$uid');
-      await locationRef.update({
-        'driver_id': uid,
-        'lat': latitude,
-        'lng': longitude,
-        'heading': heading,
-        'is_online': isOnline,
-        'service_type': serviceType,
-        'updated_at': ServerValue.timestamp,
-      });
+      await locationRef.update(
+        buildLocationPayload(
+          driverId: uid,
+          lat: latitude,
+          lng: longitude,
+          heading: heading,
+          isOnline: isOnline,
+          serviceType: serviceType,
+        ),
+      );
     } catch (_) {
       // Graceful fallback for offline/headless test environments
     }

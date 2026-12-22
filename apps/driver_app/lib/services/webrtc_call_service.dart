@@ -96,6 +96,19 @@ class WebRtcCallService {
     }
   }
 
+  static bool isIncomingCallValid(
+    Map<dynamic, dynamic> raw, {
+    required String localRole,
+  }) {
+    final status = (raw['status'] ?? '').toString().toUpperCase();
+    final callerRole = (raw['caller_role'] ?? '').toString().toUpperCase();
+    final hasOffer = raw['offer'] is Map;
+    return status == 'RINGING' &&
+        callerRole.isNotEmpty &&
+        callerRole != localRole.toUpperCase() &&
+        hasOffer;
+  }
+
   /// Listens to `/calls/{orderId}` for incoming calls initiated by the counterparty.
   void listenIncomingCalls({
     required String orderId,
@@ -114,12 +127,8 @@ class WebRtcCallService {
         if (raw is! Map) return;
         final status = (raw['status'] ?? '').toString().toUpperCase();
         final callerRole = (raw['caller_role'] ?? '').toString().toUpperCase();
-        final hasOffer = raw['offer'] is Map;
 
-        if (status == 'RINGING' &&
-            callerRole.isNotEmpty &&
-            callerRole != selfRole.toUpperCase() &&
-            hasOffer &&
+        if (isIncomingCallValid(raw, localRole: selfRole) &&
             !_notifiedIncoming) {
           _notifiedIncoming = true;
           onIncomingCall(callerRole);
