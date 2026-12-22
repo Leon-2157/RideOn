@@ -32,13 +32,14 @@ android {
         versionName = flutter.versionName
     }
 
-    val keystorePropsFile = File(rootProject.projectDir.parentFile.parentFile, "secrets/keystore.properties")
+    val repoRoot = rootProject.projectDir.parentFile.parentFile.parentFile
+    val keystorePropsFile = File(repoRoot, "secrets/keystore.properties")
     signingConfigs {
         if (keystorePropsFile.exists()) {
             create("release") {
                 val props = Properties()
                 keystorePropsFile.inputStream().use { stream -> props.load(stream) }
-                storeFile = File(rootProject.projectDir.parentFile.parentFile, props.getProperty("storeFile"))
+                storeFile = File(repoRoot, props.getProperty("storeFile"))
                 storePassword = props.getProperty("storePassword")
                 keyAlias = props.getProperty("keyAlias")
                 keyPassword = props.getProperty("keyPassword")
