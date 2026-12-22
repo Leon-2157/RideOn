@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/driver_api_service.dart';
+import '../../widgets/driver_live_map.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
 import '../chat/call_screen.dart';
@@ -319,25 +320,17 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     );
   }
 
-  /// 1. Tampilan Background Peta dengan POI Resto Sesuai Figma
+  /// 1. Tampilan Background Peta Realtime (OpenStreetMap)
   Widget _buildMapBackground() {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Image.asset(
-          'assets/images/radar_driver_map.png',
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) {
-            return Container(
-              color: const Color(0xFF2C3E50),
-              child: const Center(
-                child: Text(
-                  'Map Satelit Aktif',
-                  style: TextStyle(color: Colors.white70),
-                ),
-              ),
-            );
-          },
+        DriverLiveMap(
+          pickupLat: widget.liveOrder?.pickupLat,
+          pickupLng: widget.liveOrder?.pickupLng,
+          dropoffLat: widget.liveOrder?.dropoffLat,
+          dropoffLng: widget.liveOrder?.dropoffLng,
+          showRoute: _orderState != FlexFoodOrderState.searching,
         ),
 
         // Pin Titik Pengemudi (Pusat Radar)

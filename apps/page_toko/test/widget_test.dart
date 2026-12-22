@@ -1,8 +1,13 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:page_toko/data/toko_state.dart';
 import 'package:page_toko/main.dart';
+import 'package:page_toko/services/toko_api_service.dart';
 import 'package:page_toko/screens/auth/toko_login_screen.dart';
 import 'package:page_toko/screens/finance/toko_finance_screen.dart';
 import 'package:page_toko/screens/home/toko_home_screen.dart';
@@ -14,6 +19,9 @@ import 'package:page_toko/screens/profile/toko_profile_screen.dart';
 void main() {
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    TokoApiService.enableLocalFallback = false;
+    TokoApiService().clientOverride = null;
     TokoState.resetForTest();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/image_picker'),
@@ -24,6 +32,12 @@ void main() {
         return null;
       },
     );
+  });
+
+  tearDown(() async {
+    TokoApiService().clientOverride = null;
+    TokoApiService.enableLocalFallback = false;
+    await TokoApiService().logout();
   });
 
   testWidgets('TokoApp smoke test starts at login screen', (WidgetTester tester) async {
@@ -235,6 +249,28 @@ void main() {
     expect(find.text('MASUK'), findsOneWidget);
 
     // Valid login executes callback
+    TokoApiService().clientOverride = MockClient((req) async {
+      return http.Response(
+        jsonEncode({
+          'token': 'mock-jwt-token',
+          'user': {
+            'id': 'u-1',
+            'name': 'Owner Toko',
+            'email': 'owner@toko.id',
+            'phone': '08123456789',
+            'role': 'STORE',
+            'status': 'ACTIVE',
+            'store': {
+              'id': 's-1',
+              'store_name': 'Warung Barokah Baru',
+              'lat': 5.1801,
+              'lng': 97.1507,
+            },
+          },
+        }),
+        200,
+      );
+    });
     await tester.enterText(find.byKey(const Key('input_login_identifier')), '08123456789');
     await tester.enterText(find.byKey(const Key('input_login_password')), 'password123');
     await tester.tap(find.text('MASUK'));

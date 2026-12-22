@@ -13,6 +13,7 @@ class FlexSendSearchingView extends StatelessWidget {
   final int totalBayar;
   final VoidCallback onCancel;
   final VoidCallback onDriverFound;
+  final Widget? mapBackground;
 
   const FlexSendSearchingView({
     super.key,
@@ -21,6 +22,7 @@ class FlexSendSearchingView extends StatelessWidget {
     required this.totalBayar,
     required this.onCancel,
     required this.onDriverFound,
+    this.mapBackground,
   });
 
   String _formatRupiah(int amount) {
@@ -44,10 +46,11 @@ class FlexSendSearchingView extends StatelessWidget {
         children: [
           // Background Peta
           Positioned.fill(
-            child: Image.asset(
-              AppAssets.mapFlexSend,
-              fit: BoxFit.cover,
-            ),
+            child: mapBackground ??
+                Image.asset(
+                  AppAssets.mapFlexSend,
+                  fit: BoxFit.cover,
+                ),
           ),
 
           // Header FlexSend Konsisten dengan fitur lain

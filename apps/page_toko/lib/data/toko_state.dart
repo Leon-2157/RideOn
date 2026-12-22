@@ -190,8 +190,8 @@ class TokoState {
     userStatus.value = 'ACTIVE';
     userId = null;
     storeId = null;
-    storeLat.value = 5.2041;
-    storeLng.value = 97.0638;
+    storeLat.value = 0.0;
+    storeLng.value = 0.0;
     ratingAvg.value = 4.8;
     isStoreOpen.value = true;
     balance.value = 12450000;

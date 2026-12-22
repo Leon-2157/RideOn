@@ -17,6 +17,7 @@ class DriverFoundView extends StatelessWidget {
   final String? driverRating;
   final String? driverAvatarUrl;
   final String? orderStatus;
+  final Widget? mapBackground;
 
   const DriverFoundView({
     super.key,
@@ -30,6 +31,7 @@ class DriverFoundView extends StatelessWidget {
     this.driverRating,
     this.driverAvatarUrl,
     this.orderStatus,
+    this.mapBackground,
   });
 
   @override
@@ -40,10 +42,11 @@ class DriverFoundView extends StatelessWidget {
         children: [
           // Background Peta
           Positioned.fill(
-            child: Image.asset(
-              AppAssets.mapFlexSend,
-              fit: BoxFit.cover,
-            ),
+            child: mapBackground ??
+                Image.asset(
+                  AppAssets.mapFlexSend,
+                  fit: BoxFit.cover,
+                ),
           ),
 
           // Header FlexSend Konsisten di bagian atas

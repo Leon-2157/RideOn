@@ -7,6 +7,7 @@ import '../searching/searching_view.dart';
 import 'delivering_progress_view.dart';
 import 'driver_arrived_view.dart';
 import 'driver_found_view.dart';
+import 'flexsend_tracking_map.dart';
 import 'shopping_progress_view.dart';
 
 enum FlexSendState {
@@ -46,6 +47,12 @@ class FlexSendStateViewBuilder extends StatelessWidget {
   final String orderStatus;
   final int? talanganActualAmount;
   final int? parkingFee;
+  final double? pickupLat;
+  final double? pickupLng;
+  final double? dropoffLat;
+  final double? dropoffLng;
+  final double? driverLat;
+  final double? driverLng;
   final VoidCallback onAddLocation;
   final ValueChanged<int> onDeleteLocation;
   final ValueChanged<int> onAddItem;
@@ -85,6 +92,12 @@ class FlexSendStateViewBuilder extends StatelessWidget {
     required this.orderStatus,
     required this.talanganActualAmount,
     required this.parkingFee,
+    this.pickupLat,
+    this.pickupLng,
+    this.dropoffLat,
+    this.dropoffLng,
+    this.driverLat,
+    this.driverLng,
     required this.onAddLocation,
     required this.onDeleteLocation,
     required this.onAddItem,
@@ -104,6 +117,16 @@ class FlexSendStateViewBuilder extends StatelessWidget {
     final dPlate = driverPlate.isNotEmpty ? driverPlate : null;
     final dBrand = driverVehicleBrand.isNotEmpty ? driverVehicleBrand : null;
     final dAvatar = driverAvatarUrl.isNotEmpty ? driverAvatarUrl : null;
+    final mapBg = FlexSendTrackingMap(
+      pickupLat: pickupLat,
+      pickupLng: pickupLng,
+      dropoffLat: dropoffLat,
+      dropoffLng: dropoffLng,
+      driverLat: driverLat,
+      driverLng: driverLng,
+      driverLabel: dName,
+      isArrived: currentState == FlexSendState.arrived,
+    );
 
     switch (currentState) {
       case FlexSendState.form:
@@ -139,6 +162,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
           radarController: radarController,
           locations: locations,
           totalBayar: totalBayar,
+          mapBackground: mapBg,
           onCancel: onCancelSearching,
           onDriverFound: () {
             if (!CustomerApiService.enableLocalFallback) return;
@@ -156,6 +180,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
           driverRating: driverRating,
           driverAvatarUrl: dAvatar,
           orderStatus: orderStatus,
+          mapBackground: mapBg,
           onBack: onStopAndBackToForm,
           onProceed: () {
             if (!CustomerApiService.enableLocalFallback) return;
@@ -174,6 +199,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
           driverRating: driverRating,
           driverAvatarUrl: dAvatar,
           orderStatus: orderStatus,
+          mapBackground: mapBg,
           onBack: onStopAndBackToForm,
           onAdvanceToDelivering: () =>
               onTransitionState(FlexSendState.delivering),
@@ -190,6 +216,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
           driverRating: driverRating,
           driverAvatarUrl: dAvatar,
           orderStatus: orderStatus,
+          mapBackground: mapBg,
           onBack: onStopAndBackToForm,
           onAdvanceToArrived: () => onTransitionState(FlexSendState.arrived),
         );
@@ -205,6 +232,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
           driverRating: driverRating,
           driverAvatarUrl: dAvatar,
           orderStatus: orderStatus,
+          mapBackground: mapBg,
           onBack: () => onTransitionState(FlexSendState.delivering),
           onSeeReceipt: () => onTransitionState(FlexSendState.receipt),
         );

@@ -46,11 +46,19 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
   Timer? _timer;
   Timer? _pollTimer;
   StreamSubscription<DatabaseEvent>? _rtdbSub;
+  StreamSubscription<DatabaseEvent>? _rtdbDriverSub;
   StreamSubscription<DatabaseEvent>? _rtdbCallSub;
   late String _driverName;
   late String _driverPlate;
   late String _driverVehicle;
   String _driverId = '';
+  String _trackedDriverId = '';
+  double? _pickupLat;
+  double? _pickupLng;
+  double? _dropoffLat;
+  double? _dropoffLng;
+  double? _driverLat;
+  double? _driverLng;
   String _driverAvatarUrl = '';
   String _driverRating = '4.9';
   String _orderCode = '';
@@ -139,6 +147,9 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
             if (dVehicle.isNotEmpty) _driverVehicle = dVehicle;
             if (dAvatar.isNotEmpty) _driverAvatarUrl = dAvatar;
           });
+          if (dId.isNotEmpty) {
+            _subscribeDriverLocation(dId);
+          }
           final needsProfileSync = dId.isNotEmpty &&
               (dId != hadDriverId ||
                   _driverName.isEmpty ||
@@ -171,8 +182,45 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
         if (order.driverRating > 0) {
           _driverRating = order.driverRating.toStringAsFixed(1);
         }
+        if (order.pickupLat != 0 || order.pickupLng != 0) {
+          _pickupLat = order.pickupLat;
+          _pickupLng = order.pickupLng;
+        }
+        if (order.dropoffLat != 0 || order.dropoffLng != 0) {
+          _dropoffLat = order.dropoffLat;
+          _dropoffLng = order.dropoffLng;
+        }
       });
+      if (order.driverId.isNotEmpty) {
+        _subscribeDriverLocation(order.driverId);
+      }
     } catch (_) {}
+  }
+
+  void _subscribeDriverLocation(String driverId) {
+    if (Firebase.apps.isEmpty ||
+        driverId.isEmpty ||
+        _trackedDriverId == driverId) {
+      return;
+    }
+    _trackedDriverId = driverId;
+    _rtdbDriverSub?.cancel();
+    _rtdbDriverSub = FirebaseDatabase.instance
+        .ref('driver_locations/$driverId')
+        .onValue
+        .listen((event) {
+      final raw = event.snapshot.value;
+      if (raw is Map && mounted) {
+        final lat = (raw['lat'] as num?)?.toDouble();
+        final lng = (raw['lng'] as num?)?.toDouble();
+        if (lat != null && lng != null) {
+          setState(() {
+            _driverLat = lat;
+            _driverLng = lng;
+          });
+        }
+      }
+    }, onError: (_) {});
   }
 
   int _mapBackendStatus(String status) {
@@ -203,6 +251,7 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
     _timer?.cancel();
     _pollTimer?.cancel();
     _rtdbSub?.cancel();
+    _rtdbDriverSub?.cancel();
     _rtdbCallSub?.cancel();
     super.dispose();
   }
@@ -334,6 +383,12 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
               restaurantName: widget.restaurantName,
               deliveryAddress: widget.deliveryAddress,
               driverMarkerLabel: _driverMapMarkerLabel,
+              pickupLat: _pickupLat,
+              pickupLng: _pickupLng,
+              dropoffLat: _dropoffLat,
+              dropoffLng: _dropoffLng,
+              driverLat: _driverLat,
+              driverLng: _driverLng,
             ),
           ),
           Positioned(

@@ -46,11 +46,17 @@ class _FlexSendScreenState extends State<FlexSendScreen>
   Timer? _searchTimer;
   Timer? _pollTimer;
   StreamSubscription<DatabaseEvent>? _rtdbSub;
+  StreamSubscription<DatabaseEvent>? _rtdbDriverSub;
 
   String? _activeOrderId;
   String _orderCode = '';
   String _orderStatus = 'CREATED';
   String _driverId = '';
+  String _trackedDriverId = '';
+  double? _pickupLat;
+  double? _pickupLng;
+  double? _driverLat;
+  double? _driverLng;
   String _driverName = '';
   String _driverPlate = '';
   String _driverVehicleBrand = '';
@@ -433,6 +439,9 @@ class _FlexSendScreenState extends State<FlexSendScreen>
           if (dAvatar.isNotEmpty) _driverAvatarUrl = dAvatar;
           if (status.isNotEmpty) _applyFlexSendStatus(status);
         });
+        if (dId.isNotEmpty) {
+          _subscribeDriverLocation(dId);
+        }
         if (dId.isNotEmpty &&
             (dId != prevDriverId || _driverName.isEmpty) &&
             dName.isEmpty) {
@@ -465,9 +474,46 @@ class _FlexSendScreenState extends State<FlexSendScreen>
           _talanganActualAmount = order.talanganActualAmount;
         }
         if (order.parkingFee >= 0) _parkingFee = order.parkingFee;
+        if (order.pickupLat != 0 || order.pickupLng != 0) {
+          _pickupLat = order.pickupLat;
+          _pickupLng = order.pickupLng;
+        }
+        if (order.dropoffLat != 0 || order.dropoffLng != 0) {
+          _dropoffLat = order.dropoffLat;
+          _dropoffLng = order.dropoffLng;
+        }
         _applyFlexSendStatus(order.status);
       });
+      if (order.driverId.isNotEmpty) {
+        _subscribeDriverLocation(order.driverId);
+      }
     } catch (_) {}
+  }
+
+  void _subscribeDriverLocation(String driverId) {
+    if (Firebase.apps.isEmpty ||
+        driverId.isEmpty ||
+        _trackedDriverId == driverId) {
+      return;
+    }
+    _trackedDriverId = driverId;
+    _rtdbDriverSub?.cancel();
+    _rtdbDriverSub = FirebaseDatabase.instance
+        .ref('driver_locations/$driverId')
+        .onValue
+        .listen((event) {
+      final raw = event.snapshot.value;
+      if (raw is Map && mounted) {
+        final lat = (raw['lat'] as num?)?.toDouble();
+        final lng = (raw['lng'] as num?)?.toDouble();
+        if (lat != null && lng != null) {
+          setState(() {
+            _driverLat = lat;
+            _driverLng = lng;
+          });
+        }
+      }
+    }, onError: (_) {});
   }
 
   void _applyFlexSendStatus(String status) {
@@ -511,6 +557,7 @@ class _FlexSendScreenState extends State<FlexSendScreen>
     _searchTimer?.cancel();
     _pollTimer?.cancel();
     _rtdbSub?.cancel();
+    _rtdbDriverSub?.cancel();
   }
 
   void _cancelSearching() {
@@ -659,6 +706,14 @@ class _FlexSendScreenState extends State<FlexSendScreen>
       orderStatus: _orderStatus,
       talanganActualAmount: _talanganActualAmount,
       parkingFee: _parkingFee,
+      pickupLat: _pickupLat ??
+          (_locations.isNotEmpty ? _locations.first.lat : null),
+      pickupLng: _pickupLng ??
+          (_locations.isNotEmpty ? _locations.first.lng : null),
+      dropoffLat: _dropoffLat != 0 ? _dropoffLat : null,
+      dropoffLng: _dropoffLng != 0 ? _dropoffLng : null,
+      driverLat: _driverLat,
+      driverLng: _driverLng,
       onAddLocation: _openPlacePicker,
       onDeleteLocation: (index) {
         setState(() => _locations.removeAt(index));

@@ -45,6 +45,8 @@ dependencies:
   firebase_storage: ^12.4.4
   firebase_messaging: ^15.2.4
   geolocator: ^14.1.2
+  flutter_map: ^8.3.2
+  latlong2: ^0.10.1
   url_launcher: ^6.3.3
   package_info_plus: ^10.2.2
   image_picker: ^1.2.4

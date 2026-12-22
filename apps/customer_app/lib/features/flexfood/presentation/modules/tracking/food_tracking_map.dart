@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/features/flexride/presentation/modules/map/simulated_map_view.dart';
 
 class FoodTrackingMap extends StatelessWidget {
   final int trackingStep;
   final String restaurantName;
   final String deliveryAddress;
   final String driverMarkerLabel;
+  final double? pickupLat;
+  final double? pickupLng;
+  final double? dropoffLat;
+  final double? dropoffLng;
+  final double? driverLat;
+  final double? driverLng;
 
   const FoodTrackingMap({
     super.key,
@@ -13,10 +20,38 @@ class FoodTrackingMap extends StatelessWidget {
     required this.restaurantName,
     required this.deliveryAddress,
     required this.driverMarkerLabel,
+    this.pickupLat,
+    this.pickupLng,
+    this.dropoffLat,
+    this.dropoffLng,
+    this.driverLat,
+    this.driverLng,
   });
+
+  bool _hasValidCoord(double? lat, double? lng) =>
+      lat != null && lng != null && (lat != 0.0 || lng != 0.0);
 
   @override
   Widget build(BuildContext context) {
+    final hasPickup = _hasValidCoord(pickupLat, pickupLng);
+    final hasDropoff = _hasValidCoord(dropoffLat, dropoffLng);
+    final hasDriver = _hasValidCoord(driverLat, driverLng);
+
+    if (hasPickup || hasDropoff || hasDriver) {
+      return SimulatedMapView(
+        useLiveOsm: true,
+        showRoute: hasPickup && hasDropoff,
+        showDriver: hasDriver,
+        isArrived: trackingStep >= 3,
+        pickupLat: pickupLat,
+        pickupLng: pickupLng,
+        dropoffLat: dropoffLat,
+        dropoffLng: dropoffLng,
+        driverLat: driverLat,
+        driverLng: driverLng,
+        driverLabel: driverMarkerLabel,
+      );
+    }
     double driverLeftRatio = 0.32;
     double driverTopRatio = 0.50;
 

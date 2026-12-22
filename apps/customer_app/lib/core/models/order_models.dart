@@ -59,7 +59,11 @@ class CustomerOrder {
   final String storeId;
   final String storeName;
   final String pickupAddress;
+  final double pickupLat;
+  final double pickupLng;
   final String dropoffAddress;
+  final double dropoffLat;
+  final double dropoffLng;
   final double distanceKm;
   final int durationMin;
   final int deliveryFee;
@@ -99,7 +103,11 @@ class CustomerOrder {
     this.storeId = '',
     this.storeName = '',
     this.pickupAddress = '',
+    this.pickupLat = 0.0,
+    this.pickupLng = 0.0,
     this.dropoffAddress = '',
+    this.dropoffLat = 0.0,
+    this.dropoffLng = 0.0,
     this.distanceKm = 0,
     this.durationMin = 0,
     this.deliveryFee = 0,
@@ -141,8 +149,12 @@ class CustomerOrder {
         storeId: (j['store_id'] ?? '').toString(),
         storeName: (j['store_name'] ?? '').toString(),
         pickupAddress: (j['pickup_address'] ?? '').toString(),
+        pickupLat: (j['pickup_lat'] as num?)?.toDouble() ?? 0.0,
+        pickupLng: (j['pickup_lng'] as num?)?.toDouble() ?? 0.0,
         dropoffAddress:
             (j['dropoff_address'] ?? j['delivery_address'] ?? '').toString(),
+        dropoffLat: (j['dropoff_lat'] as num?)?.toDouble() ?? 0.0,
+        dropoffLng: (j['dropoff_lng'] as num?)?.toDouble() ?? 0.0,
         distanceKm: (j['distance_km'] as num?)?.toDouble() ?? 0,
         durationMin: (j['duration_min'] as num?)?.toInt() ?? 0,
         deliveryFee: (j['delivery_fee'] as num?)?.toInt() ?? 0,
@@ -195,7 +207,11 @@ class CustomerOrder {
         'store_id': storeId,
         'store_name': storeName,
         'pickup_address': pickupAddress,
+        'pickup_lat': pickupLat,
+        'pickup_lng': pickupLng,
         'dropoff_address': dropoffAddress,
+        'dropoff_lat': dropoffLat,
+        'dropoff_lng': dropoffLng,
         'distance_km': distanceKm,
         'duration_min': durationMin,
         'delivery_fee': deliveryFee,
