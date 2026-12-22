@@ -13,8 +13,13 @@ class AuthService {
   })  : _auth = customAuth,
         _googleSignIn = customGoogleSignIn;
 
+  static const String _webClientId =
+      String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+
   FirebaseAuth get auth => _auth ??= FirebaseAuth.instance;
-  GoogleSignIn get googleSignIn => _googleSignIn ??= GoogleSignIn();
+  GoogleSignIn get googleSignIn => _googleSignIn ??= GoogleSignIn(
+        serverClientId: _webClientId.isNotEmpty ? _webClientId : null,
+      );
 
   /// Mendapatkan user yang sedang aktif
   User? get currentUser {

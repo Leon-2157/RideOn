@@ -36,7 +36,14 @@ class DriverService {
     }
   }
 
-  GoogleSignIn get _googleSignIn => _googleSignInInstance ?? GoogleSignIn();
+  static const String _webClientId =
+      String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+
+  GoogleSignIn get _googleSignIn =>
+      _googleSignInInstance ??
+      GoogleSignIn(
+        serverClientId: _webClientId.isNotEmpty ? _webClientId : null,
+      );
 
   User? get currentDriver => _auth?.currentUser;
 
