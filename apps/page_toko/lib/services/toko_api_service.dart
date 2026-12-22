@@ -311,7 +311,7 @@ class TokoApiService {
 
   /// Searches Indonesian places/streets for the map picker autocomplete bar.
   Future<List<Map<String, dynamic>>> searchPlaces(String query) async {
-    final cleaned = normalizeGeocodeQuery(query);
+    final cleaned = query.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (cleaned.isEmpty) return [];
     try {
       final q = Uri.encodeQueryComponent(cleaned);

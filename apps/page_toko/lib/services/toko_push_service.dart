@@ -8,12 +8,22 @@ import 'toko_api_service.dart';
 /// for Mitra Toko with graceful fallback when Firebase is absent in local/test runs.
 class TokoPushService {
   static final TokoPushService _instance = TokoPushService._internal();
+  static TokoPushService get instance => _instance;
   factory TokoPushService() => _instance;
   TokoPushService._internal();
 
   final StreamController<RemoteMessage> _foregroundController =
       StreamController<RemoteMessage>.broadcast();
   Stream<RemoteMessage> get foregroundMessages => _foregroundController.stream;
+  Stream<Map<String, dynamic>> get events => foregroundMessages.map(
+        (m) => {
+          'title': m.notification?.title ?? '',
+          'body': m.notification?.body ?? '',
+          ...m.data,
+        },
+      );
+
+  Future<String?> initAndSync() => initAndRegister();
 
   StreamSubscription<String>? _tokenRefreshSub;
   StreamSubscription<RemoteMessage>? _onMessageSub;

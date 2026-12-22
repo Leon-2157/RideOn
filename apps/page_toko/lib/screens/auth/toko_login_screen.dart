@@ -71,6 +71,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
   int _otpSecondsLeft = 300;
   double _regLat = 5.1801;
   double _regLng = 97.1507;
+  bool _detectingGps = false;
 
   @override
   void initState() {

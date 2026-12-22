@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -34,8 +36,8 @@ android {
     signingConfigs {
         if (keystorePropsFile.exists()) {
             create("release") {
-                val props = java.util.Properties()
-                keystorePropsFile.inputStream().use { props.load(it) }
+                val props = Properties()
+                keystorePropsFile.inputStream().use { stream -> props.load(stream) }
                 storeFile = File(rootProject.projectDir.parentFile.parentFile, props.getProperty("storeFile"))
                 storePassword = props.getProperty("storePassword")
                 keyAlias = props.getProperty("keyAlias")
