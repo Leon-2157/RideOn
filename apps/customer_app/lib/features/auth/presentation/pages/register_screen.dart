@@ -507,7 +507,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final credential = await _authService.signInWithGoogle();
       if (!mounted) return;
 
-      if (credential != null && credential.user != null) {
+      final gUser = credential?.user;
+      if (gUser != null && (gUser.email ?? '').isNotEmpty) {
+        await CustomerApiService().loginWithGoogle(
+          email: gUser.email!,
+          googleUid: gUser.uid,
+          name: gUser.displayName,
+          avatarUrl: gUser.photoURL,
+        );
+        if (!mounted) return;
         Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(builder: (context) => const MainScreen()),
           (route) => false,
