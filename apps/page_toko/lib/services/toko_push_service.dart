@@ -15,15 +15,6 @@ class TokoPushService {
   final StreamController<RemoteMessage> _foregroundController =
       StreamController<RemoteMessage>.broadcast();
   Stream<RemoteMessage> get foregroundMessages => _foregroundController.stream;
-  Stream<Map<String, dynamic>> get events => foregroundMessages.map(
-        (m) => {
-          'title': m.notification?.title ?? '',
-          'body': m.notification?.body ?? '',
-          ...m.data,
-        },
-      );
-
-  Future<String?> initAndSync() => initAndRegister();
 
   final StreamController<Map<String, dynamic>> _eventsController =
       StreamController<Map<String, dynamic>>.broadcast();
