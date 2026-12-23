@@ -48,7 +48,7 @@ class _TokoAppState extends State<TokoApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Mitra Toko',
+      title: 'RideOn Toko',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const MaterialScrollBehavior().copyWith(
         overscroll: false,

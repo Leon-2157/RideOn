@@ -622,5 +622,16 @@ class TokoApiService {
     );
     return _decodeOrThrow(res);
   }
+
+  /// Fetches the latest app version configuration from `/v1/app-version`.
+  Future<Map<String, dynamic>> getAppVersion({String app = 'toko'}) async {
+    final res = await _requestWithFallback(
+      (base, headers) => _client.get(
+        Uri.parse('$base/v1/app-version?app=$app'),
+        headers: headers,
+      ),
+    );
+    return _decodeOrThrow(res);
+  }
 }
 
