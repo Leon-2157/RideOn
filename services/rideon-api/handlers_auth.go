@@ -227,6 +227,45 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 				INSERT INTO registrations (id, user_id, applicant_role, status, payload_json, reviewed_at)
 				VALUES (?, ?, 'CUSTOMER', 'APPROVED', ?, NOW())
 			`, newUUIDv4(), userID, string(payloadBytes))
+		} else if uRole == "STORE" {
+			storeID := newUUIDv4()
+			sName := "Toko " + uName
+			pinHash, _ := auth.HashPassword("123456")
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO stores (id, user_id, store_name, category, description, address, lat, lng, is_open, open_time, close_time, pin_hash)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+			`, storeID, userID, sName, "Kuliner", "", "Belum diatur", 5.2041, 97.0638, "08:00", "22:00", pinHash)
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'STORE', ?, 0)
+			`, newUUIDv4(), storeID)
+			payloadBytes, _ := json.Marshal(map[string]any{
+				"store_name": sName,
+				"email":      email,
+				"source":     "google",
+			})
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO registrations (id, user_id, applicant_role, status, payload_json)
+				VALUES (?, ?, 'STORE', 'PENDING', ?)
+			`, newUUIDv4(), userID, string(payloadBytes))
+		} else if uRole == "DRIVER" {
+			driverID := newUUIDv4()
+			vPlate := "BL " + strings.ToUpper(driverID[:4]) + " N"
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO drivers (id, user_id, vehicle_type, vehicle_brand, vehicle_plate, is_online, cash_float_amount, last_lat, last_lng)
+				VALUES (?, ?, 'MOTOR', 'Honda Beat', ?, 0, 100000, 5.2039, 97.0642)
+			`, driverID, userID, vPlate)
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'DRIVER', ?, 0)
+			`, newUUIDv4(), driverID)
+			payloadBytes, _ := json.Marshal(map[string]any{
+				"name":   uName,
+				"email":  email,
+				"source": "google",
+			})
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO registrations (id, user_id, applicant_role, status, payload_json)
+				VALUES (?, ?, 'DRIVER', 'PENDING', ?)
+			`, newUUIDv4(), userID, string(payloadBytes))
 		}
 		uEmail = sql.NullString{String: email, Valid: email != ""}
 		uAvt = sql.NullString{String: req.AvatarURL, Valid: req.AvatarURL != ""}

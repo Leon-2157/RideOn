@@ -298,7 +298,8 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		category = "general"
 	}
 	switch category {
-	case "driver", "driver_docs", "store", "store_docs", "pending":
+	case "driver", "driver_doc", "driver_docs", "driver_ktp", "driver_sim", "driver_stnk",
+		"store", "store_doc", "store_docs", "pending":
 		// Pre-registration document uploads are permitted without an existing JWT.
 	default:
 		if _, err := s.extractClaims(r); err != nil {
