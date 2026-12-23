@@ -7,13 +7,11 @@ class EmailOtpSendResult {
   final bool success;
   final String? message;
   final String? error;
-  final String? devOtp;
 
   const EmailOtpSendResult({
     required this.success,
     this.message,
     this.error,
-    this.devOtp,
   });
 }
 
@@ -79,7 +77,6 @@ class EmailOtpService {
         return EmailOtpSendResult(
           success: res['success'] != false,
           message: (res['message'] ?? 'Kode verifikasi telah dikirimkan ke email Anda.').toString(),
-          devOtp: (res['simulated_code'] ?? res['devOtp'])?.toString(),
         );
       } catch (e) {
         return EmailOtpSendResult(success: false, error: e.toString());
@@ -109,7 +106,6 @@ class EmailOtpService {
           return EmailOtpSendResult(
             success: true,
             message: data['message'] ?? 'Kode verifikasi telah dikirimkan ke email Anda.',
-            devOtp: data['devOtp']?.toString(),
           );
         } else {
           return EmailOtpSendResult(

@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `google_uid` VARCHAR(191) DEFAULT NULL,
   `firebase_uid` VARCHAR(191) DEFAULT NULL,
   `name` VARCHAR(191) NOT NULL,
-  `role` ENUM('CUSTOMER', 'DRIVER', 'STORE', 'ADMIN') NOT NULL DEFAULT 'CUSTOMER',
+  `role` ENUM('CUSTOMER', 'DRIVER', 'STORE', 'ADMIN', 'OWNER') NOT NULL DEFAULT 'CUSTOMER',
   `status` ENUM('PENDING_APPROVAL', 'ACTIVE', 'REJECTED', 'SUSPENDED') NOT NULL DEFAULT 'ACTIVE',
   `avatar_url` VARCHAR(512) DEFAULT NULL,
   `fcm_token` VARCHAR(512) DEFAULT NULL,
@@ -426,11 +426,16 @@ CREATE TABLE IF NOT EXISTS `wallet_transactions` (
   `reference_type` VARCHAR(64) DEFAULT NULL,
   `reference_id` VARCHAR(64) DEFAULT NULL,
   `description` VARCHAR(255) NOT NULL,
+  `actor_user_id` VARCHAR(36) DEFAULT NULL,
+  `approved_by` VARCHAR(36) DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_wallet_tx_wallet_created` (`wallet_id`, `created_at`),
   KEY `idx_wallet_tx_reference` (`reference_type`, `reference_id`),
-  CONSTRAINT `fk_wallet_tx_wallet` FOREIGN KEY (`wallet_id`) REFERENCES `wallets` (`id`) ON DELETE CASCADE
+  KEY `idx_wallet_tx_actor` (`actor_user_id`),
+  CONSTRAINT `fk_wallet_tx_wallet` FOREIGN KEY (`wallet_id`) REFERENCES `wallets` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_wallet_tx_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_wallet_tx_approved_by` FOREIGN KEY (`approved_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `talangan_claims` (
@@ -463,7 +468,9 @@ CREATE TABLE IF NOT EXISTS `support_tickets` (
   `id` VARCHAR(36) NOT NULL,
   `user_id` VARCHAR(36) DEFAULT NULL,
   `order_id` VARCHAR(36) DEFAULT NULL,
+  `driver_id` VARCHAR(36) DEFAULT NULL,
   `channel` ENUM('IN_APP', 'EMAIL', 'WHATSAPP') NOT NULL DEFAULT 'IN_APP',
+  `category` ENUM('KETERLAMBATAN', 'BARANG_TIDAK_SESUAI', 'SELISIH_BIAYA', 'LAYANAN_KURIR', 'AKUN_APLIKASI', 'LAINNYA') NOT NULL DEFAULT 'LAINNYA',
   `sender_contact` VARCHAR(191) NOT NULL,
   `subject` VARCHAR(255) NOT NULL,
   `body` TEXT NOT NULL,
@@ -477,9 +484,12 @@ CREATE TABLE IF NOT EXISTS `support_tickets` (
   KEY `idx_support_tickets_status_created` (`status`, `created_at`),
   KEY `idx_support_tickets_user_id` (`user_id`),
   KEY `idx_support_tickets_order_id` (`order_id`),
+  KEY `idx_support_tickets_driver_id` (`driver_id`),
+  KEY `idx_support_tickets_category` (`category`),
   KEY `idx_support_tickets_replied_by` (`replied_by`),
   CONSTRAINT `fk_support_tickets_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_support_tickets_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_support_tickets_driver` FOREIGN KEY (`driver_id`) REFERENCES `drivers` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_support_tickets_replied_by` FOREIGN KEY (`replied_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -529,4 +539,59 @@ CREATE TABLE IF NOT EXISTS `tourism_destinations` (
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_tourism_active_sort` (`is_active`, `sort_order`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `driver_schedules` (
+  `id` VARCHAR(36) NOT NULL,
+  `driver_id` VARCHAR(36) NOT NULL,
+  `day_of_week` TINYINT NOT NULL,
+  `shift_name` VARCHAR(64) NOT NULL DEFAULT 'Reguler',
+  `start_time` VARCHAR(8) NOT NULL DEFAULT '08:00',
+  `end_time` VARCHAR(8) NOT NULL DEFAULT '21:00',
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_driver_schedules_driver_day` (`driver_id`, `day_of_week`),
+  KEY `idx_driver_schedules_day_active` (`day_of_week`, `is_active`),
+  CONSTRAINT `fk_driver_schedules_driver` FOREIGN KEY (`driver_id`) REFERENCES `drivers` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `driver_attendance_logs` (
+  `id` VARCHAR(36) NOT NULL,
+  `driver_id` VARCHAR(36) NOT NULL,
+  `attendance_date` DATE NOT NULL,
+  `online_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `offline_at` TIMESTAMP NULL DEFAULT NULL,
+  `duration_minutes` INT NOT NULL DEFAULT 0,
+  `status` ENUM('HADIR', 'TERLAMBAT', 'IZIN', 'ALPHA') NOT NULL DEFAULT 'HADIR',
+  `notes` VARCHAR(255) DEFAULT NULL,
+  `recorded_by` VARCHAR(36) DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_driver_attendance_driver_date` (`driver_id`, `attendance_date`),
+  KEY `idx_driver_attendance_date_status` (`attendance_date`, `status`),
+  CONSTRAINT `fk_driver_attendance_driver` FOREIGN KEY (`driver_id`) REFERENCES `drivers` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_driver_attendance_recorded_by` FOREIGN KEY (`recorded_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `audit_logs` (
+  `id` VARCHAR(36) NOT NULL,
+  `actor_user_id` VARCHAR(36) DEFAULT NULL,
+  `actor_role` VARCHAR(32) NOT NULL,
+  `actor_name` VARCHAR(191) NOT NULL,
+  `action` VARCHAR(64) NOT NULL,
+  `entity_type` VARCHAR(64) NOT NULL,
+  `entity_id` VARCHAR(64) NOT NULL,
+  `before_json` TEXT DEFAULT NULL,
+  `after_json` TEXT DEFAULT NULL,
+  `reason` TEXT DEFAULT NULL,
+  `evidence_url` VARCHAR(512) DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_audit_logs_entity` (`entity_type`, `entity_id`),
+  KEY `idx_audit_logs_actor_created` (`actor_user_id`, `created_at`),
+  KEY `idx_audit_logs_action_created` (`action`, `created_at`),
+  CONSTRAINT `fk_audit_logs_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

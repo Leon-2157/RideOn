@@ -168,9 +168,66 @@ class TokoApiService {
     return user;
   }
 
+  Future<StoreUser> loginWithGoogle({
+    required String email,
+    required String googleUid,
+    String? name,
+    String? avatarUrl,
+  }) async {
+    final res = await _requestWithFallback(
+      (base, headers) => _client.post(
+        Uri.parse('$base/v1/auth/google'),
+        headers: headers,
+        body: jsonEncode({
+          'email': email,
+          'google_uid': googleUid,
+          'name': name ?? '',
+          'avatar_url': avatarUrl ?? '',
+          'role': 'STORE',
+        }),
+      ),
+    );
+    final data = _decodeOrThrow(res);
+    final token = (data['token'] ?? '').toString();
+    final userMap = data['user'] as Map<String, dynamic>? ?? {};
+    final user = StoreUser.fromJson(userMap);
+    if (user.role != 'STORE' && user.role != 'ADMIN') {
+      throw TokoApiException(403, 'Akun ini bukan akun Mitra Toko (${user.role}).');
+    }
+    if (user.status == 'REJECTED' || user.status == 'SUSPENDED') {
+      throw TokoApiException(403, 'Akun toko Anda berstatus ${user.status}. Hubungi Admin RideOn.');
+    }
+    await saveSession(token, user);
+    return user;
+  }
+
   Future<StoreUser> getMe() async {
     final res = await _requestWithFallback(
       (base, headers) => _client.get(Uri.parse('$base/v1/auth/me'), headers: headers),
+    );
+    final data = _decodeOrThrow(res);
+    final user = StoreUser.fromJson(data['user'] as Map<String, dynamic>? ?? {});
+    if (_token != null) {
+      await saveSession(_token!, user);
+    }
+    return user;
+  }
+
+  Future<StoreUser> updateProfile({
+    String? name,
+    String? avatarUrl,
+  }) async {
+    final body = <String, dynamic>{};
+    if (name != null && name.trim().isNotEmpty) body['name'] = name.trim();
+    if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
+      body['avatar_url'] = avatarUrl.trim();
+    }
+    final res = await _requestWithFallback(
+      (base, headers) => _client.patch(
+        Uri.parse('$base/v1/auth/me'),
+        headers: headers,
+        body: jsonEncode(body),
+      ),
     );
     final data = _decodeOrThrow(res);
     final user = StoreUser.fromJson(data['user'] as Map<String, dynamic>? ?? {});
@@ -227,25 +284,40 @@ class TokoApiService {
   Future<String> uploadFile(String filePath, {String category = 'store'}) async {
     final file = File(filePath);
     if (!await file.exists()) {
-      return '/uploads/$category/placeholder.jpg';
+      throw TokoApiException(400, 'Berkas gambar tidak ditemukan di perangkat.');
     }
     final bytes = await file.readAsBytes();
-    final name = filePath.split('/').last;
-    return uploadBytes(bytes, name, category: category);
+    final name = filePath.split(RegExp(r'[/\\]')).last;
+    return uploadBytes(bytes, name.isEmpty ? 'upload.jpg' : name, category: category);
   }
 
   Future<String> uploadBytes(List<int> bytes, String filename, {String category = 'store'}) async {
-    final uri = Uri.parse('$_activeBaseUrl/v1/upload');
-    final request = http.MultipartRequest('POST', uri);
-    request.fields['category'] = category;
-    if (_token != null && _token!.isNotEmpty) {
-      request.headers['Authorization'] = 'Bearer $_token';
+    final candidates = clientOverride != null
+        ? <String>[_activeBaseUrl]
+        : <String>[_activeBaseUrl, ..._fallbackBaseUrls.where((u) => u != _activeBaseUrl)];
+
+    Object? lastErr;
+    for (final base in candidates) {
+      final uri = Uri.parse('$base/v1/upload');
+      try {
+        final request = http.MultipartRequest('POST', uri);
+        request.fields['category'] = category;
+        if (_token != null && _token!.isNotEmpty) {
+          request.headers['Authorization'] = 'Bearer $_token';
+        }
+        request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+        final streamed = await _client.send(request).timeout(const Duration(seconds: 25));
+        final res = await http.Response.fromStream(streamed);
+        final data = _decodeOrThrow(res);
+        _activeBaseUrl = base;
+        return (data['url'] ?? data['full_url'] ?? '').toString();
+      } on TokoApiException {
+        rethrow;
+      } catch (e) {
+        lastErr = e;
+      }
     }
-    request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
-    final streamed = await _client.send(request).timeout(const Duration(seconds: 12));
-    final res = await http.Response.fromStream(streamed);
-    final data = _decodeOrThrow(res);
-    return (data['url'] ?? '').toString();
+    throw TokoApiException(503, 'Gagal mengunggah gambar ke server: $lastErr');
   }
 
   static String normalizeGeocodeQuery(String raw) => raw.trim();

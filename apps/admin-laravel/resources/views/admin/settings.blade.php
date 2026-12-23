@@ -273,12 +273,24 @@
 
 @elseif ($activeTab === 'tickets')
     <div class="card">
-        <h2 class="card-title" style="margin-bottom: 12px;">Tiket Bantuan CS (Balasan Dual-Email / In-App / WhatsApp)</h2>
+        <div class="card-header">
+            <h2 class="card-title">Tiket Bantuan CS (Kategori Kendala &amp; Balasan Multi-Kanal)</h2>
+            <form method="GET" action="{{ route('admin.settings') }}" style="display:flex;gap:8px;align-items:center;">
+                <input type="hidden" name="tab" value="tickets">
+                <select name="ticket_category" style="width:auto;">
+                    <option value="ALL">Semua Kategori</option>
+                    @foreach (['KETERLAMBATAN', 'BARANG_TIDAK_SESUAI', 'SELISIH_BIAYA', 'LAYANAN_KURIR', 'AKUN_APLIKASI', 'LAINNYA'] as $cat)
+                        <option value="{{ $cat }}" {{ ($currentTicketCategory ?? 'ALL') === $cat ? 'selected' : '' }}>{{ $cat }}</option>
+                    @endforeach
+                </select>
+                <button type="submit" class="btn btn-outline btn-sm">Filter</button>
+            </form>
+        </div>
         <div class="table-wrap">
             <table>
                 <thead>
                 <tr>
-                    <th>Kontak &amp; Kanal</th>
+                    <th>Kontak, Kanal &amp; Kategori</th>
                     <th>Subjek &amp; Keluhan</th>
                     <th>Status</th>
                     <th>Balas &amp; Selesaikan</th>
@@ -290,6 +302,10 @@
                         <td>
                             <strong>{{ $t->sender_contact }}</strong><br>
                             <span class="badge badge-info">{{ $t->channel }}</span>
+                            <span class="badge badge-purple">{{ $t->category ?? 'LAINNYA' }}</span>
+                            @if ($t->driver && $t->driver->user)
+                                <div class="muted" style="margin-top:4px;">Driver: {{ $t->driver->user->name }}</div>
+                            @endif
                         </td>
                         <td style="max-width:340px;">
                             <strong>{{ $t->subject }}</strong>
@@ -339,12 +355,32 @@
             </form>
         </div>
 
+        @if (!empty($waStatus['sandbox']))
+            <div style="margin-top:12px;padding:12px 14px;border-radius:10px;border:1px solid #F59E0B;background:#FFFBEB;color:#92400E;font-size:13px;">
+                <strong>Mode Sandbox Aktif (<code>GATEWAY_SANDBOX_MODE=true</code>):</strong>
+                QR code di bawah hanya mock (<code>sandbox-qr-mock</code>) dan tidak bisa dipindai WhatsApp.
+                Ubah <code>GATEWAY_SANDBOX_MODE=false</code> di file <code>.env</code> server lalu recreate/restart container <code>wa-gateway</code> untuk mengaktifkan pairing Baileys sungguhan.
+            </div>
+        @endif
+
         <div style="margin-top:12px;">
             Status:
             <span class="badge {{ $waStatus['connected'] ? 'badge-success' : 'badge-warn' }}">
                 {{ $waStatus['connected'] ? 'TERHUBUNG / SESI AKTIF' : 'MENUNGGU PAIRING QR' }}
             </span>
+            @if (!empty($waStatus['gateway_status']))
+                <span class="muted" style="margin-left:8px;font-size:12px;">({{ $waStatus['gateway_status'] }})</span>
+            @endif
         </div>
+
+        @if (!empty($waStatus['connected']) && !empty($waStatus['user']))
+            <div style="margin-top:10px;font-size:13px;" class="muted">
+                Nomor aktif: <strong>{{ $waStatus['user']['phone'] ?? $waStatus['user']['id'] ?? '-' }}</strong>
+                @if (!empty($waStatus['user']['name']))
+                    ({{ $waStatus['user']['name'] }})
+                @endif
+            </div>
+        @endif
 
         @if (!empty($waStatus['qr']))
             <div style="margin-top:16px;">

@@ -689,20 +689,25 @@ class _ClaimTalanganScreenState extends State<ClaimTalanganScreen> {
                               await DriverApiService().getSavedDriverId();
                           if (driverId != null && driverId.isNotEmpty) {
                             try {
-                              var goodsUrl = 'mock://goods.jpg';
-                              var receiptUrl = 'mock://receipt.jpg';
-                              if (_itemPhotoPath != null &&
-                                  File(_itemPhotoPath!).existsSync()) {
-                                goodsUrl = await DriverApiService()
-                                    .uploadDocument(_itemPhotoPath!,
-                                        category: 'talangan_goods');
+                              if (_itemPhotoPath == null ||
+                                  !File(_itemPhotoPath!).existsSync() ||
+                                  _receiptPhotoPath == null ||
+                                  !File(_receiptPhotoPath!).existsSync()) {
+                                messenger.showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Harap unggah foto barang dan struk pembelian terlebih dahulu.',
+                                    ),
+                                  ),
+                                );
+                                return;
                               }
-                              if (_receiptPhotoPath != null &&
-                                  File(_receiptPhotoPath!).existsSync()) {
-                                receiptUrl = await DriverApiService()
-                                    .uploadDocument(_receiptPhotoPath!,
-                                        category: 'talangan_receipt');
-                              }
+                              final goodsUrl = await DriverApiService()
+                                  .uploadDocument(_itemPhotoPath!,
+                                      category: 'talangan_goods');
+                              final receiptUrl = await DriverApiService()
+                                  .uploadDocument(_receiptPhotoPath!,
+                                      category: 'talangan_receipt');
                               final rawDigits = widget.totalAmount
                                   .replaceAll(RegExp(r'[^0-9]'), '');
                               final amt = int.tryParse(rawDigits) ?? 0;

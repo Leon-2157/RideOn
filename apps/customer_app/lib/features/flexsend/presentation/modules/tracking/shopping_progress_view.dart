@@ -44,47 +44,10 @@ class ShoppingProgressView extends StatefulWidget {
 }
 
 class _ShoppingProgressViewState extends State<ShoppingProgressView> {
-  Timer? _autoTransitionTimer;
-  int _purchasedItemsCount = 0;
-  Timer? _itemCheckTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    if (CustomerApiService.enableLocalFallback) {
-      _startShoppingSimulation();
-    }
-  }
-
-  void _startShoppingSimulation() {
-    final totalItems = widget.locations.fold<int>(
-      0,
-      (sum, loc) => sum + loc.items.length,
-    );
-
-    // Simulasi centang barang satu per satu
-    _itemCheckTimer = Timer.periodic(const Duration(milliseconds: 1200), (t) {
-      if (mounted) {
-        setState(() {
-          if (_purchasedItemsCount < totalItems) {
-            _purchasedItemsCount++;
-          }
-        });
-      }
-    });
-
-    // Otomatis beralih ke 'delivering' setelah simulasi belanja selesai (4 detik)
-    _autoTransitionTimer = Timer(const Duration(milliseconds: 4500), () {
-      if (mounted) {
-        widget.onAdvanceToDelivering();
-      }
-    });
-  }
+  final int _purchasedItemsCount = 0;
 
   @override
   void dispose() {
-    _autoTransitionTimer?.cancel();
-    _itemCheckTimer?.cancel();
     super.dispose();
   }
 

@@ -59,7 +59,7 @@ func TestRouteWithFailoverReturnsPoliteFallbackWhenNoneActive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected nil error when no active providers, got %v", err)
 	}
-	if !res.Simulated || res.Reply != FallbackInactiveMessage {
+	if res.ProviderUsed != "fallback_inactive" || res.Reply != FallbackInactiveMessage {
 		t.Fatalf("expected fallback message, got %+v", res)
 	}
 }

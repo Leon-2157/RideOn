@@ -1542,7 +1542,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
           ),
           const SizedBox(height: 12),
 
-          // Tombol Simulasi Selesaikan Pengantaran
+          // Tombol Selesaikan Pengantaran
           InkWell(
             onTap: _completeOrder,
             borderRadius: BorderRadius.circular(10),

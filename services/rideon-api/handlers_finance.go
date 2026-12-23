@@ -526,8 +526,8 @@ func (s *Server) handleSupportTickets(w http.ResponseWriter, r *http.Request) {
 		}
 		query := `
 			SELECT t.id, COALESCE(t.user_id, ''), COALESCE(u.name, 'Pengguna RideOn'),
-			       COALESCE(t.order_id, ''), t.channel, t.sender_contact, t.subject, t.body,
-			       t.status, COALESCE(t.admin_reply, ''), t.created_at
+			       COALESCE(t.order_id, ''), COALESCE(t.driver_id, ''), t.channel, COALESCE(t.category, 'LAINNYA'),
+			       t.sender_contact, t.subject, t.body, t.status, COALESCE(t.admin_reply, ''), t.created_at
 			FROM support_tickets t
 			LEFT JOIN users u ON u.id = t.user_id
 		`
@@ -546,16 +546,18 @@ func (s *Server) handleSupportTickets(w http.ResponseWriter, r *http.Request) {
 		var list []map[string]any
 		for rows.Next() {
 			var (
-				id, uID, uName, oID, ch, contact, subj, body, st, reply string
-				createdAt                                               time.Time
+				id, uID, uName, oID, dID, ch, cat, contact, subj, body, st, reply string
+				createdAt                                                         time.Time
 			)
-			if rows.Scan(&id, &uID, &uName, &oID, &ch, &contact, &subj, &body, &st, &reply, &createdAt) == nil {
+			if rows.Scan(&id, &uID, &uName, &oID, &dID, &ch, &cat, &contact, &subj, &body, &st, &reply, &createdAt) == nil {
 				list = append(list, map[string]any{
 					"id":             id,
 					"user_id":        uID,
 					"user_name":      uName,
 					"order_id":       oID,
+					"driver_id":      dID,
 					"channel":        ch,
+					"category":       cat,
 					"sender_contact": contact,
 					"subject":        subj,
 					"body":           body,
@@ -574,7 +576,9 @@ func (s *Server) handleSupportTickets(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			UserID        *string `json:"user_id"`
 			OrderID       *string `json:"order_id"`
+			DriverID      *string `json:"driver_id"`
 			Channel       string  `json:"channel"`
+			Category      string  `json:"category"`
 			SenderContact string  `json:"sender_contact"`
 			Subject       string  `json:"subject"`
 			Body          string  `json:"body"`
@@ -591,32 +595,42 @@ func (s *Server) handleSupportTickets(w http.ResponseWriter, r *http.Request) {
 		if ch != "EMAIL" && ch != "WHATSAPP" {
 			ch = "IN_APP"
 		}
+		cat := strings.ToUpper(strings.TrimSpace(in.Category))
+		switch cat {
+		case "KETERLAMBATAN", "BARANG_TIDAK_SESUAI", "SELISIH_BIAYA", "LAYANAN_KURIR", "AKUN_APLIKASI", "LAINNYA":
+		default:
+			cat = "LAINNYA"
+		}
 		contact := strings.TrimSpace(in.SenderContact)
 		if contact == "" {
 			contact = "user@rideons.app"
 		}
-		var uVal, oVal any
+		var uVal, oVal, dVal any
 		if in.UserID != nil && strings.TrimSpace(*in.UserID) != "" {
 			uVal = strings.TrimSpace(*in.UserID)
 		}
 		if in.OrderID != nil && strings.TrimSpace(*in.OrderID) != "" {
 			oVal = strings.TrimSpace(*in.OrderID)
 		}
+		if in.DriverID != nil && strings.TrimSpace(*in.DriverID) != "" {
+			dVal = strings.TrimSpace(*in.DriverID)
+		}
 
 		id := newUUIDv4()
 		_, err := s.db.ExecContext(r.Context(), `
-			INSERT INTO support_tickets (id, user_id, order_id, channel, sender_contact, subject, body, status)
-			VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN')
-		`, id, uVal, oVal, ch, contact, strings.TrimSpace(in.Subject), strings.TrimSpace(in.Body))
+			INSERT INTO support_tickets (id, user_id, order_id, driver_id, channel, category, sender_contact, subject, body, status)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')
+		`, id, uVal, oVal, dVal, ch, cat, contact, strings.TrimSpace(in.Subject), strings.TrimSpace(in.Body))
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusCreated, map[string]any{
-			"id":      id,
-			"channel": ch,
-			"subject": in.Subject,
-			"status":  "OPEN",
+			"id":       id,
+			"channel":  ch,
+			"category": cat,
+			"subject":  in.Subject,
+			"status":   "OPEN",
 		})
 
 	default:

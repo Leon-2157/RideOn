@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
+import '../../services/driver_api_service.dart';
 import '../../services/image_picker_service.dart';
 
 /// [EditProfileScreen]
@@ -31,6 +32,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late TextEditingController _nameController;
   late String _photoAsset;
   Uint8List? _photoBytes;
+  String? _pickedFilePath;
+  bool _isSaving = false;
   late final ImagePickerService _pickerService;
 
   @override
@@ -48,14 +51,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Future<void> _pickImage(bool fromCamera) async {
-    final file = fromCamera
-        ? await _pickerService.pickImageFromCamera()
-        : await _pickerService.pickImageFromGallery();
-    if (file != null) {
+    try {
+      final file = fromCamera
+          ? await _pickerService.pickImageFromCamera()
+          : await _pickerService.pickImageFromGallery();
+      if (file == null) return;
       final bytes = await _pickerService.readBytes(file);
       if (mounted && bytes != null) {
         setState(() {
           _photoBytes = bytes;
+          _pickedFilePath = file.path;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -65,6 +70,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           ),
         );
       }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memilih foto: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
@@ -234,19 +247,46 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
-  void _saveChanges() {
+  Future<void> _saveChanges() async {
+    if (_isSaving) return;
     final newName = _nameController.text.trim();
     if (newName.isEmpty) return;
 
-    widget.onNameSaved?.call(newName);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Profil berhasil diperbarui!'),
-        backgroundColor: AppColors.primary,
-        duration: Duration(seconds: 2),
-      ),
-    );
-    Navigator.of(context).pop(newName);
+    setState(() => _isSaving = true);
+    try {
+      final api = DriverApiService();
+      if (api.hasSession) {
+        String? uploadedUrl;
+        if (_pickedFilePath != null && _pickedFilePath!.isNotEmpty) {
+          uploadedUrl = await api.uploadDocument(
+            _pickedFilePath!,
+            category: 'driver_profile',
+          );
+        }
+        await api.updateProfile(name: newName, avatarUrl: uploadedUrl);
+      }
+
+      if (!mounted) return;
+      widget.onNameSaved?.call(newName);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Profil berhasil diperbarui!'),
+          backgroundColor: AppColors.primary,
+          duration: Duration(seconds: 2),
+        ),
+      );
+      Navigator.of(context).pop(newName);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menyimpan profil: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   @override
@@ -426,7 +466,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       width: double.infinity,
                       height: 48,
                       child: ElevatedButton(
-                        onPressed: _saveChanges,
+                        onPressed: _isSaving ? null : _saveChanges,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.dark,
                           foregroundColor: AppColors.white,

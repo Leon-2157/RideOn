@@ -14,26 +14,33 @@ class AppUpdateService {
   factory AppUpdateService() => _instance;
   AppUpdateService._();
 
-  bool _hasCheckedThisSession = false;
+  DateTime? _lastCheckAt;
   bool _isDialogShowing = false;
+  static const Duration _recheckCooldown = Duration(seconds: 15);
 
   @visibleForTesting
   void resetForTest() {
-    _hasCheckedThisSession = false;
+    _lastCheckAt = null;
     _isDialogShowing = false;
   }
 
-  /// Checks the backend version config once per session and shows a modal
-  /// update dialog if [latestBuild] or [minBuild] exceeds the installed build.
-  Future<void> checkAndPromptUpdate(BuildContext context) async {
-    if (_hasCheckedThisSession || _isDialogShowing) return;
+  /// Checks the backend version config (with a short cooldown) and shows a
+  /// modal update dialog if [latestBuild] or [minBuild] exceeds the installed build.
+  Future<void> checkAndPromptUpdate(BuildContext context, {bool force = false}) async {
+    if (_isDialogShowing) return;
+    final now = DateTime.now();
+    if (!force &&
+        _lastCheckAt != null &&
+        now.difference(_lastCheckAt!) < _recheckCooldown) {
+      return;
+    }
     final api = TokoApiService();
     if ((TokoApiService.enableLocalFallback ||
             Platform.environment.containsKey('FLUTTER_TEST')) &&
         api.clientOverride == null) {
       return;
     }
-    _hasCheckedThisSession = true;
+    _lastCheckAt = now;
 
     try {
       int currentBuild = 1;
@@ -77,7 +84,8 @@ class AppUpdateService {
       );
       _isDialogShowing = false;
     } catch (_) {
-      // Never block app usage if version check fails or times out.
+      // Never block app usage if version check fails or times out; allow retry.
+      _lastCheckAt = null;
       _isDialogShowing = false;
     }
   }

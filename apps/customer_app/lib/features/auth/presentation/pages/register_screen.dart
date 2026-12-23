@@ -261,19 +261,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
         });
         _startCountdown();
         _otpFocusNodes[0].requestFocus();
-
-        if (waResult.simulated && waResult.simulatedCode != null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Kode OTP Simulasi: [${waResult.simulatedCode}] (Scan QR di http://localhost:3000/qr untuk WA asli)',
-                style: GoogleFonts.roboto(fontSize: 12, color: Colors.white),
-              ),
-              backgroundColor: AppColors.primary,
-              duration: const Duration(seconds: 8),
-            ),
-          );
-        }
         return;
       }
 

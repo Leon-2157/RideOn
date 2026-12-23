@@ -332,6 +332,21 @@ class DriverApiService {
     return user;
   }
 
+  Future<DriverModel> updateProfile({
+    String? name,
+    String? avatarUrl,
+  }) async {
+    final body = <String, dynamic>{};
+    if (name != null && name.trim().isNotEmpty) body['name'] = name.trim();
+    if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
+      body['avatar_url'] = avatarUrl.trim();
+    }
+    final data = await _requestJson('PATCH', '/v1/auth/me', body: body);
+    final user = DriverModel.fromJson(data['user'] as Map<String, dynamic>);
+    await _persistSession(user: user);
+    return user;
+  }
+
   Future<bool> updateFcmToken(String fcmToken) async {
     if (!hasSession || fcmToken.trim().isEmpty) return false;
     await _requestJson(
@@ -404,8 +419,8 @@ class DriverApiService {
         }
         req.files.add(await http.MultipartFile.fromPath('file', filePath));
         final streamed = clientOverride != null
-            ? await clientOverride!.send(req).timeout(_timeout)
-            : await req.send().timeout(_timeout);
+            ? await clientOverride!.send(req).timeout(const Duration(seconds: 25))
+            : await req.send().timeout(const Duration(seconds: 25));
         final res = await http.Response.fromStream(streamed);
         final data = _decodeJson(res);
         _resolvedBaseUrl = base;

@@ -520,8 +520,8 @@ class CustomerApiService {
         }
         req.files.add(await http.MultipartFile.fromPath('file', filePath));
         final streamed = clientOverride != null
-            ? await clientOverride!.send(req).timeout(_timeout)
-            : await req.send().timeout(_timeout);
+            ? await clientOverride!.send(req).timeout(const Duration(seconds: 25))
+            : await req.send().timeout(const Duration(seconds: 25));
         final res = await http.Response.fromStream(streamed);
         final data = _decodeJson(res);
         _resolvedBaseUrl = base;

@@ -9,6 +9,7 @@ USE `rideon_db`;
 INSERT INTO `users` (`id`, `email`, `phone`, `password_hash`, `google_uid`, `firebase_uid`, `name`, `role`, `status`, `avatar_url`)
 VALUES
   ('00000000-0000-4000-8000-000000000001', 'admin@rideons.app', '628116700001', '$2a$10$qnJjbPYAegfYJ9fCFFsdOOCAu0TH3gPoSpawhQVnd6glJnRJyOS.C', NULL, 'fb-admin-001', 'Super Admin RideOn Lhokseumawe', 'ADMIN', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000002', 'owner@rideons.app', '628116700002', '$2a$10$qnJjbPYAegfYJ9fCFFsdOOCAu0TH3gPoSpawhQVnd6glJnRJyOS.C', NULL, 'fb-owner-001', 'Reza Suhendri (Owner MARBUN Delivery)', 'OWNER', 'ACTIVE', NULL),
   ('00000000-0000-4000-8000-000000000101', 'cut.meutia@mhs.unimal.ac.id', '6285260000101', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-cust-101', 'Cut Meutia Sari', 'CUSTOMER', 'ACTIVE', NULL),
   ('00000000-0000-4000-8000-000000000102', 'teuku.ryan@mhs.unimal.ac.id', '6285260000102', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-cust-102', 'Teuku Ryan Alfarizi', 'CUSTOMER', 'ACTIVE', NULL),
   ('00000000-0000-4000-8000-000000000201', 'zulkifli.motor@rideons.app', '6285260000201', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-201', 'Zulkifli Gampong Blang Pulo', 'DRIVER', 'ACTIVE', NULL),

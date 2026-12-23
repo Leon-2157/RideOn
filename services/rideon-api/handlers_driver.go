@@ -123,7 +123,7 @@ func (s *Server) handleUpdateDriverStatus(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	if !strings.EqualFold(claims.Role, "ADMIN") && claims.UserID != ownerUserID {
+	if !strings.EqualFold(claims.Role, "ADMIN") && !strings.EqualFold(claims.Role, "OWNER") && claims.UserID != ownerUserID {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: bukan pemilik akun driver"})
 		return
 	}
@@ -178,6 +178,13 @@ func (s *Server) handleUpdateDriverStatus(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// Automatically record driver attendance session on online/offline transition.
+	if curOnline == 0 && isOnlineVal == 1 {
+		s.recordDriverOnlineSession(r.Context(), resolvedDriverID)
+	} else if curOnline == 1 && isOnlineVal == 0 {
+		s.recordDriverOfflineSession(r.Context(), resolvedDriverID)
+	}
+
 	if s.firebase != nil {
 		go func(dID, drvName, vType, vPlate string, online bool, lat, lng float64) {
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -208,5 +215,42 @@ func (s *Server) handleUpdateDriverStatus(w http.ResponseWriter, r *http.Request
 		"last_lng":          curLng,
 		"status":            userStatus,
 	})
+}
+
+func (s *Server) recordDriverOnlineSession(ctx context.Context, driverID string) {
+	now := time.Now()
+	isoWeekday := int(now.Weekday())
+	if isoWeekday == 0 {
+		isoWeekday = 7
+	}
+	status := "HADIR"
+	var schedStart string
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT start_time FROM driver_schedules
+		WHERE driver_id = ? AND day_of_week = ? AND is_active = 1
+		LIMIT 1
+	`, driverID, isoWeekday).Scan(&schedStart); err == nil && schedStart != "" {
+		if parsed, pErr := time.Parse("15:04", schedStart); pErr == nil {
+			deadline := time.Date(now.Year(), now.Month(), now.Day(), parsed.Hour(), parsed.Minute(), 0, 0, now.Location()).Add(15 * time.Minute)
+			if now.After(deadline) {
+				status = "TERLAMBAT"
+			}
+		}
+	}
+	_, _ = s.db.ExecContext(ctx, `
+		INSERT INTO driver_attendance_logs (id, driver_id, attendance_date, online_at, status, notes)
+		VALUES (?, ?, CURDATE(), NOW(), ?, 'Auto check-in dari Radar Driver')
+	`, newUUIDv4(), driverID, status)
+}
+
+func (s *Server) recordDriverOfflineSession(ctx context.Context, driverID string) {
+	_, _ = s.db.ExecContext(ctx, `
+		UPDATE driver_attendance_logs
+		SET offline_at = NOW(),
+		    duration_minutes = GREATEST(0, TIMESTAMPDIFF(MINUTE, online_at, NOW()))
+		WHERE driver_id = ? AND offline_at IS NULL
+		ORDER BY online_at DESC
+		LIMIT 1
+	`, driverID)
 }
 

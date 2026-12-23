@@ -16,7 +16,6 @@ void main() {
             body: jsonEncode({
               'success': true,
               'message': 'Kode OTP terkirim ke email',
-              'devOtp': '123456',
             }),
           );
         }
@@ -31,7 +30,6 @@ void main() {
       final result = await service.sendOtp('test@rideon.id');
       expect(result.success, isTrue);
       expect(result.message, equals('Kode OTP terkirim ke email'));
-      expect(result.devOtp, equals('123456'));
     });
 
     test('sendOtp returns failure when server returns error', () async {

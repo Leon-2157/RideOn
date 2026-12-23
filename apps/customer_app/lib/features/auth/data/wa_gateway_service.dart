@@ -5,15 +5,11 @@ import '../../../core/services/customer_api_service.dart';
 
 class WaOtpSendResult {
   final bool success;
-  final bool simulated;
-  final String? simulatedCode;
   final String? message;
   final String? error;
 
   const WaOtpSendResult({
     required this.success,
-    this.simulated = false,
-    this.simulatedCode,
     this.message,
     this.error,
   });
@@ -91,8 +87,6 @@ class WaGatewayService {
         );
         return WaOtpSendResult(
           success: res['success'] != false,
-          simulated: res['simulated'] == true,
-          simulatedCode: (res['simulated_code'] ?? res['code'])?.toString(),
           message: (res['message'] ?? 'OTP terkirim via WhatsApp').toString(),
         );
       } catch (e) {
@@ -122,8 +116,6 @@ class WaGatewayService {
           _resolvedBaseUrl = candidate;
           return WaOtpSendResult(
             success: true,
-            simulated: data['simulated'] == true,
-            simulatedCode: data['code']?.toString(),
             message: data['message'] ?? 'OTP terkirim via WhatsApp',
           );
         } else {

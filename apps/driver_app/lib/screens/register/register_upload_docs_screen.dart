@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../constants/app_colors.dart';
 import '../../services/driver_api_service.dart';
@@ -93,36 +94,54 @@ class _RegisterUploadDocsScreenState extends State<RegisterUploadDocsScreen> {
       context,
       documentTitle: doc.title,
     );
+    if (result == null || !mounted) return;
 
-    if (result == null) return;
-
-    String? resolvedPath;
     if (DriverApiService.enableLocalFallback) {
-      resolvedPath = '$result/${doc.id}.jpg';
-    } else {
-      try {
-        final source = result == 'camera' ? ImageSource.camera : ImageSource.gallery;
-        final picked = await ImagePicker().pickImage(
-          source: source,
-          imageQuality: 75,
-          maxWidth: 1280,
-        );
-        if (picked == null) {
-          return; // User cancelled picker
-        }
-        resolvedPath = picked.path;
-      } catch (_) {
-        // Fallback for headless tests without image_picker plugin
-        resolvedPath = '$result/${doc.id}.jpg';
-      }
+      setState(() {
+        doc.isUploaded = true;
+        doc.uploadedFilePath = '$result/${doc.id}.jpg';
+        _errorMessage = null;
+      });
+      return;
     }
 
-    if (!mounted) return;
-    setState(() {
-      doc.isUploaded = true;
-      doc.uploadedFilePath = resolvedPath;
-      _errorMessage = null;
-    });
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: result == 'camera' ? ImageSource.camera : ImageSource.gallery,
+        maxWidth: 1920,
+        maxHeight: 1920,
+        imageQuality: 85,
+      );
+      if (!mounted) return;
+      if (picked == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Pengambilan foto dibatalkan.')),
+        );
+        return;
+      }
+      setState(() {
+        doc.isUploaded = true;
+        doc.uploadedFilePath = picked.path;
+        _errorMessage = null;
+      });
+    } on MissingPluginException {
+      // Fallback for headless widget tests where image_picker plugin is not registered
+      if (!mounted) return;
+      setState(() {
+        doc.isUploaded = true;
+        doc.uploadedFilePath = '$result/${doc.id}.jpg';
+        _errorMessage = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal membuka ${result == 'camera' ? 'kamera' : 'galeri'}: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   Future<void> _openTerms() async {

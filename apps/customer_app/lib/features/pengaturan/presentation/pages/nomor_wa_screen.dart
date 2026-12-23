@@ -276,16 +276,6 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
           _otpFocusNodes[0].requestFocus();
         }
       });
-
-      if (waResult.simulated && waResult.simulatedCode != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Kode OTP Simulasi: [${waResult.simulatedCode}]'),
-            backgroundColor: const Color(0xFF6B48FC),
-            duration: const Duration(seconds: 8),
-          ),
-        );
-      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -317,22 +307,12 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
       });
       _startCountdown();
 
-      if (waResult.simulated && waResult.simulatedCode != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Kode OTP Simulasi: [${waResult.simulatedCode}]'),
-            backgroundColor: const Color(0xFF6B48FC),
-            duration: const Duration(seconds: 8),
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Kode OTP baru telah dikirimkan via WhatsApp!'),
-            backgroundColor: Color(0xFF6B48FC),
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Kode OTP baru telah dikirimkan via WhatsApp!'),
+          backgroundColor: Color(0xFF6B48FC),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
