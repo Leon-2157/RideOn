@@ -9,12 +9,14 @@ class ActivityPaymentDetails extends StatelessWidget {
   final String paymentMethod;
   final CustomerOrder? order;
   final VoidCallback? onReorder;
+  final bool showBreakdown;
 
   const ActivityPaymentDetails({
     super.key,
     required this.paymentMethod,
     this.order,
     this.onReorder,
+    this.showBreakdown = true,
   });
 
   static String _formatAmount(int amount) {
@@ -48,12 +50,15 @@ class ActivityPaymentDetails extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
-        Text(
-          value,
-          style: GoogleFonts.roboto(
-            fontSize: 12,
-            fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
-            color: valueColor ?? const Color(0xFF17152B),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: GoogleFonts.roboto(
+              fontSize: 12,
+              fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
+              color: valueColor ?? const Color(0xFF17152B),
+            ),
           ),
         ),
       ],
@@ -124,20 +129,32 @@ class ActivityPaymentDetails extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          _buildReceiptRow('Metode Pembayaran', paymentMethod),
+          const Text('Rincian pembayaran belum tersedia.'),
           const SizedBox(height: 24),
         ],
       );
     }
 
-    final int talanganAmount = o.talanganActualAmount > 0
-        ? o.talanganActualAmount
-        : o.talanganEstAmount;
+    final evidence = o.paymentEvidence;
+    final settlement = o.paymentOutcome == 'ZERO_DUE'
+        ? 'Tidak diperlukan (tagihan nol)'
+        : switch (o.paymentStatus) {
+            'PAID' =>
+              evidence?.simulated == true
+                  ? 'Lunas (simulasi QA)'
+                  : 'Tercatat lunas',
+            'UNPAID' => 'Belum lunas',
+            'PENDING' => 'Menunggu konfirmasi',
+            'RECEIVED' => 'Diterima, menunggu konfirmasi pelunasan',
+            'REVIEW' => 'Sedang ditinjau',
+            'REFUNDED' => 'Pembayaran pernah tercatat; lihat status refund',
+            _ => 'Belum diketahui',
+          };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (o.items.isNotEmpty) ...[
+        if (showBreakdown && o.items.isNotEmpty) ...[
           Text(
             'Pembelian',
             style: GoogleFonts.poppins(
@@ -149,35 +166,34 @@ class ActivityPaymentDetails extends StatelessWidget {
           const SizedBox(height: 10),
           for (final item in o.items) ...[
             _buildReceiptRow(
-              '${item.qty}x ${item.itemName}',
-              _formatAmount(item.subtotal > 0
-                  ? item.subtotal
-                  : item.unitPrice * item.qty),
+              '${item.qty}${item.unit.isEmpty ? "x" : " ${item.unit}"} ${item.itemName}',
+              _formatAmount(item.effectiveSubtotal),
             ),
-            if (item.notes.trim().isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 2, bottom: 6),
-                child: Text(
-                  item.notes.trim(),
-                  style: GoogleFonts.roboto(
-                    fontSize: 11,
-                    color: AppColors.textMuted,
-                  ),
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 6),
+              child: Text(
+                [
+                  '${_formatAmount(item.unitPrice)} / ${item.unit.isEmpty ? 'item' : item.unit}',
+                  if (item.variant.isNotEmpty) 'Varian: ${item.variant}',
+                  if (item.addons.isNotEmpty)
+                    'Tambahan: ${item.addons.join(', ')}',
+                  if (item.notes.trim().isNotEmpty)
+                    'Catatan: ${item.notes.trim()}',
+                ].join(' • '),
+                style: GoogleFonts.roboto(
+                  fontSize: 11,
+                  color: AppColors.textMuted,
                 ),
-              )
-            else
-              const SizedBox(height: 6),
-          ],
-          if (o.notes.trim().isNotEmpty)
-            Text(
-              'Catatan: ${o.notes.trim()}',
-              style: GoogleFonts.roboto(
-                fontSize: 11.5,
-                color: AppColors.textMuted,
               ),
             ),
+          ],
           const Divider(height: 32, color: Color(0xFFE2E8F0)),
         ],
+        if (o.notes.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text('Catatan pesanan: ${o.notes.trim()}'),
+          ),
         Text(
           'Detail pembayaran',
           style: GoogleFonts.poppins(
@@ -187,49 +203,59 @@ class ActivityPaymentDetails extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        if (o.itemsSubtotal > 0) ...[
-          _buildReceiptRow('Subtotal Pesanan', _formatAmount(o.itemsSubtotal)),
-          const SizedBox(height: 6),
-        ],
-        if (talanganAmount > 0) ...[
+        if (showBreakdown) ...[
+          if (o.serviceType == 'FLEX_FOOD' || o.itemsSubtotal > 0)
+            _buildReceiptRow(
+              'Subtotal Pesanan',
+              _formatAmount(o.itemsSubtotal),
+            ),
           _buildReceiptRow(
-            o.talanganActualAmount > 0
-                ? 'Talangan Riil Belanja'
-                : 'Estimasi Talangan',
-            _formatAmount(talanganAmount),
+            'Ongkos Kirim / Tarif Layanan',
+            _formatAmount(o.deliveryFee),
           ),
-          const SizedBox(height: 6),
+          if (o.appServiceFee > 0)
+            _buildReceiptRow('Biaya Aplikasi', _formatAmount(o.appServiceFee)),
+          if (o.parkingFee > 0)
+            _buildReceiptRow('Biaya Parkir', _formatAmount(o.parkingFee)),
+          if (o.discountAmount > 0)
+            _buildReceiptRow(
+              o.promoCode.isNotEmpty
+                  ? 'Diskon Promo (${o.promoCode})'
+                  : 'Diskon Promo',
+              _formatAmount(-o.discountAmount),
+              valueColor: const Color(0xFF16A34A),
+            ),
+          const Divider(height: 20, color: Color(0xFFE2E8F0)),
         ],
         _buildReceiptRow(
-          'Ongkos Kirim / Tarif Layanan',
-          _formatAmount(o.deliveryFee),
-        ),
-        if (o.appServiceFee > 0) ...[
-          const SizedBox(height: 6),
-          _buildReceiptRow('Biaya Aplikasi', _formatAmount(o.appServiceFee)),
-        ],
-        if (o.parkingFee > 0) ...[
-          const SizedBox(height: 6),
-          _buildReceiptRow('Biaya Parkir', _formatAmount(o.parkingFee)),
-        ],
-        if (o.discountAmount > 0) ...[
-          const SizedBox(height: 6),
-          _buildReceiptRow(
-            o.promoCode.isNotEmpty
-                ? 'Diskon Promo (${o.promoCode})'
-                : 'Diskon Promo',
-            _formatAmount(-o.discountAmount),
-            valueColor: const Color(0xFF16A34A),
-          ),
-        ],
-        const Divider(height: 20, color: Color(0xFFE2E8F0)),
-        _buildReceiptRow(
-          'Total',
-          _formatAmount(o.totalCustomerPay),
+          'Total tagihan',
+          o.hasCustomerTotal
+              ? _formatAmount(o.totalCustomerPay)
+              : 'Belum tersedia',
           isBold: true,
         ),
+        if (evidence != null) ...[
+          _buildReceiptRow(
+            evidence.simulated
+                ? 'Dana tercatat (simulasi QA)'
+                : 'Dana diterima',
+            _formatAmount(evidence.amount),
+          ),
+          if (evidence.uniqueCode case final code? when code > 0)
+            _buildReceiptRow('Angka unik QRIS', _formatAmount(code)),
+        ],
         const Divider(height: 20, color: Color(0xFFE2E8F0)),
-        _buildReceiptRow(paymentMethod, _formatAmount(o.totalCustomerPay)),
+        _buildReceiptRow(
+          'Status pesanan',
+          o.status.isEmpty ? 'Belum diketahui' : o.status,
+        ),
+        _buildReceiptRow('Metode pembayaran', switch (o.paymentMethod) {
+          'CASH' => 'Tunai',
+          'QRIS' => 'QRIS',
+          _ => 'Belum tersedia',
+        }),
+        _buildReceiptRow('Status pelunasan', settlement),
+        _buildReceiptRow('Status refund', o.refundStatus),
         const SizedBox(height: 24),
       ],
     );

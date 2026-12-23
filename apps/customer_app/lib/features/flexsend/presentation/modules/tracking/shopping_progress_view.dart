@@ -1,10 +1,12 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/widgets/adaptive_scroll_text.dart';
 import 'package:rideon/core/widgets/collapsible_map_sheet.dart';
+
 import '../header/flexsend_header.dart';
 import '../models/flexsend_item_model.dart';
 import 'driver_card_widget.dart';
@@ -90,9 +92,9 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
 
   String _formatRupiah(int amount) {
     return amount.toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]}.',
-        );
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (Match m) => '${m[1]}.',
+    );
   }
 
   void _showItemsListSheet(BuildContext context) {
@@ -185,8 +187,11 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
                           children: [
                             Row(
                               children: [
-                                const Icon(Icons.storefront_rounded,
-                                    size: 16, color: Color(0xFF6B48FC)),
+                                const Icon(
+                                  Icons.storefront_rounded,
+                                  size: 16,
+                                  color: Color(0xFF6B48FC),
+                                ),
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
@@ -203,9 +208,12 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
                             const SizedBox(height: 8),
                             ...loc.items.map((item) {
                               itemCounter++;
-                              final bool isBought = itemCounter <= _purchasedItemsCount;
+                              final bool isBought =
+                                  itemCounter <= _purchasedItemsCount;
                               return Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
                                 child: Row(
                                   children: [
                                     Container(
@@ -243,10 +251,13 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
                                       ),
                                     ),
                                     Column(
-                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
                                       children: [
                                         Text(
-                                          isBought ? 'Sudah Dibeli' : 'Sedang Dicari',
+                                          isBought
+                                              ? 'Sudah Dibeli'
+                                              : 'Sedang Dicari',
                                           style: GoogleFonts.roboto(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600,
@@ -290,31 +301,28 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
     final String currentStoreName = widget.locations.isNotEmpty
         ? widget.locations.first.name
         : 'Lokasi Belanja';
-    final int storeCount =
-        widget.locations.isNotEmpty ? widget.locations.length : 1;
+    final int storeCount = widget.locations.isNotEmpty
+        ? widget.locations.length
+        : 1;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F5FF),
       body: Stack(
         children: [
           // Background Peta
-          Positioned.fill(
-            child: widget.mapBackground ??
-                Image.asset(
-                  AppAssets.mapFlexSend,
-                  fit: BoxFit.cover,
-                ),
-          ),
+          if (widget.mapBackground != null)
+            Positioned.fill(child: widget.mapBackground!)
+          else if (CustomerApiService.enableLocalFallback)
+            Positioned.fill(
+              child: Image.asset(AppAssets.mapFlexSend, fit: BoxFit.cover),
+            ),
 
           // Header FlexSend Konsisten di bagian atas
           Positioned(
             top: 0,
             left: 0,
             right: 0,
-            child: FlexSendHeader(
-              title: 'FlexSend',
-              onBack: widget.onBack,
-            ),
+            child: FlexSendHeader(title: 'FlexSend', onBack: widget.onBack),
           ),
 
           // Bottom Shopping Card Semi-Transparan Konsisten FlexRide (bisa di-minimize)
@@ -326,16 +334,21 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
               expandedPadding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
               collapsedPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
               collapsedChild: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.shopping_cart_rounded,
-                        size: 18, color: Color(0xFFB45309)),
+                    const Icon(
+                      Icons.shopping_cart_rounded,
+                      size: 18,
+                      color: Color(0xFFB45309),
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -355,7 +368,9 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
                       onTap: () => _showItemsListSheet(context),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 6),
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF2EFFF),
                           borderRadius: BorderRadius.circular(8),
@@ -377,133 +392,139 @@ class _ShoppingProgressViewState extends State<ShoppingProgressView> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   // Status Banner: Driver Sedang Membelanjakan Barang
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x0A000000),
-                              blurRadius: 8,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x0A000000),
+                          blurRadius: 8,
+                          offset: Offset(0, 2),
                         ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFF2D1),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Icon(
-                                Icons.shopping_cart_rounded,
-                                size: 20,
-                                color: Color(0xFFB45309),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF2D1),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.shopping_cart_rounded,
+                            size: 20,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
                                 children: [
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          'Driver Sedang Belanja',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: GoogleFonts.poppins(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: const Color(0xFF17152B),
-                                          ),
-                                        ),
+                                  Flexible(
+                                    child: Text(
+                                      'Driver Sedang Belanja',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: const Color(0xFF17152B),
                                       ),
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 1.5),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF2EFFF),
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          '$_purchasedItemsCount/$totalItems Item',
-                                          style: GoogleFonts.roboto(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
-                                            color: const Color(0xFF6B48FC),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  AdaptiveScrollText(
-                                    'Di $currentStoreName (Toko 1 dari $storeCount)',
-                                    maxVisibleLines: 2,
-                                    style: GoogleFonts.roboto(
-                                      fontSize: 11,
-                                      color: const Color(0xFF6B6680),
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                            InkWell(
-                              borderRadius: BorderRadius.circular(8),
-                              onTap: () => _showItemsListSheet(context),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF2EFFF),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.checklist_rounded,
-                                        size: 14, color: Color(0xFF6B48FC)),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Item',
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF2EFFF),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      '$_purchasedItemsCount/$totalItems Item',
                                       style: GoogleFonts.roboto(
-                                        fontSize: 11,
+                                        fontSize: 10,
                                         fontWeight: FontWeight.w700,
                                         color: const Color(0xFF6B48FC),
                                       ),
                                     ),
-                                  ],
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              AdaptiveScrollText(
+                                'Di $currentStoreName (Toko 1 dari $storeCount)',
+                                maxVisibleLines: 2,
+                                style: GoogleFonts.roboto(
+                                  fontSize: 11,
+                                  color: const Color(0xFF6B6680),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Driver Profile Card
-                      DriverCardWidget(
-                        orderId: widget.orderId,
-                        driverId: widget.driverId,
-                        driverName: widget.driverName,
-                        driverPlate: widget.driverPlate,
-                        driverVehicleBrand: widget.driverVehicleBrand,
-                        driverRating: widget.driverRating,
-                        driverAvatarUrl: widget.driverAvatarUrl,
-                        orderStatus: widget.orderStatus,
-                      ),
-                    ],
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => _showItemsListSheet(context),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF2EFFF),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.checklist_rounded,
+                                  size: 14,
+                                  color: Color(0xFF6B48FC),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Item',
+                                  style: GoogleFonts.roboto(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF6B48FC),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 10),
+
+                  // Driver Profile Card
+                  DriverCardWidget(
+                    orderId: widget.orderId,
+                    driverId: widget.driverId,
+                    driverName: widget.driverName,
+                    driverPlate: widget.driverPlate,
+                    driverVehicleBrand: widget.driverVehicleBrand,
+                    driverRating: widget.driverRating,
+                    driverAvatarUrl: widget.driverAvatarUrl,
+                    orderStatus: widget.orderStatus,
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),

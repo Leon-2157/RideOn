@@ -2,23 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/widgets/rideon_network_image.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/flexfood/presentation/pages/flexfood_screen.dart';
 import 'package:rideon/features/flexride/presentation/pages/flexride_screen.dart';
 import 'package:rideon/features/flexsend/presentation/pages/flexsend_screen.dart';
 import 'package:rideon/features/home/presentation/modules/cek_promo/promo_item_model.dart';
 
-/// Halaman Detail Promo (Temuan A2) dengan informasi lengkap dari MySQL,
-/// tombol salin voucher, dan tombol "Gunakan Promo Sekarang" yang meng-auto-apply
-/// kode promo serta deep-link langsung ke restoran terkait bila `promo.storeId` terisi.
-class PromoDetailScreen extends StatelessWidget {
+/// Catalog links remain available without applying a voucher to a new order.
+class PromoDetailScreen extends StatefulWidget {
   final PromoItemModel promo;
   final void Function(PromoItemModel promo)? onUsePromo;
 
-  const PromoDetailScreen({
-    super.key,
-    required this.promo,
-    this.onUsePromo,
-  });
+  const PromoDetailScreen({super.key, required this.promo, this.onUsePromo});
+
+  @override
+  State<PromoDetailScreen> createState() => _PromoDetailScreenState();
+}
+
+class _PromoDetailScreenState extends State<PromoDetailScreen> {
+  PromoItemModel get promo => widget.promo;
+  bool _checking = false;
 
   String _formatRp(int amount) {
     final s = amount.toString();
@@ -61,8 +64,18 @@ class PromoDetailScreen extends StatelessWidget {
     try {
       final dt = DateTime.parse(iso).toLocal();
       const months = [
-        'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-        'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'Mei',
+        'Jun',
+        'Jul',
+        'Agu',
+        'Sep',
+        'Okt',
+        'Nov',
+        'Des',
       ];
       return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
     } catch (_) {
@@ -70,65 +83,92 @@ class PromoDetailScreen extends StatelessWidget {
     }
   }
 
-  void _handleUsePromo(BuildContext context) {
-    if (onUsePromo != null) {
-      onUsePromo!(promo);
+  Future<void> _handleUsePromo() async {
+    if (widget.onUsePromo != null) {
+      widget.onUsePromo!(promo);
       return;
     }
-    final code = (promo.voucherCode ?? '').trim().toUpperCase();
-    final st = promo.serviceType.toUpperCase();
-
-    if (promo.storeId.trim().isNotEmpty) {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => FlexFoodScreen(
-            initialState: FlexFoodState.restaurant,
-            initialStoreId: promo.storeId.trim(),
-            initialRestaurantName:
-                promo.storeName.isNotEmpty ? promo.storeName : null,
-            initialPromoCode: code.isNotEmpty ? code : null,
+    final code = promo.voucherCode?.trim().toUpperCase() ?? '';
+    if (code.isEmpty || _checking) return;
+    var current = promo;
+    setState(() => _checking = true);
+    try {
+      if (!CustomerApiService.enableLocalFallback) {
+        final items = await CustomerApiService().getPromotions();
+        if (!mounted) return;
+        final matches = items.where(
+          (p) => p.isActive && p.id == promo.id && p.code.toUpperCase() == code,
+        );
+        if (matches.isEmpty) {
+          _message('Kode promo ini sudah tidak tersedia.');
+          return;
+        }
+        current = PromoItemModel.fromPromotion(matches.first);
+      }
+      final String? service;
+      if (current.storeId.isNotEmpty) {
+        service = 'FLEX_FOOD';
+      } else if (current.serviceType == 'ALL') {
+        service = await showModalBottomSheet<String>(
+          context: context,
+          builder: (sheetContext) => SafeArea(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const ListTile(title: Text('Pilih layanan tanpa promo')),
+                  for (final (value, label) in [
+                    ('FLEX_FOOD', 'FlexFood'),
+                    ('FLEX_RIDE', 'FlexRide'),
+                    ('FLEX_SEND', 'FlexSend'),
+                  ])
+                    ListTile(
+                      title: Text(label),
+                      onTap: () => Navigator.pop(sheetContext, value),
+                    ),
+                ],
+              ),
+            ),
           ),
+        );
+      } else {
+        service = current.serviceType;
+      }
+      if (!mounted || service == null) return;
+      final Widget? screen = switch (service) {
+        'FLEX_FOOD' => FlexFoodScreen(
+          initialState: current.storeId.isEmpty
+              ? FlexFoodState.grid
+              : FlexFoodState.restaurant,
+          initialStoreId: current.storeId.isEmpty ? null : current.storeId,
+          initialRestaurantName: current.storeName,
         ),
-      );
-      return;
+        'FLEX_RIDE' => const FlexRideScreen(),
+        'FLEX_SEND' => const FlexSendScreen(),
+        _ => null,
+      };
+      if (screen != null) {
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+      } else {
+        _message('Layanan untuk kode promo ini belum tersedia.');
+      }
+    } catch (_) {
+      if (mounted) _message('Tidak dapat memeriksa kode promo. Coba lagi.');
+    } finally {
+      if (mounted) setState(() => _checking = false);
     }
+  }
 
-    if (st == 'FLEX_FOOD') {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => FlexFoodScreen(
-            initialPromoCode: code.isNotEmpty ? code : null,
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (st == 'FLEX_SEND') {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => FlexSendScreen(
-            initialPromoCode: code.isNotEmpty ? code : null,
-          ),
-        ),
-      );
-      return;
-    }
-
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => FlexRideScreen(
-          initialPromoCode: code.isNotEmpty ? code : null,
-        ),
-      ),
-    );
+  void _message(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   @override
   Widget build(BuildContext context) {
     final code = (promo.voucherCode ?? '').trim().toUpperCase();
-    final remainingQuota =
-        promo.quota > 0 ? (promo.quota - promo.usedCount).clamp(0, promo.quota) : null;
+    final remainingQuota = promo.quota > 0
+        ? (promo.quota - promo.usedCount).clamp(0, promo.quota)
+        : null;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -153,7 +193,10 @@ class PromoDetailScreen extends StatelessWidget {
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
                 child: Row(
                   children: [
                     GestureDetector(
@@ -296,7 +339,7 @@ class PromoDetailScreen extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'KODE VOUCHER',
+                                  'KODE PROMO',
                                   style: GoogleFonts.roboto(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w700,
@@ -318,14 +361,19 @@ class PromoDetailScreen extends StatelessWidget {
                           ),
                           OutlinedButton.icon(
                             key: const Key('btn_copy_promo_code'),
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(text: code));
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('Kode voucher $code disalin!'),
-                                  backgroundColor: const Color(0xFF6B48FC),
-                                ),
-                              );
+                            onPressed: () async {
+                              try {
+                                await Clipboard.setData(
+                                  ClipboardData(text: code),
+                                );
+                                if (mounted) {
+                                  _message('Kode promo $code disalin.');
+                                }
+                              } catch (_) {
+                                if (mounted) {
+                                  _message('Kode promo belum disalin.');
+                                }
+                              }
                             },
                             icon: const Icon(Icons.copy_rounded, size: 15),
                             label: const Text('Salin'),
@@ -377,7 +425,7 @@ class PromoDetailScreen extends StatelessWidget {
                           const SizedBox(height: 8),
                           _buildMetaRow(
                             Icons.people_outline_rounded,
-                            'Sisa Kuota',
+                            'Sisa Kuota Saat Dimuat',
                             '$remainingQuota dari ${promo.quota} kuota',
                           ),
                         ],
@@ -396,6 +444,7 @@ class PromoDetailScreen extends StatelessWidget {
               ),
             ),
           ),
+          const Text('Promo dan diskon belum tersedia untuk pesanan baru.'),
           SafeArea(
             top: false,
             child: Padding(
@@ -405,7 +454,7 @@ class PromoDetailScreen extends StatelessWidget {
                 height: 48,
                 child: ElevatedButton(
                   key: const Key('btn_use_promo_now'),
-                  onPressed: () => _handleUsePromo(context),
+                  onPressed: code.isEmpty || _checking ? null : _handleUsePromo,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF6B48FC),
                     foregroundColor: Colors.white,
@@ -416,8 +465,8 @@ class PromoDetailScreen extends StatelessWidget {
                   ),
                   child: Text(
                     promo.storeName.isNotEmpty
-                        ? 'Gunakan Promo di ${promo.storeName}'
-                        : 'Gunakan Promo Sekarang',
+                        ? 'Lihat ${promo.storeName} tanpa promo'
+                        : 'Lihat layanan tanpa promo',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
@@ -462,4 +511,3 @@ class PromoDetailScreen extends StatelessWidget {
     );
   }
 }
-

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
@@ -36,7 +37,7 @@ class _WisataDetailScreenState extends State<WisataDetailScreen> {
     final lng = widget.wisata.lng;
     if (lat == null || lng == null) return;
     try {
-      final LatLng? pos = await OsmNominatimService.requestAndGetUserPosition();
+      final LatLng? pos = await OsmNominatimService.tryGetKnownUserPosition();
       if (pos == null || !mounted) return;
       final km = _haversineKm(pos.latitude, pos.longitude, lat, lng);
       setState(() => _distanceKm = km);
@@ -47,7 +48,8 @@ class _WisataDetailScreenState extends State<WisataDetailScreen> {
     const r = 6371.0;
     final dLat = (lat2 - lat1) * math.pi / 180;
     final dLng = (lng2 - lng1) * math.pi / 180;
-    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+    final a =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
         math.cos(lat1 * math.pi / 180) *
             math.cos(lat2 * math.pi / 180) *
             math.sin(dLng / 2) *
@@ -97,7 +99,10 @@ class _WisataDetailScreenState extends State<WisataDetailScreen> {
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
                 child: Row(
                   children: [
                     GestureDetector(
@@ -169,7 +174,7 @@ class _WisataDetailScreenState extends State<WisataDetailScreen> {
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
-                              'Bestseller',
+                              'Pilihan admin',
                               style: GoogleFonts.poppins(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
@@ -213,7 +218,7 @@ class _WisataDetailScreenState extends State<WisataDetailScreen> {
                       if (_distanceKm != null)
                         _buildInfoChip(
                           Icons.route_rounded,
-                          '${_distanceKm!.toStringAsFixed(1)} km dari lokasi Anda',
+                          '${_distanceKm!.toStringAsFixed(1)} km garis lurus dari lokasi Anda',
                         ),
                     ],
                   ),
@@ -239,9 +244,7 @@ class _WisataDetailScreenState extends State<WisataDetailScreen> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          w.description.isNotEmpty
-                              ? w.description
-                              : 'Nikmati perjalanan nyaman dan aman ke destinasi wisata pilihan bersama mitra driver RideOn.',
+                          w.description.isNotEmpty ? w.description : 'Nikmati perjalanan nyaman dan aman ke destinasi wisata pilihan bersama mitra driver RideOn.',
                           style: GoogleFonts.roboto(
                             fontSize: 13.5,
                             height: 1.55,
@@ -316,4 +319,3 @@ class _WisataDetailScreenState extends State<WisataDetailScreen> {
     );
   }
 }
-

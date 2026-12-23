@@ -6,12 +6,14 @@ class ChatInputBar extends StatelessWidget {
   final TextEditingController controller;
   final VoidCallback onSend;
   final String hintText;
+  final bool enabled;
 
   const ChatInputBar({
     super.key,
     required this.controller,
     required this.onSend,
     this.hintText = 'Ketik pesan untuk driver...',
+    this.enabled = true,
   });
 
   @override
@@ -44,6 +46,7 @@ class ChatInputBar extends StatelessWidget {
                 ),
                 child: TextField(
                   controller: controller,
+                  enabled: enabled,
                   style: GoogleFonts.roboto(
                     fontSize: 13,
                     color: const Color(0xFF17152B),
@@ -64,12 +67,12 @@ class ChatInputBar extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             GestureDetector(
-              onTap: onSend,
+              onTap: enabled ? onSend : null,
               child: Container(
                 width: 40,
                 height: 40,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF6B48FC),
+                decoration: BoxDecoration(
+                  color: enabled ? const Color(0xFF6B48FC) : Colors.grey,
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(

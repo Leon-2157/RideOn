@@ -1,56 +1,55 @@
+import '../../../../../core/services/customer_api_service.dart';
+import '../../../../../core/services/customer_policy.dart';
 import '../../../data/auth_service.dart';
-import '../../../data/wa_gateway_service.dart';
+import '../../../data/otp_delivery.dart';
 
-/// Business logic for Forgot Password flow
 class ForgotPasswordLogic {
-  final AuthService authService;
-  final WaGatewayService waGatewayService;
-
-  ForgotPasswordLogic({
-    AuthService? authService,
-    WaGatewayService? waGatewayService,
-  })  : authService = authService ?? AuthService(),
-        waGatewayService = waGatewayService ?? WaGatewayService();
+  final _api = CustomerApiService();
+  final _generation = CustomerApiService().sessionGeneration;
 
   bool isEmail(String text) => text.trim().contains('@');
 
-  bool isValidEmail(String text) {
-    return RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(text.trim());
+  OtpDelivery? deliveryFor(String input) {
+    final target = input.trim();
+    if (isEmail(target)) {
+      return isValidCustomerEmail(target)
+          ? OtpDelivery(target.toLowerCase(), 'EMAIL', 'RESET_PASSWORD')
+          : null;
+    }
+    return isValidCustomerPhone(target)
+        ? OtpDelivery(
+            AuthService().normalizePhoneNumber(target),
+            'WHATSAPP',
+            'RESET_PASSWORD',
+          )
+        : null;
   }
 
-  String normalizePhone(String text) {
-    return authService.normalizePhoneNumber(text);
+  void _requireCurrent() {
+    if (_api.sessionGeneration != _generation) {
+      throw CustomerApiException('Sesi telah berubah');
+    }
   }
 
-  Future<void> sendEmailReset(String email) async {
-    await authService.auth.sendPasswordResetEmail(email: email.trim().toLowerCase());
+  Future<String?> sendOtp(OtpDelivery delivery) async {
+    _requireCurrent();
+    final simulation = await delivery.send();
+    _requireCurrent();
+    return simulation;
   }
 
-  Future<bool> isPhoneRegistered(String normalizedPhone) async {
-    return await authService.isPhoneRegistered(normalizedPhone);
+  Future<bool> verifyOtp(OtpDelivery delivery, String code) async {
+    _requireCurrent();
+    final verified = await delivery.verify(code);
+    _requireCurrent();
+    return verified;
   }
 
-  Future<String?> lookupMatchedEmail(String normalizedPhone) async {
-    return null;
-  }
-
-  Future<WaOtpSendResult> sendWhatsAppOtp(String normalizedPhone) async {
-    return await waGatewayService.sendOtp(
-      normalizedPhone,
-      purpose: 'reset_password',
-    );
-  }
-
-  Future<bool> verifyOtp(String normalizedPhone, String otp) async {
-    return await waGatewayService.verifyOtp(normalizedPhone, otp);
-  }
-
-  Future<Map<String, dynamic>> resetPassword({
-    required String normalizedPhone,
-    required String newPassword,
-  }) async {
-    return await waGatewayService.resetPassword(
-      phoneNumber: normalizedPhone,
+  Future<void> resetPassword(OtpDelivery delivery, String newPassword) async {
+    _requireCurrent();
+    await _api.resetPassword(
+      target: delivery.target,
+      channel: delivery.channel,
       newPassword: newPassword,
     );
   }

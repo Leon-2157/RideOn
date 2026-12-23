@@ -1,23 +1,18 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+
+import '../modules/keamanan_akun/keamanan_akun_logic.dart';
+import '../modules/shared/settings_session.dart';
 import '../../../../core/services/customer_api_service.dart';
-import '../../../auth/data/auth_service.dart';
 import '../../../auth/presentation/pages/forgot_password_screen.dart';
 import '../modules/shared/sub_header_widget.dart';
 
 class KeamananAkunScreen extends StatefulWidget {
-  final FirebaseAuth? auth;
-  final Future<void> Function(String oldPassword, String newPassword)? onUpdatePassword;
   final bool? hasPasswordOverride;
 
-  const KeamananAkunScreen({
-    super.key,
-    this.auth,
-    this.onUpdatePassword,
-    this.hasPasswordOverride,
-  });
+  const KeamananAkunScreen({super.key, this.hasPasswordOverride});
 
   @override
   State<KeamananAkunScreen> createState() => _KeamananAkunScreenState();
@@ -27,9 +22,8 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
   final _oldPassController = TextEditingController();
   final _newPassController = TextEditingController();
   final _confirmPassController = TextEditingController();
-  final _authService = AuthService();
-
-  FirebaseAuth get _auth => widget.auth ?? FirebaseAuth.instance;
+  final _session = SettingsSession();
+  late final _logic = KeamananAkunLogic(_session);
 
   bool _hasPassword = true;
   bool _obscureOld = true;
@@ -42,16 +36,19 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
   @override
   void initState() {
     super.initState();
-    _hasPassword = widget.hasPasswordOverride ??
-        CustomerApiService().cachedHasPassword;
+    _hasPassword =
+        widget.hasPasswordOverride ?? CustomerApiService().cachedHasPassword;
     if (widget.hasPasswordOverride == null) {
       final api = CustomerApiService();
-      if (api.hasSession && !CustomerApiService.enableLocalFallback) {
-        api.getMe().then((me) {
-          if (mounted) {
-            setState(() => _hasPassword = me.hasPassword);
-          }
-        }).catchError((_) {});
+      if (api.hasSession) {
+        api
+            .getMe()
+            .then((me) {
+              if (mounted && _session.unchanged) {
+                setState(() => _hasPassword = me.hasPassword);
+              }
+            })
+            .catchError((_) {});
       }
     }
   }
@@ -74,42 +71,20 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
   }
 
   Future<void> _handleSavePassword() async {
-    final oldPass = _hasPassword ? _oldPassController.text : '';
+    if (_isLoading) return;
+    final oldPass = _hasPassword ? _oldPassController.text : null;
     final newPass = _newPassController.text;
     final confirmPass = _confirmPassController.text;
 
-    // 1. Validasi kata sandi saat ini tidak boleh kosong (hanya bila sudah punya sandi)
-    if (_hasPassword && oldPass.trim().isEmpty) {
+    final error = _logic.validatePasswords(
+      oldPass: oldPass,
+      newPass: newPass,
+      confirmPass: confirmPass,
+    );
+    if (error != null) {
       setState(() {
         _hasError = true;
-        _errorMessage = 'Masukkan kata sandi saat ini.';
-      });
-      return;
-    }
-
-    // 2. Validasi kata sandi baru minimal 8 karakter
-    if (newPass.length < 8) {
-      setState(() {
-        _hasError = true;
-        _errorMessage = 'Kata sandi baru minimal 8 karakter.';
-      });
-      return;
-    }
-
-    // 3. Validasi kata sandi baru tidak boleh sama dengan kata sandi saat ini
-    if (_hasPassword && newPass == oldPass) {
-      setState(() {
-        _hasError = true;
-        _errorMessage = 'Kata sandi baru tidak boleh sama dengan kata sandi saat ini.';
-      });
-      return;
-    }
-
-    // 4. Validasi konfirmasi kata sandi baru harus cocok
-    if (confirmPass != newPass) {
-      setState(() {
-        _hasError = true;
-        _errorMessage = 'Konfirmasi kata sandi baru tidak cocok.';
+        _errorMessage = error;
       });
       return;
     }
@@ -121,47 +96,10 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
     });
 
     try {
-      if (widget.onUpdatePassword != null) {
-        await widget.onUpdatePassword!(oldPass, newPass);
-      } else {
-        final api = CustomerApiService();
-        if (api.hasSession && !CustomerApiService.enableLocalFallback) {
-          await api.updatePassword(
-            currentPassword: oldPass,
-            newPassword: newPass,
-          );
-        } else {
-          final user = _auth.currentUser;
-          if (user == null) {
-            throw 'Sesi login tidak aktif. Silakan masuk kembali.';
-          }
-
-          String authEmail = (user.email ?? api.cachedUserEmail ?? '').trim().toLowerCase();
-          if (authEmail.isEmpty) {
-            final userPhone = user.phoneNumber ?? api.cachedUserPhone ?? '';
-            final registeredPhone = _authService.normalizePhoneNumber(userPhone);
-            final cleanDigits = registeredPhone.replaceAll('+', '');
-            authEmail = '$cleanDigits@rideon.id';
-          }
-
-          if (authEmail.isEmpty || authEmail == '@rideon.id') {
-            throw 'Tidak dapat menemukan kredensial akun. Silakan masuk kembali.';
-          }
-
-          final credential = EmailAuthProvider.credential(
-            email: authEmail,
-            password: oldPass,
-          );
-
-          await user.reauthenticateWithCredential(credential);
-          await user.updatePassword(newPass);
-        }
-      }
-
+      await _logic.updatePassword(oldPass: oldPass, newPass: newPass);
       if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-      });
+      setState(() => _isLoading = false);
+      if (!_session.unchanged) return;
 
       // Tampilkan dialog modal sukses
       final dialogResult = await showDialog<bool>(
@@ -180,7 +118,10 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
               backgroundColor: Colors.transparent,
               insetPadding: const EdgeInsets.symmetric(horizontal: 32),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 26),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 26,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFC7BCFE),
                   borderRadius: BorderRadius.circular(24),
@@ -245,36 +186,19 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
         ),
       );
 
-      if (dialogResult == true && mounted) {
+      if (dialogResult == true && mounted && _session.unchanged) {
         Navigator.of(context).pop(true);
       }
-    } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      String message;
-      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-        message = 'Kata sandi saat ini yang Anda masukkan salah.';
-      } else if (e.code == 'weak-password') {
-        message = 'Kata sandi baru terlalu lemah.';
-      } else if (e.code == 'too-many-requests') {
-        message = 'Terlalu banyak percobaan. Silakan coba lagi beberapa saat.';
-      } else if (e.code == 'requires-recent-login') {
-        message = 'Sesi Anda telah berakhir. Silakan masuk kembali.';
-      } else if (e.code == 'network-request-failed') {
-        message = 'Gagal terhubung ke server. Periksa koneksi internet Anda.';
-      } else {
-        message = e.message ?? 'Verifikasi kata sandi saat ini gagal.';
-      }
-      setState(() {
-        _isLoading = false;
-        _hasError = true;
-        _errorMessage = message;
-      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
         _hasError = true;
-        _errorMessage = e.toString().replaceAll('Exception: ', '');
+        _errorMessage = !_session.unchanged
+            ? 'Sesi login tidak aktif. Silakan masuk kembali.'
+            : e is CustomerApiException
+            ? e.message
+            : e.toString();
       });
     }
   }
@@ -307,7 +231,10 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
                       // Error Message Banner (jika ada)
                       if (_hasError && _errorMessage != null) ...[
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
                           margin: const EdgeInsets.only(bottom: 14),
                           decoration: BoxDecoration(
                             color: Colors.red.shade50,
@@ -316,7 +243,11 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
                           ),
                           child: Row(
                             children: [
-                              Icon(Icons.error_outline_rounded, size: 18, color: Colors.red.shade700),
+                              Icon(
+                                Icons.error_outline_rounded,
+                                size: 18,
+                                color: Colors.red.shade700,
+                              ),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
@@ -380,7 +311,8 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
                           obscure: _obscureOld,
                           enabled: !_isLoading,
                           onChanged: (_) => _onFieldChanged(),
-                          onToggle: () => setState(() => _obscureOld = !_obscureOld),
+                          onToggle: () =>
+                              setState(() => _obscureOld = !_obscureOld),
                         ),
                         const SizedBox(height: 6),
                         Align(
@@ -392,7 +324,8 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
                                 : () {
                                     Navigator.of(context).push(
                                       MaterialPageRoute(
-                                        builder: (context) => const ForgotPasswordScreen(),
+                                        builder: (context) =>
+                                            const ForgotPasswordScreen(),
                                       ),
                                     );
                                   },
@@ -425,7 +358,8 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
                         obscure: _obscureNew,
                         enabled: !_isLoading,
                         onChanged: (_) => _onFieldChanged(),
-                        onToggle: () => setState(() => _obscureNew = !_obscureNew),
+                        onToggle: () =>
+                            setState(() => _obscureNew = !_obscureNew),
                       ),
                       const SizedBox(height: 18),
 
@@ -445,7 +379,8 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
                         obscure: _obscureConfirm,
                         enabled: !_isLoading,
                         onChanged: (_) => _onFieldChanged(),
-                        onToggle: () => setState(() => _obscureConfirm = !_obscureConfirm),
+                        onToggle: () =>
+                            setState(() => _obscureConfirm = !_obscureConfirm),
                       ),
                       const SizedBox(height: 24),
 
@@ -467,7 +402,9 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
                                     height: 20,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        Colors.white,
+                                      ),
                                     ),
                                   )
                                 : Text(
@@ -523,11 +460,16 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
         style: GoogleFonts.roboto(fontSize: 13, color: const Color(0xFF17152B)),
         decoration: InputDecoration(
           hintText: hintText,
-          hintStyle: GoogleFonts.roboto(fontSize: 12, color: const Color(0xFF6B6680)),
+          hintStyle: GoogleFonts.roboto(
+            fontSize: 12,
+            color: const Color(0xFF6B6680),
+          ),
           border: InputBorder.none,
           suffixIcon: IconButton(
             icon: Icon(
-              obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+              obscure
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
               size: 20,
               color: const Color(0xFF17152B),
             ),
@@ -538,4 +480,3 @@ class _KeamananAkunScreenState extends State<KeamananAkunScreen> {
     );
   }
 }
-

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
 import '../../../aktivitas/presentation/pages/aktivitas_screen.dart';
 import '../../../../core/services/app_update_service.dart';
 import '../../../../core/services/customer_api_service.dart';
+import '../../../../core/services/customer_push_service.dart';
 import '../../../auth/presentation/pages/login_screen.dart';
 import '../../../chat/presentation/pages/chat_screen.dart';
 import '../../../favorit/presentation/pages/favorit_screen.dart';
@@ -24,11 +26,13 @@ export '../modules/navigation/custom_bottom_nav_bar.dart';
 class MainScreen extends StatefulWidget {
   final int initialIndex;
   final bool? isLoggedIn;
+  final CustomerPushService? pushService;
 
   const MainScreen({
     super.key,
     this.initialIndex = 0,
     this.isLoggedIn,
+    this.pushService,
   });
 
   @override
@@ -43,33 +47,51 @@ class _MainScreenState extends State<MainScreen> {
   int _aktivitasRefreshTick = 0;
   int _chatRefreshTick = 0;
   bool _isRedirectingUnauthorized = false;
+  VoidCallback? _detachPush;
 
-  bool get _isLoggedIn {
-    if (widget.isLoggedIn != null) return widget.isLoggedIn!;
-    if (CustomerApiService().hasSession) return true;
-    try {
-      return FirebaseAuth.instance.currentUser != null;
-    } catch (_) {
-      return true;
-    }
-  }
+  bool get _isLoggedIn =>
+      CustomerApiService().hasSession ||
+      (CustomerApiService.enableLocalFallback && widget.isLoggedIn == true);
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
-    CustomerApiService.unauthorizedSessionNotifier
-        .addListener(_onUnauthorizedSession);
+    CustomerApiService.unauthorizedSessionNotifier.addListener(
+      _onUnauthorizedSession,
+    );
     _loadUserData(notify: false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) AppUpdateService().checkAndPromptUpdate(context);
+      if (!mounted) return;
+      final push = widget.pushService ?? CustomerPushService.instance;
+      _detachPush = push.attach(
+        onForeground: (route) {
+          if (!mounted || ModalRoute.of(context)?.isActive != true) return;
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(
+              content: const Text('Ada pembaruan pesanan.'),
+              action: SnackBarAction(
+                label: 'Lihat',
+                onPressed: () => push.open(route),
+              ),
+            ),
+          );
+        },
+        onOpen: (order) {
+          if (!mounted || ModalRoute.of(context)?.isActive != true) return;
+          AktivitasScreen.openOrder(context, order);
+        },
+      );
+      AppUpdateService().checkAndPromptUpdate(context);
     });
   }
 
   @override
   void dispose() {
-    CustomerApiService.unauthorizedSessionNotifier
-        .removeListener(_onUnauthorizedSession);
+    _detachPush?.call();
+    CustomerApiService.unauthorizedSessionNotifier.removeListener(
+      _onUnauthorizedSession,
+    );
     super.dispose();
   }
 
@@ -80,11 +102,13 @@ class _MainScreenState extends State<MainScreen> {
   Future<void> _handleUnauthorizedSession() async {
     if (_isRedirectingUnauthorized || !mounted) return;
     _isRedirectingUnauthorized = true;
-    await CustomerApiService().logout();
+    final generation = CustomerApiService().sessionGeneration;
     try {
       await FirebaseAuth.instance.signOut();
     } catch (_) {}
-    if (!mounted) return;
+    if (!mounted || generation != CustomerApiService().sessionGeneration) {
+      return;
+    }
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
       (route) => false,
@@ -94,11 +118,11 @@ class _MainScreenState extends State<MainScreen> {
   void _loadUserData({bool notify = true}) {
     final api = CustomerApiService();
     if (api.hasSession) {
-      final nextName = api.cachedUserName ?? _userName;
+      final nextName = api.cachedUserName;
       final cachedAvt = api.cachedAvatarUrl;
       final nextPhoto = (cachedAvt != null && cachedAvt.isNotEmpty)
-          ? api.resolveUrl(cachedAvt)
-          : _photoUrl;
+          ? cachedAvt
+          : null;
       if (notify && mounted) {
         setState(() {
           _userName = nextName;
@@ -108,84 +132,57 @@ class _MainScreenState extends State<MainScreen> {
         _userName = nextName;
         _photoUrl = nextPhoto;
       }
-      api.getMe().then<void>((u) {
-        if (!mounted) return;
-        setState(() {
-          _userName = u.name;
-          _photoUrl =
-              u.avatarUrl.isNotEmpty ? api.resolveUrl(u.avatarUrl) : null;
-        });
-      }).catchError((Object err) {
-        if (err is CustomerApiException && err.statusCode == 401) {
-          _handleUnauthorizedSession();
-        }
-      });
+      final generation = api.sessionGeneration;
+      api
+          .getMe()
+          .then<void>((u) {
+            if (!mounted || generation != api.sessionGeneration) return;
+            setState(() {
+              _userName = u.name;
+              _photoUrl = u.avatarUrl.isNotEmpty ? u.avatarUrl : null;
+            });
+          })
+          .catchError((Object _) {});
       return;
     }
-
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        if (notify && mounted) {
-          setState(() {
-            _userName = user.displayName;
-            _photoUrl = user.photoURL;
-          });
-        } else {
-          _userName = user.displayName;
-          _photoUrl = user.photoURL;
-        }
-      }
-    } catch (_) {}
+    _userName = null;
+    _photoUrl = null;
   }
 
   void _navigateToLogin() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => const LoginScreen(),
-      ),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (context) => const LoginScreen()));
   }
 
   void _navigateToPengaturan() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => const PengaturanAkunScreen(),
-      ),
+      MaterialPageRoute(builder: (context) => const PengaturanAkunScreen()),
     );
     _loadUserData();
   }
 
   void _openGlobalSearch() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => const GlobalSearchScreen(),
-      ),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (context) => const GlobalSearchScreen()));
   }
 
   void _onServiceTap(int serviceIndex) {
     if (serviceIndex == 0) {
       // FlexRide
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (context) => const FlexRideScreen(),
-        ),
-      );
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (context) => const FlexRideScreen()));
     } else if (serviceIndex == 1) {
       // FlexFood
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (context) => const FlexFoodScreen(),
-        ),
-      );
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (context) => const FlexFoodScreen()));
     } else if (serviceIndex == 2) {
       // FlexSend
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (context) => const FlexSendScreen(),
-        ),
-      );
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (context) => const FlexSendScreen()));
     }
   }
 
@@ -209,8 +206,9 @@ class _MainScreenState extends State<MainScreen> {
                 MaterialPageRoute(
                   builder: (context) => FlexFoodScreen(
                     initialState: FlexFoodState.grid,
-                    initialStoreId:
-                        food.storeId.isNotEmpty ? food.storeId : null,
+                    initialStoreId: food.storeId.isNotEmpty
+                        ? food.storeId
+                        : null,
                     initialFood: {
                       'menuId': food.menuId,
                       'storeId': food.storeId,
@@ -223,7 +221,10 @@ class _MainScreenState extends State<MainScreen> {
                       'price': food.price,
                       'priceInt': food.priceInt,
                       'image': food.imageAsset,
+                      'galleryImageUrls': food.galleryImageUrls,
                       'customizationJson': food.customizationJson,
+                      'stock': food.stock,
+                      'storeAddress': food.storeAddress,
                       'storeLat': food.storeLat,
                       'storeLng': food.storeLng,
                     },
@@ -259,17 +260,34 @@ class _MainScreenState extends State<MainScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: CustomBottomNavBar(
-        currentIndex: _currentIndex,
-        onTap: (index) {
-          FocusManager.instance.primaryFocus?.unfocus();
-          setState(() {
-            _currentIndex = index;
-            if (index == 1) _favoritRefreshTick++;
-            if (index == 2) _aktivitasRefreshTick++;
-            if (index == 3) _chatRefreshTick++;
-          });
-        },
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_currentIndex == 0)
+            ValueListenableBuilder(
+              valueListenable: CustomerApiService().activeOrder,
+              builder: (context, order, _) {
+                if (order == null) return const SizedBox.shrink();
+                return TextButton.icon(
+                  icon: const Icon(Icons.receipt_long_rounded),
+                  label: const Text('Lanjutkan pesanan aktif'),
+                  onPressed: () => AktivitasScreen.openOrder(context, order),
+                );
+              },
+            ),
+          CustomBottomNavBar(
+            currentIndex: _currentIndex,
+            onTap: (index) {
+              FocusManager.instance.primaryFocus?.unfocus();
+              setState(() {
+                _currentIndex = index;
+                if (index == 1) _favoritRefreshTick++;
+                if (index == 2) _aktivitasRefreshTick++;
+                if (index == 3) _chatRefreshTick++;
+              });
+            },
+          ),
+        ],
       ),
     );
   }

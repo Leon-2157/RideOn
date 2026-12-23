@@ -1,29 +1,9 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../../../core/constants/app_colors.dart';
 
-void showForgotEmailSentDialog(BuildContext context, String email) {
-  showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (context) {
-      return _ForgotGlassDialog(
-        icon: Icons.mark_email_read_rounded,
-        title: 'Tautan Reset Terkirim!',
-        message:
-            'Kami telah mengirimkan tautan untuk mengatur ulang kata sandi ke:\n$email\n\nSilakan periksa Kotak Masuk (Inbox) atau folder Spam pada Gmail Anda, lalu klik tautan tersebut untuk membuat kata sandi baru.',
-        buttonKey: const Key('btn_kembali_setelah_kirim_email'),
-        buttonIcon: Icons.arrow_back_rounded,
-        buttonLabel: 'KEMBALI KE HALAMAN MASUK',
-        onPressed: () {
-          Navigator.of(context).pop();
-          Navigator.of(context).pop();
-        },
-      );
-    },
-  );
-}
+import '../../../../../core/constants/app_colors.dart';
 
 void showForgotSuccessDialog(BuildContext context) {
   showDialog(
@@ -33,32 +13,10 @@ void showForgotSuccessDialog(BuildContext context) {
       return _ForgotGlassDialog(
         icon: Icons.check_circle_rounded,
         title: 'Berhasil Diubah!',
-        message:
-            'Kata sandi akun Anda telah berhasil diperbarui. Silakan masuk menggunakan kata sandi yang baru.',
+        message: 'Kata sandi akun Anda telah berhasil diperbarui. Silakan masuk menggunakan kata sandi yang baru.',
         buttonKey: const Key('btn_masuk_sekarang_reset_success'),
         buttonIcon: Icons.login_rounded,
         buttonLabel: 'MASUK SEKARANG',
-        onPressed: () {
-          Navigator.of(context).pop();
-          Navigator.of(context).pop();
-        },
-      );
-    },
-  );
-}
-
-void showForgotEmailFallbackDialog(BuildContext context, String email) {
-  showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (context) {
-      return _ForgotGlassDialog(
-        icon: Icons.mark_email_read_rounded,
-        title: 'Verifikasi WhatsApp Berhasil!',
-        message:
-            'Nomor WhatsApp Anda telah diverifikasi. Demi keamanan ganda, tautan reset kata sandi telah dikirimkan ke email terdaftar Anda:\n\n$email\n\nSilakan periksa Kotak Masuk atau folder Spam pada Gmail Anda untuk menyelesaikan penggantian kata sandi.',
-        buttonIcon: Icons.arrow_back_rounded,
-        buttonLabel: 'KEMBALI KE HALAMAN MASUK',
         onPressed: () {
           Navigator.of(context).pop();
           Navigator.of(context).pop();
@@ -123,11 +81,7 @@ class _ForgotGlassDialog extends StatelessWidget {
                     color: Color(0xFFEDE9FE),
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(
-                    icon,
-                    color: const Color(0xFF6B48FC),
-                    size: 28,
-                  ),
+                  child: Icon(icon, color: const Color(0xFF6B48FC), size: 28),
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -182,4 +136,3 @@ class _ForgotGlassDialog extends StatelessWidget {
     );
   }
 }
-

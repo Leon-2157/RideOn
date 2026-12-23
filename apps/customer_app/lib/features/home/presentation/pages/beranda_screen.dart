@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:rideon/core/constants/app_colors.dart';
+
 import '../modules/header_banner/header_banner_view.dart';
 import '../modules/services_header/services_header_section.dart';
 import '../modules/pilihan_terlaris/food_section_view.dart';
@@ -28,7 +29,7 @@ export '../modules/rekomendasi_wisata/wisata_section_view.dart';
 ///
 /// Logika, data layer, dan widget tampilan detail masing-masing terisolasi rapi
 /// dalam folder `presentation/modules/` masing-masing fitur.
-class BerandaScreen extends StatelessWidget {
+class BerandaScreen extends StatefulWidget {
   final VoidCallback? onLoginTap;
   final VoidCallback? onProfileTap;
   final Function(int)? onServiceTap;
@@ -53,66 +54,84 @@ class BerandaScreen extends StatelessWidget {
   });
 
   @override
+  State<BerandaScreen> createState() => _BerandaScreenState();
+}
+
+class _BerandaScreenState extends State<BerandaScreen> {
+  int _refresh = 0;
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       resizeToAvoidBottomInset: false,
       backgroundColor: AppColors.white,
-      body: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            child: HeaderBannerView(
-              isLoggedIn: isLoggedIn,
-              userName: userName,
-              photoUrl: photoUrl,
-              onLoginTap: onLoginTap,
-              onProfileTap: onProfileTap,
-              onSearchTap: onSearchTap ??
-                  () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (context) => const GlobalSearchScreen(),
-                      ),
-                    );
-                  },
-              activeServiceIndex: activeServiceIndex,
-              onServiceTap: onServiceTap,
+      body: RefreshIndicator(
+        onRefresh: () async {
+          setState(() => _refresh++);
+        },
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: HeaderBannerView(
+                key: ValueKey(_refresh),
+                isLoggedIn: widget.isLoggedIn,
+                userName: widget.userName,
+                photoUrl: widget.photoUrl,
+                onLoginTap: widget.onLoginTap,
+                onProfileTap: widget.onProfileTap,
+                onSearchTap:
+                    widget.onSearchTap ??
+                    () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (context) => const GlobalSearchScreen(),
+                        ),
+                      );
+                    },
+                activeServiceIndex: widget.activeServiceIndex,
+                onServiceTap: widget.onServiceTap,
+              ),
             ),
-          ),
-          SliverToBoxAdapter(
-            child: PilihanTerlarisSection(
-              onFoodTap: (food) {
-                if (onFoodTap != null) {
-                  onFoodTap!(food);
-                } else {
-                  onServiceTap?.call(1);
-                }
-              },
+            SliverToBoxAdapter(
+              child: PilihanTerlarisSection(
+                key: ValueKey(_refresh),
+                onFoodTap: (food) {
+                  if (widget.onFoodTap != null) {
+                    widget.onFoodTap!(food);
+                  } else {
+                    widget.onServiceTap?.call(1);
+                  }
+                },
+              ),
             ),
-          ),
-          SliverToBoxAdapter(
-            child: CekPromoSection(
-              onPromoTap: (promo) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => PromoDetailScreen(promo: promo),
-                  ),
-                );
-              },
+            SliverToBoxAdapter(
+              child: CekPromoSection(
+                key: ValueKey(_refresh),
+                onPromoTap: (promo) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => PromoDetailScreen(promo: promo),
+                    ),
+                  );
+                },
+              ),
             ),
-          ),
-          SliverToBoxAdapter(
-            child: RekomendasiWisataSection(
-              onWisataTap: (wisata) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => WisataDetailScreen(wisata: wisata),
-                  ),
-                );
-              },
+            SliverToBoxAdapter(
+              child: RekomendasiWisataSection(
+                key: ValueKey(_refresh),
+                onWisataTap: (wisata) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => WisataDetailScreen(wisata: wisata),
+                    ),
+                  );
+                },
+              ),
             ),
-          ),
-          const SliverToBoxAdapter(child: SizedBox(height: 80)),
-        ],
+            const SliverToBoxAdapter(child: SizedBox(height: 80)),
+          ],
+        ),
       ),
     );
   }

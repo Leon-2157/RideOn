@@ -1,14 +1,14 @@
 import 'dart:async';
-import 'dart:convert';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_database/firebase_database.dart';
+
+import 'package:rideon/core/models/order_location.dart';
+import 'package:rideon/core/widgets/confirm_estimate.dart';
+import 'package:rideon/core/widgets/driver_tracking_position.dart';
+
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:latlong2/latlong.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
-import 'package:rideon/core/services/osm_nominatim_service.dart';
-import 'package:rideon/core/services/webrtc_call_service.dart';
-import 'package:rideon/core/widgets/order_account_guard.dart';
+import 'package:rideon/core/models/customer_models.dart';
+
+import '../modules/shared/order_flow.dart';
 import '../../../chat/presentation/pages/chat_screen.dart';
 import '../../../chat/presentation/modules/call/voice_call_overlay.dart';
 import '../modules/dialogs/flexride_completion_dialog.dart';
@@ -19,7 +19,6 @@ import '../modules/vehicle_selection/vehicle_selection_sheet.dart';
 import '../modules/driver_searching/driver_searching_view.dart';
 import '../modules/driver_tracking/driver_tracking_sheet.dart';
 import '../modules/map/simulated_map_view.dart';
-import '../modules/shared/flexride_route_card.dart';
 
 class FlexRideScreen extends StatefulWidget {
   final FlexRideState initialState;
@@ -33,6 +32,7 @@ class FlexRideScreen extends StatefulWidget {
   final double? initialDropoffLat;
   final double? initialDropoffLng;
   final String? initialPromoCode;
+  final CustomerOrder? resumedOrder;
 
   const FlexRideScreen({
     super.key,
@@ -47,6 +47,7 @@ class FlexRideScreen extends StatefulWidget {
     this.initialDropoffLat,
     this.initialDropoffLng,
     this.initialPromoCode,
+    this.resumedOrder,
   });
 
   @override
@@ -62,16 +63,18 @@ enum FlexRideState {
   tripStarted,
 }
 
-class _FlexRideScreenState extends State<FlexRideScreen> {
+class _FlexRideScreenState extends State<FlexRideScreen>
+    with OrderFlow<FlexRideScreen> {
   late FlexRideState _currentState;
   late String _selectedVehicle;
-  late int _selectedVehiclePrice;
+  int _orderedFare = 0;
+  double? _orderedDistance;
+  CustomerOrder? _trackingOrder;
 
   final TextEditingController _pickupController = TextEditingController();
   final TextEditingController _destinationController = TextEditingController();
   final TextEditingController _pickupNoteController = TextEditingController();
 
-  String? _activeOrderId;
   String _orderCode = '';
   String _orderStatus = 'CREATED';
   String _driverId = '';
@@ -79,69 +82,63 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
   String _driverPlate = '';
   String _driverVehicleBrand = '';
   String _driverAvatarUrl = '';
-  String _driverRating = '4.9';
+  String _driverRating = '—';
   bool _isDestinationArrivedFromServer = false;
   bool _completionDialogShown = false;
 
   String _paymentMethod = 'tunai';
-  int? _motorEstimate;
-  int? _carEstimate;
-  double? _estimatedDistanceKm;
-  int _motorDiscount = 0;
-  int _carDiscount = 0;
-  String? _motorPromoMessage;
-  String? _carPromoMessage;
-  String _appliedPromoCode = '';
-  String? _promoFeedbackMessage;
-  bool _isEstimatingPromo = false;
-
-  double? _pickupLat;
-  double? _pickupLng;
-  double? _dropoffLat;
-  double? _dropoffLng;
-  double? _driverLat;
-  double? _driverLng;
-  String? _trackedDriverId;
-  List<LatLng>? _routePoints;
-  Timer? _pollTimer;
-  StreamSubscription<DatabaseEvent>? _rtdbOrderSub;
-  StreamSubscription<DatabaseEvent>? _rtdbDriverSub;
-  StreamSubscription<DatabaseEvent>? _rtdbCallSub;
+  OrderEstimate? _motor;
+  OrderEstimate? _car;
+  int _estimateGeneration = 0;
+  bool _estimating = false;
+  String get _paymentCode => _paymentMethod == 'qris' ? 'QRIS' : 'CASH';
+  OrderLocation? _pickup;
+  OrderLocation? _destination;
+  Timer? _gpsExpiry;
+  double? get _pickupLat => _pickup?.pin.latitude;
+  double? get _pickupLng => _pickup?.pin.longitude;
+  double? get _dropoffLat => _destination?.pin.latitude;
+  double? get _dropoffLng => _destination?.pin.longitude;
+  bool get _pinsReady =>
+      _pickup?.matches(_pickupController.text) == true &&
+      _destination?.matches(_destinationController.text) == true &&
+      _pickup!.pin != _destination!.pin;
+  bool get _isCar => _selectedVehicle == "Flex Mobil";
+  OrderEstimate? get _quote => _isCar ? _car : _motor;
+  int? get _selectedFare => CustomerApiService.enableLocalFallback
+      ? widget.initialVehiclePrice ?? (_isCar ? 30000 : 14000)
+      : _quote?.totalCustomerPay;
+  double? get _resolvedDistanceKm => _orderedDistance ?? _quote?.distanceKm;
 
   bool get _isLiveMode =>
-      CustomerApiService().hasSession && !CustomerApiService.enableLocalFallback;
-
-  int get _activeDiscountAmount =>
-      _selectedVehicle.toLowerCase().contains('mobil')
-          ? _carDiscount
-          : _motorDiscount;
-
-  String? get _activePromoFeedbackMessage {
-    if (_promoFeedbackMessage != null && _promoFeedbackMessage!.isNotEmpty) {
-      return _promoFeedbackMessage;
-    }
-    if (_appliedPromoCode.trim().isEmpty || _activeDiscountAmount > 0) {
-      return null;
-    }
-    return _selectedVehicle.toLowerCase().contains('mobil')
-        ? _carPromoMessage
-        : _motorPromoMessage;
-  }
+      CustomerApiService().hasSession &&
+      !CustomerApiService.enableLocalFallback;
 
   @override
   void initState() {
     super.initState();
-    _currentState = widget.initialState;
-    _selectedVehicle = widget.initialVehicle ?? 'Flex Motor';
-    _selectedVehiclePrice = widget.initialVehiclePrice ?? 14000;
-    _pickupLat = widget.initialPickupLat;
-    _pickupLng = widget.initialPickupLng;
-    _dropoffLat = widget.initialDropoffLat;
-    _dropoffLng = widget.initialDropoffLng;
-    if (widget.initialPromoCode != null &&
-        widget.initialPromoCode!.trim().isNotEmpty) {
-      _appliedPromoCode = widget.initialPromoCode!.trim().toUpperCase();
-    }
+    _currentState =
+        !CustomerApiService.enableLocalFallback &&
+            widget.initialState != FlexRideState.vehicleSelect
+        ? FlexRideState.inputLocation
+        : widget.initialState;
+    _selectedVehicle = widget.initialVehicle == "Flex Mobil"
+        ? "Flex Mobil"
+        : "Flex Motor";
+    _pickup = OrderLocation.select(
+      label: "Jemput",
+      address: widget.initialPickup ?? "",
+      lat: widget.initialPickupLat,
+      lng: widget.initialPickupLng,
+      source: PinSource.destination,
+    );
+    _destination = OrderLocation.select(
+      label: "Tujuan",
+      address: widget.initialDestination ?? "",
+      lat: widget.initialDropoffLat,
+      lng: widget.initialDropoffLng,
+      source: PinSource.destination,
+    );
 
     if (widget.initialPickup != null) {
       _pickupController.text = widget.initialPickup!;
@@ -152,176 +149,173 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
     if (widget.initialNote != null) {
       _pickupNoteController.text = widget.initialNote!;
     }
+    _pickupController.addListener(_invalidateEditedPins);
+    _destinationController.addListener(_invalidateEditedPins);
+    final resumed = widget.resumedOrder;
+    if (resumed != null &&
+        orderSession.accepts(resumed) &&
+        resumed.isActive &&
+        const {'RIDE_MOTOR', 'RIDE_MOBIL'}.contains(resumed.serviceType) &&
+        resumed.status != 'CREATED') {
+      activeOrderId = resumed.id;
+      _currentState = FlexRideState.searchingDriver;
+      _selectedVehicle = resumed.serviceType == 'RIDE_MOBIL'
+          ? 'Flex Mobil'
+          : 'Flex Motor';
+      _pickupController.text = resumed.pickupAddress;
+      _destinationController.text = resumed.dropoffAddress;
+      _pickupNoteController.text = resumed.notes;
+      _pickup = OrderLocation.select(
+        label: 'Jemput',
+        address: resumed.pickupAddress,
+        lat: resumed.pickupLat,
+        lng: resumed.pickupLng,
+        source: PinSource.destination,
+      );
+      _destination = OrderLocation.select(
+        label: 'Tujuan',
+        address: resumed.dropoffAddress,
+        lat: resumed.dropoffLat,
+        lng: resumed.dropoffLng,
+        source: PinSource.destination,
+      );
+      _paymentMethod = resumed.paymentMethod == 'QRIS' ? 'qris' : 'tunai';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (watching(resumed.id, orderGeneration)) {
+          watchLiveOrder(resumed.id);
+          applyOrderSnapshot(resumed);
+        }
+      });
+      return;
+    }
     if (_currentState == FlexRideState.vehicleSelect &&
         !CustomerApiService.enableLocalFallback) {
-      _prepareVehicleEstimatesAndRoute();
+      if (_pinsReady) {
+        _loadFares();
+      } else {
+        _currentState = FlexRideState.inputLocation;
+      }
     }
   }
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
-    _rtdbOrderSub?.cancel();
-    _rtdbDriverSub?.cancel();
-    _rtdbCallSub?.cancel();
+    _stopTracking();
+    _gpsExpiry?.cancel();
     _pickupController.dispose();
     _destinationController.dispose();
     _pickupNoteController.dispose();
     super.dispose();
   }
 
-  Future<(double, double)> _resolvePickupLatLng() async {
-    if (_pickupLat != null &&
-        _pickupLng != null &&
-        (_pickupLat != 0 || _pickupLng != 0)) {
-      return (_pickupLat!, _pickupLng!);
-    }
-    final pos = await OsmNominatimService.requestAndGetUserPosition();
-    if (pos != null) {
-      _pickupLat = pos.latitude;
-      _pickupLng = pos.longitude;
-      return (pos.latitude, pos.longitude);
-    }
-    return (_pickupLat ?? 0.0, _pickupLng ?? 0.0);
+  void _invalidateEditedPins() {
+    if (activeOrderId != null) return;
+    final clearPickup =
+        _pickup != null && !_pickup!.matches(_pickupController.text);
+    final clearDestination =
+        _destination != null &&
+        !_destination!.matches(_destinationController.text);
+    if (!clearPickup && !clearDestination) return;
+    setState(() {
+      if (clearPickup) _pickup = null;
+      if (clearDestination) _destination = null;
+      _clearFares();
+      _currentState = FlexRideState.inputLocation;
+    });
   }
 
-  Future<void> _prepareVehicleEstimatesAndRoute({
-    String? overridePromoCode,
-  }) async {
-    if (CustomerApiService.enableLocalFallback) return;
-    final api = CustomerApiService();
-    final promoToUse = overridePromoCode ?? _appliedPromoCode;
-    if (mounted) {
-      setState(() {
-        _isEstimatingPromo = true;
-        _promoFeedbackMessage = null;
-      });
+  void _selectPin(bool pickup, OrderLocation? selection) {
+    if (!orderSession.current || _currentState != FlexRideState.inputLocation) {
+      return;
     }
-    final (pLat, pLng) = await _resolvePickupLatLng();
-    final dLat = _dropoffLat ?? pLat;
-    final dLng = _dropoffLng ?? pLng;
-
-    try {
-      final results = await Future.wait([
-        api.estimateOrder(
-          serviceType: 'RIDE_MOTOR',
-          vehicleType: 'MOTOR',
-          pickupLat: pLat,
-          pickupLng: pLng,
-          dropoffLat: dLat,
-          dropoffLng: dLng,
-          promoCode: promoToUse.trim().isNotEmpty ? promoToUse.trim() : null,
-        ),
-        api.estimateOrder(
-          serviceType: 'RIDE_MOBIL',
-          vehicleType: 'MOBIL',
-          pickupLat: pLat,
-          pickupLng: pLng,
-          dropoffLat: dLat,
-          dropoffLng: dLng,
-          promoCode: promoToUse.trim().isNotEmpty ? promoToUse.trim() : null,
-        ),
-      ]);
-      if (mounted) {
-        final motorRes = results[0];
-        final carRes = results[1];
-        setState(() {
-          _motorEstimate =
-              (motorRes.totalCustomerPay > 0 || motorRes.discountAmount > 0)
-                  ? motorRes.totalCustomerPay
-                  : 14000;
-          _carEstimate =
-              (carRes.totalCustomerPay > 0 || carRes.discountAmount > 0)
-                  ? carRes.totalCustomerPay
-                  : 30000;
-          if (motorRes.distanceKm > 0) {
-            _estimatedDistanceKm = motorRes.distanceKm;
-          } else if (carRes.distanceKm > 0) {
-            _estimatedDistanceKm = carRes.distanceKm;
-          }
-          if (promoToUse.trim().isNotEmpty) {
-            _appliedPromoCode = motorRes.promoCode.isNotEmpty
-                ? motorRes.promoCode
-                : (carRes.promoCode.isNotEmpty
-                    ? carRes.promoCode
-                    : promoToUse.trim().toUpperCase());
-            _motorDiscount = motorRes.discountAmount;
-            _carDiscount = carRes.discountAmount;
-            _motorPromoMessage = motorRes.discountAmount > 0
-                ? null
-                : (motorRes.promoMessage.isNotEmpty
-                    ? motorRes.promoMessage
-                    : 'Kode promo tidak berlaku untuk layanan FlexRide.');
-            _carPromoMessage = carRes.discountAmount > 0
-                ? null
-                : (carRes.promoMessage.isNotEmpty
-                    ? carRes.promoMessage
-                    : 'Kode promo tidak berlaku untuk layanan FlexRide.');
-            _promoFeedbackMessage = null;
-          } else {
-            _appliedPromoCode = '';
-            _motorDiscount = 0;
-            _carDiscount = 0;
-            _motorPromoMessage = null;
-            _carPromoMessage = null;
-            _promoFeedbackMessage = null;
-          }
-          _selectedVehiclePrice = _selectedVehicle == 'Flex Motor'
-              ? _motorEstimate!
-              : _carEstimate!;
-          _isEstimatingPromo = false;
-        });
+    setState(() {
+      if (pickup) {
+        _pickup = selection;
+      } else {
+        _destination = selection;
       }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _isEstimatingPromo = false;
-          if (promoToUse.trim().isNotEmpty) {
-            _motorDiscount = 0;
-            _carDiscount = 0;
-            _promoFeedbackMessage = 'Gagal memvalidasi kode promo.';
-          }
-        });
+      _clearFares();
+    });
+    _gpsExpiry?.cancel();
+    for (final point in [_pickup, _destination]) {
+      if (point?.source != PinSource.gps) continue;
+      final remaining = point!.updatedAt
+          .add(OrderLocation.maxGpsAge)
+          .difference(DateTime.now());
+      _gpsExpiry = Timer(
+        remaining + const Duration(milliseconds: 1),
+        _invalidateEditedPins,
+      );
+      break;
+    }
+  }
+
+  void _clearFares() {
+    _estimateGeneration++;
+    _motor = _car = null;
+    _estimating = false;
+  }
+
+  void _proceed() {
+    if (!CustomerApiService.enableLocalFallback && !_pinsReady) {
+      showOrderMessage("Konfirmasi pin jemput dan tujuan yang berbeda.");
+      return;
+    }
+    setState(() => _currentState = FlexRideState.vehicleSelect);
+    _loadFares();
+  }
+
+  Future<void> _loadFares() async {
+    if (CustomerApiService.enableLocalFallback ||
+        !_pinsReady ||
+        orderBusy ||
+        !orderSession.current ||
+        activeOrderId != null ||
+        _currentState != FlexRideState.vehicleSelect) {
+      return;
+    }
+    final generation = ++_estimateGeneration;
+    final method = _paymentCode;
+    setState(() {
+      _estimating = true;
+      _motor = _car = null;
+    });
+    Future<OrderEstimate?> estimate(String vehicle) async {
+      final service = "RIDE_$vehicle";
+      try {
+        final result = await CustomerApiService().estimateOrder(
+          serviceType: service,
+          vehicleType: vehicle,
+          pickupLat: _pickupLat!,
+          pickupLng: _pickupLng!,
+          dropoffLat: _dropoffLat!,
+          dropoffLng: _dropoffLng!,
+          paymentMethod: method,
+        );
+        return result.matches(service, vehicle) ? result : null;
+      } catch (_) {
+        return null;
       }
     }
 
-    if ((pLat == 0 && pLng == 0) || (dLat == 0 && dLng == 0)) return;
-    try {
-      final res = await http
-          .get(
-            Uri.parse(
-              'https://router.project-osrm.org/route/v1/driving/$pLng,$pLat;$dLng,$dLat?overview=full&geometries=geojson',
-            ),
-          )
-          .timeout(const Duration(seconds: 6));
-      if (res.statusCode == 200) {
-        final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-        final routes = decoded['routes'] as List? ?? [];
-        if (routes.isNotEmpty) {
-          final coords =
-              ((routes.first as Map)['geometry'] as Map)['coordinates']
-                      as List? ??
-                  [];
-          final pts = coords
-              .whereType<List>()
-              .where((c) => c.length >= 2)
-              .map(
-                (c) => LatLng(
-                  (c[1] as num).toDouble(),
-                  (c[0] as num).toDouble(),
-                ),
-              )
-              .toList();
-          if (pts.isNotEmpty && mounted) {
-            setState(() => _routePoints = pts);
-          }
-        }
-      }
-    } catch (_) {}
+    final quotes = await Future.wait([estimate("MOTOR"), estimate("MOBIL")]);
+    if (!mounted ||
+        generation != _estimateGeneration ||
+        !orderSession.current ||
+        !_pinsReady) {
+      return;
+    }
+    setState(() {
+      _motor = quotes.first;
+      _car = quotes.last;
+      _estimating = false;
+    });
   }
 
   Future<void> _startSearch() async {
     if (CustomerApiService.enableLocalFallback) {
+      if (_paymentMethod == 'qris') return;
+      _orderedFare = _selectedFare!;
       setState(() => _currentState = FlexRideState.searchingDriver);
       Future.delayed(const Duration(seconds: 3), () {
         if (mounted && _currentState == FlexRideState.searchingDriver) {
@@ -336,260 +330,155 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
       return;
     }
 
-    final api = CustomerApiService();
-    if (!api.hasSession) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-              'Silakan masuk ke akun terlebih dahulu untuk memesan FlexRide.'),
-        ),
-      );
+    if (activeOrderId != null || _currentState != FlexRideState.vehicleSelect) {
       return;
     }
-    final ready = await ensureAccountReadyForOrder(context);
-    if (!ready || !mounted) return;
+    final fare = _quote;
+    if (fare == null || _estimating || !_pinsReady) return;
+    await submitOrder(() => _createRide(fare));
+  }
 
-    final isCar = _selectedVehicle.toLowerCase().contains('mobil');
-    final pickupText = _pickupController.text.trim().isNotEmpty
-        ? _pickupController.text.trim()
-        : 'Titik Jemput Kamu';
-    final destText = _destinationController.text.trim().isNotEmpty
-        ? _destinationController.text.trim()
-        : 'Tujuan Pengantaran';
-    final (pLat, pLng) = await _resolvePickupLatLng();
-    final dLat = _dropoffLat ?? pLat;
-    final dLng = _dropoffLng ?? pLng;
-
+  Future<void> _createRide(OrderEstimate fare) async {
+    if (!identical(fare, _quote) || !_pinsReady) return;
+    if (!await confirmApproximateFare(context, fare) ||
+        !orderScreenActive ||
+        !orderSession.signedIn ||
+        !identical(fare, _quote) ||
+        !_pinsReady) {
+      return;
+    }
+    final CustomerOrder order;
     try {
-      final order = await api.createOrder(
-        serviceType: isCar ? 'RIDE_MOBIL' : 'RIDE_MOTOR',
-        vehicleType: isCar ? 'MOBIL' : 'MOTOR',
-        paymentMethod: _paymentMethod == 'qris' ? 'QRIS' : 'CASH',
-        pickupAddress: pickupText,
-        dropoffAddress: destText,
-        pickupLat: pLat,
-        pickupLng: pLng,
-        dropoffLat: dLat,
-        dropoffLng: dLng,
-        promoCode: _appliedPromoCode.trim().isNotEmpty
-            ? _appliedPromoCode.trim().toUpperCase()
-            : null,
+      order = await CustomerApiService().createOrder(
+        serviceType: fare.serviceType,
+        vehicleType: fare.vehicleType,
+        paymentMethod: _paymentCode,
+        pickupAddress: _pickup!.address,
+        dropoffAddress: _destination!.address,
+        pickupLat: _pickupLat!,
+        pickupLng: _pickupLng!,
+        dropoffLat: _dropoffLat!,
+        dropoffLng: _dropoffLng!,
+        expectedTotal: fare.totalCustomerPay,
         notes: _pickupNoteController.text.trim(),
       );
-      _activeOrderId = order.id;
-      _orderCode = order.orderCode.isNotEmpty ? order.orderCode : order.id;
-      _orderStatus = order.status;
-      if (order.totalCustomerPay > 0) {
-        _selectedVehiclePrice = order.totalCustomerPay;
-      }
-
-      if (_paymentMethod == 'qris' &&
-          order.paymentStatus.toUpperCase() != 'PAID') {
-        final qris = order.qris;
-        if (qris == null) {
-          throw CustomerApiException('Payload QRIS tidak tersedia dari server.');
-        }
-        if (!mounted) return;
-        final paid = await showFlexRideQrisPaymentDialog(
-          context,
-          orderId: order.id,
-          initialQris: qris,
+    } on CustomerApiException catch (e) {
+      if (orderScreenActive && const {409, 422, 503}.contains(e.statusCode)) {
+        setState(_clearFares);
+        showOrderMessage(
+          "Periksa Aktivitas dan muat ulang tarif sebelum memesan lagi.",
         );
-        if (!mounted || !paid) return;
+        return;
       }
-
-      if (!mounted) return;
-      setState(() => _currentState = FlexRideState.searchingDriver);
-      _subscribeOrderUpdates(order.id);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal membuat order FlexRide: $e')),
-        );
-        setState(() => _currentState = FlexRideState.vehicleSelect);
-      }
+      rethrow;
     }
+    if (!mounted || !bindOrder(order)) return;
+    final generation = orderGeneration;
+    _orderCode = order.orderCode.isNotEmpty ? order.orderCode : order.id;
+    _orderStatus = order.status;
+    _orderedFare = order.totalCustomerPay;
+
+    if (_paymentMethod == 'qris') {
+      final checked = await showFlexRideQrisPaymentDialog(
+        context,
+        bill: order,
+        service: fare.serviceType,
+        prepare: true,
+      );
+      if (!mounted || !watching(order.id, generation)) return;
+      if (checked == null) {
+        Navigator.of(context).maybePop();
+      } else {
+        applyOrderSnapshot(checked);
+      }
+      return;
+    }
+    _startTracking(order.id);
+    applyOrderSnapshot(order);
+  }
+
+  void _startTracking(String id) {
+    setState(() => _currentState = FlexRideState.searchingDriver);
+    _completionDialogShown = false;
+    watchLiveOrder(id);
+  }
+
+  void _stopTracking() {
+    orderGeneration++;
+    stopOrderTracking();
   }
 
   void _cancelSearchingRide() {
-    _pollTimer?.cancel();
-    _rtdbOrderSub?.cancel();
-    _rtdbDriverSub?.cancel();
-    _rtdbCallSub?.cancel();
-    final orderToCancel = _activeOrderId;
-    _activeOrderId = null;
-    _trackedDriverId = null;
-    if (_isLiveMode &&
-        orderToCancel != null &&
-        orderToCancel.isNotEmpty &&
-        CustomerApiService().hasSession) {
-      unawaited(
-        CustomerApiService()
-            .cancelOrder(
-              orderToCancel,
-              reason: 'Pelanggan membatalkan pencarian driver FlexRide',
-            )
-            .catchError((_) {}),
-      );
-    }
-    setState(() => _currentState = FlexRideState.vehicleSelect);
-  }
-
-  void _subscribeOrderUpdates(String orderId) {
-    _completionDialogShown = false;
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(
-      const Duration(seconds: 10),
-      (_) => _pollRideOrder(orderId),
-    );
-    _pollRideOrder(orderId);
-    _rtdbCallSub?.cancel();
-    _rtdbCallSub = WebRtcCallService.listenIncomingCalls(
-      orderId: orderId,
-      localRole: 'CUSTOMER',
-      onIncomingCall: (_) {
-        if (!mounted) return;
-        showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (dialogCtx) => AlertDialog(
-            title: const Text('Panggilan Suara Masuk'),
-            content: const Text('Driver Anda memanggil melalui aplikasi.'),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.of(dialogCtx).pop();
-                  WebRtcCallService.rejectCall(orderId);
-                },
-                child: const Text('Tolak'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  Navigator.of(dialogCtx).pop();
-                  showGeneralDialog(
-                    context: context,
-                    barrierDismissible: true,
-                    barrierLabel: 'VoiceCall',
-                    barrierColor: Colors.black.withValues(alpha: 0.35),
-                    pageBuilder: (_, _, _) => VoiceCallOverlay(
-                      orderId: orderId,
-                      isIncoming: true,
-                      peerName: _driverName.isNotEmpty
-                          ? '$_driverName (Driver)'
-                          : 'Mitra Driver RideOn',
-                      peerAvatarUrl:
-                          _driverAvatarUrl.isNotEmpty ? _driverAvatarUrl : null,
-                    ),
-                  );
-                },
-                child: const Text('Terima'),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-    if (Firebase.apps.isEmpty) return;
-    _rtdbOrderSub?.cancel();
-    _rtdbOrderSub = FirebaseDatabase.instance
-        .ref('live_orders/$orderId')
-        .onValue
-        .listen((event) {
-      final raw = event.snapshot.value;
-      if (raw is Map && mounted) {
-        final status = (raw['status'] ?? '').toString();
-        final driverId = (raw['driver_id'] ?? '').toString();
-        final dName = (raw['driver_name'] ?? '').toString();
-        final dPlate = (raw['driver_plate'] ?? '').toString();
-        final dVehicle = (raw['driver_vehicle_brand'] ?? '').toString();
-        final dAvatar = (raw['driver_avatar_url'] ?? '').toString();
-        final prevDriverId = _driverId;
-        setState(() {
-          if (driverId.isNotEmpty) _driverId = driverId;
-          if (dName.isNotEmpty) _driverName = dName;
-          if (dPlate.isNotEmpty) _driverPlate = dPlate;
-          if (dVehicle.isNotEmpty) _driverVehicleBrand = dVehicle;
-          if (dAvatar.isNotEmpty) _driverAvatarUrl = dAvatar;
-        });
-        if (driverId.isNotEmpty) {
-          _subscribeDriverLocation(driverId);
-          if ((driverId != prevDriverId || _driverName.isEmpty) &&
-              dName.isEmpty) {
-            unawaited(_pollRideOrder(orderId));
-          }
-        }
-        if (status.isNotEmpty) _applyRideStatus(status);
-      }
-    }, onError: (_) {});
-  }
-
-  void _subscribeDriverLocation(String driverId) {
-    if (Firebase.apps.isEmpty ||
-        driverId.isEmpty ||
-        _trackedDriverId == driverId) {
+    if (CustomerApiService.enableLocalFallback) {
+      onOrderCancelled();
       return;
     }
-    _trackedDriverId = driverId;
-    _rtdbDriverSub?.cancel();
-    _rtdbDriverSub = FirebaseDatabase.instance
-        .ref('driver_locations/$driverId')
-        .onValue
-        .listen((event) {
-      final raw = event.snapshot.value;
-      if (raw is Map && mounted) {
-        final lat = (raw['lat'] as num?)?.toDouble();
-        final lng = (raw['lng'] as num?)?.toDouble();
-        if (lat != null && lng != null) {
-          setState(() {
-            _driverLat = lat;
-            _driverLng = lng;
-          });
-        }
-      }
-    }, onError: (_) {});
+    cancelActiveOrder('Pelanggan membatalkan pencarian driver FlexRide');
   }
 
-  Future<void> _pollRideOrder(String orderId) async {
-    try {
-      final order = await CustomerApiService().getOrder(orderId);
-      if (!mounted) return;
-      setState(() {
-        _orderStatus = order.status;
-        if (order.orderCode.isNotEmpty) _orderCode = order.orderCode;
-        if (order.driverId.isNotEmpty) _driverId = order.driverId;
-        if (order.driverName.isNotEmpty) _driverName = order.driverName;
-        if (order.driverPlate.isNotEmpty) _driverPlate = order.driverPlate;
-        if (order.driverVehicleBrand.isNotEmpty) {
-          _driverVehicleBrand = order.driverVehicleBrand;
-        }
-        if (order.driverAvatarUrl.isNotEmpty) {
-          _driverAvatarUrl = order.driverAvatarUrl;
-        }
-        if (order.driverRating > 0) {
-          _driverRating = order.driverRating.toStringAsFixed(1);
-        }
-        if (order.totalCustomerPay > 0) {
-          _selectedVehiclePrice = order.totalCustomerPay;
-        }
-      });
-      if (order.driverId.isNotEmpty) _subscribeDriverLocation(order.driverId);
-      _applyRideStatus(order.status);
-    } catch (_) {}
+  @override
+  void onOrderCancelled() {
+    _stopTracking();
+    clearOrder();
+    setState(() {
+      _driverId = _driverName = _driverPlate = _driverVehicleBrand =
+          _driverAvatarUrl = '';
+      _driverRating = '—';
+      _trackingOrder = null;
+      _currentState = FlexRideState.vehicleSelect;
+    });
+    showOrderMessage('Pesanan FlexRide dibatalkan.');
+  }
+
+  @override
+  void applyOrderSnapshot(CustomerOrder order) {
+    if (order.id != activeOrderId || !orderSession.accepts(order)) return;
+    if (_currentState == FlexRideState.vehicleSelect) {
+      if (order.status == 'CREATED' ||
+          (_paymentMethod == 'qris' &&
+              (order.customerId != CustomerApiService().cachedUserId ||
+                  !PaymentCheck(order, '').forwarded))) {
+        showOrderMessage('Menunggu pembayaran QRIS.');
+        return;
+      }
+      if (order.paymentMethod == 'CASH' && _paymentMethod == 'qris') {
+        _paymentMethod = 'tunai';
+        _clearFares(); // A cancelled replacement must not reuse the QRIS quote.
+      }
+      _startTracking(order.id);
+    }
+    setState(() {
+      _trackingOrder = order;
+      _orderStatus = order.status;
+      if (order.orderCode.isNotEmpty) _orderCode = order.orderCode;
+      _driverId = order.driverId;
+      _driverName = order.driverName;
+      _driverPlate = order.driverPlate;
+      _driverVehicleBrand = order.driverVehicleBrand;
+      _driverAvatarUrl = order.driverAvatarUrl;
+      _driverRating = order.driverRating > 0
+          ? order.driverRating.toStringAsFixed(1)
+          : '—';
+      _orderedFare = order.totalCustomerPay;
+      _orderedDistance = order.distanceKm;
+    });
+    _applyRideStatus(order.status);
   }
 
   void _applyRideStatus(String status) {
     final up = status.toUpperCase();
     _orderStatus = up;
     FlexRideState next = _currentState;
-    if (up == 'DRIVER_ASSIGNED') {
+    if (up == 'SEARCHING_DRIVER') {
+      next = FlexRideState.searchingDriver;
+    } else if (up == 'DRIVER_ASSIGNED') {
       next = FlexRideState.driverFound;
     } else if (up == 'DRIVER_AT_PICKUP' || up == 'ARRIVED_AT_PICKUP') {
       next = FlexRideState.driverArrived;
     } else if (up == 'IN_TRANSIT' || up == 'ON_THE_WAY' || up == 'PICKED_UP') {
       next = FlexRideState.tripStarted;
     } else if (up == 'DELIVERED' || up == 'COMPLETED') {
-      _pollTimer?.cancel();
-      _rtdbOrderSub?.cancel();
+      if (up == 'COMPLETED') _stopTracking();
       if (mounted) {
         setState(() {
           _isDestinationArrivedFromServer = true;
@@ -599,13 +488,6 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
           _completionDialogShown = true;
           _showCompletionDialog();
         }
-      }
-      return;
-    } else if (up == 'CANCELLED') {
-      _pollTimer?.cancel();
-      _rtdbOrderSub?.cancel();
-      if (mounted) {
-        setState(() => _currentState = FlexRideState.vehicleSelect);
       }
       return;
     }
@@ -620,11 +502,12 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
         builder: (context) => ChatScreen(
           showBackButton: true,
           initialShowDetail: true,
-          orderId: _activeOrderId,
+          orderId: activeOrderId,
           driverId: _driverId.isNotEmpty ? _driverId : null,
           driverName: _driverName.isNotEmpty ? _driverName : null,
-          driverAvatarUrl:
-              _driverAvatarUrl.isNotEmpty ? _driverAvatarUrl : null,
+          driverAvatarUrl: _driverAvatarUrl.isNotEmpty
+              ? _driverAvatarUrl
+              : null,
           driverVehicleInfo: _driverPlate.isNotEmpty
               ? '$_driverVehicleBrand • $_driverPlate'
               : _driverVehicleBrand,
@@ -643,10 +526,9 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
       transitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (dialogContext, anim1, anim2) {
         return VoiceCallOverlay(
-          orderId: _activeOrderId,
+          orderId: activeOrderId,
           peerName: _driverName.isNotEmpty ? '$_driverName (Driver)' : null,
-          peerAvatarUrl:
-              _driverAvatarUrl.isNotEmpty ? _driverAvatarUrl : null,
+          peerAvatarUrl: _driverAvatarUrl.isNotEmpty ? _driverAvatarUrl : null,
         );
       },
     );
@@ -655,12 +537,12 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
   void _showCompletionDialog() {
     showFlexRideCompletionDialog(
       context,
-      activeOrderId: _activeOrderId,
+      activeOrderId: activeOrderId,
       orderCode: _orderCode,
       driverName: _driverName,
       driverPlate: _driverPlate,
       selectedVehicle: _selectedVehicle,
-      selectedVehiclePrice: _selectedVehiclePrice,
+      selectedVehiclePrice: _orderedFare,
       isLiveMode: _isLiveMode,
       onCompleted: () {
         if (mounted) {
@@ -672,27 +554,26 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
 
   void _handleBack() {
     FocusManager.instance.primaryFocus?.unfocus();
-    if (_currentState != FlexRideState.inputLocation) {
-      setState(() => _currentState = FlexRideState.inputLocation);
+    if (_currentState == FlexRideState.vehicleSelect &&
+        activeOrderId == null &&
+        !orderBusy) {
+      setState(() {
+        _clearFares();
+        _currentState = FlexRideState.inputLocation;
+      });
     } else {
-      Navigator.of(context).pop();
+      Navigator.of(context).maybePop();
     }
-  }
-
-  double? get _resolvedDistanceKm {
-    if (_estimatedDistanceKm != null && _estimatedDistanceKm! > 0) {
-      return _estimatedDistanceKm;
-    }
-    return FlexRideRouteCard.computeFallbackDistanceKm(
-      pickupLat: _pickupLat,
-      pickupLng: _pickupLng,
-      dropoffLat: _dropoffLat,
-      dropoffLng: _dropoffLng,
-    );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!orderSession.current && activeOrderId != null) {
+      return Scaffold(
+        appBar: AppBar(leading: const BackButton()),
+        body: const Center(child: Text('Sesi pesanan berakhir.')),
+      );
+    }
     final bool isMapState = _currentState != FlexRideState.inputLocation;
     return Scaffold(
       backgroundColor: Colors.white,
@@ -723,36 +604,51 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
         return LocationPickerModule(
           pickupController: _pickupController,
           destinationController: _destinationController,
-          onSelectSavedAddress: (addr) {
-            setState(() => _pickupController.text = addr);
-          },
-          onPlaceCoordinatesSelected: ({
-            bool isPickup = true,
-            required String address,
-            double? lat,
-            double? lng,
-          }) {
-            if (lat != null && lng != null) {
-              if (isPickup) {
-                _pickupLat = lat;
-                _pickupLng = lng;
-              } else {
-                _dropoffLat = lat;
-                _dropoffLng = lng;
-              }
-            }
-          },
-          onPickViaMap: () {
-            setState(() => _currentState = FlexRideState.vehicleSelect);
-            _prepareVehicleEstimatesAndRoute();
-          },
-          onProceedToVehicles: () {
-            setState(() => _currentState = FlexRideState.vehicleSelect);
-            _prepareVehicleEstimatesAndRoute();
-          },
+          pickup: _pickup,
+          destination: _destination,
+          onPinSelected: _selectPin,
+          onSelectSavedAddress: (address) => _pickupController.text = address,
+          onPlaceCoordinatesSelected:
+              ({
+                bool isPickup = true,
+                required String address,
+                double? lat,
+                double? lng,
+              }) {
+                _selectPin(
+                  isPickup,
+                  OrderLocation.select(
+                    label: isPickup ? "Jemput" : "Tujuan",
+                    address: address,
+                    lat: lat,
+                    lng: lng,
+                    source: PinSource.search,
+                  ),
+                );
+              },
+          onProceedToVehicles: _proceed,
         );
 
       case FlexRideState.vehicleSelect:
+        final pendingId = activeOrderId;
+        if (pendingId != null) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Menunggu pembayaran QRIS • $_orderCode'),
+                TextButton(
+                  onPressed: orderBusy ? null : () => refreshOrder(pendingId),
+                  child: const Text('Cek ulang'),
+                ),
+                TextButton(
+                  onPressed: orderBusy ? null : _cancelSearchingRide,
+                  child: const Text('Batalkan pesanan'),
+                ),
+              ],
+            ),
+          );
+        }
         final pickupText = _pickupController.text.isNotEmpty
             ? _pickupController.text
             : 'Titik Jemput Kamu';
@@ -768,34 +664,48 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
               pickupLng: _pickupLng,
               dropoffLat: _dropoffLat,
               dropoffLng: _dropoffLng,
-              routePoints: _routePoints,
             ),
             VehicleSelectionSheet(
               pickupText: pickupText,
               destinationText: destText,
               distanceKm: _resolvedDistanceKm,
               selectedVehicle: _selectedVehicle,
-              selectedVehiclePrice: _selectedVehiclePrice,
+              selectedVehiclePrice: _selectedFare,
               pickupNoteController: _pickupNoteController,
-              motorEstimate: _motorEstimate,
-              carEstimate: _carEstimate,
-              promoCode: _appliedPromoCode,
-              discountAmount: _activeDiscountAmount,
-              promoFeedbackMessage: _activePromoFeedbackMessage,
-              isEstimatingPromo: _isEstimatingPromo,
-              onApplyPromo: (code) =>
-                  _prepareVehicleEstimatesAndRoute(overridePromoCode: code),
-              onRemovePromo: () =>
-                  _prepareVehicleEstimatesAndRoute(overridePromoCode: ''),
-              onSelectPaymentMethod: (m) => _paymentMethod = m,
-              onSelectVehicle: (vehicle, price) {
+              motorEstimate: CustomerApiService.enableLocalFallback
+                  ? 14000
+                  : _motor?.totalCustomerPay,
+              carEstimate: CustomerApiService.enableLocalFallback
+                  ? 30000
+                  : _car?.totalCustomerPay,
+              approximate: _quote?.approximate ?? false,
+              durationMin: _quote?.durationMin ?? 0,
+              onRetry: _loadFares,
+              isEstimatingPromo: _estimating,
+              paymentMethod: _paymentMethod,
+              onSelectPaymentMethod: (method) {
+                if (orderBusy ||
+                    method == _paymentMethod ||
+                    !const {'tunai', 'qris'}.contains(method)) {
+                  return;
+                }
                 setState(() {
-                  _selectedVehicle = vehicle;
-                  _selectedVehiclePrice = price;
+                  _paymentMethod = method;
+                  _clearFares();
                 });
+                _loadFares();
+              },
+              onSelectVehicle: (vehicle, _) {
+                if (!orderBusy) setState(() => _selectedVehicle = vehicle);
               },
               onOrder: _startSearch,
             ),
+            if (orderBusy)
+              const Positioned.fill(
+                child: AbsorbPointer(
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ),
           ],
         );
 
@@ -811,15 +721,15 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
             SimulatedMapView(
               showRoute: true,
               useLiveOsm: _isLiveMode,
-              pickupLat: _pickupLat,
-              pickupLng: _pickupLng,
-              dropoffLat: _dropoffLat,
-              dropoffLng: _dropoffLng,
-              routePoints: _routePoints,
+              showMapTiles: false,
+              pickupLat: _trackingOrder?.pickupLat,
+              pickupLng: _trackingOrder?.pickupLng,
+              dropoffLat: _trackingOrder?.dropoffLat,
+              dropoffLng: _trackingOrder?.dropoffLng,
             ),
             DriverSearchingView(
               vehicleName: _selectedVehicle,
-              vehiclePrice: _selectedVehiclePrice,
+              vehiclePrice: _orderedFare,
               pickupAddress: searchPickup,
               destination: searchDest,
               distanceKm: _resolvedDistanceKm,
@@ -841,26 +751,30 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
               showDriver: true,
               isArrived: isArrived,
               useLiveOsm: _isLiveMode,
-              pickupLat: _pickupLat,
-              pickupLng: _pickupLng,
-              dropoffLat: _dropoffLat,
-              dropoffLng: _dropoffLng,
-              routePoints: _routePoints,
-              driverLat: _driverLat,
-              driverLng: _driverLng,
+              showMapTiles: false,
+              pickupLat: _trackingOrder?.pickupLat,
+              pickupLng: _trackingOrder?.pickupLng,
+              dropoffLat: _trackingOrder?.dropoffLat,
+              dropoffLng: _trackingOrder?.dropoffLng,
+              driverLat: tracking.fix?.lat,
+              driverLng: tracking.fix?.lng,
               driverLabel: _driverName.isNotEmpty ? _driverName : null,
             ),
+            if (_isLiveMode && !_isDestinationArrivedFromServer)
+              DriverTrackingPosition(tracking: tracking),
             DriverTrackingSheet(
               isArrived: isArrived,
               isTripStarted: isTripStarted,
               isDestinationArrived: _isDestinationArrivedFromServer,
               driverName: _driverName.isNotEmpty ? _driverName : null,
               driverPlate: _driverPlate.isNotEmpty ? _driverPlate : null,
-              driverVehicleBrand:
-                  _driverVehicleBrand.isNotEmpty ? _driverVehicleBrand : null,
+              driverVehicleBrand: _driverVehicleBrand.isNotEmpty
+                  ? _driverVehicleBrand
+                  : null,
               driverRating: _driverRating,
-              driverAvatarUrl:
-                  _driverAvatarUrl.isNotEmpty ? _driverAvatarUrl : null,
+              driverAvatarUrl: _driverAvatarUrl.isNotEmpty
+                  ? _driverAvatarUrl
+                  : null,
               pickupAddress: _pickupController.text.trim().isNotEmpty
                   ? _pickupController.text.trim()
                   : null,
@@ -872,7 +786,13 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
               onChatWithDriver: _openChatWithDriver,
               onCallWithDriver: _openCallWithDriver,
               onMetDriver: () {
-                setState(() => _currentState = FlexRideState.tripStarted);
+                final id = activeOrderId;
+                if (id != null) {
+                  showOrderMessage("Menunggu driver memulai perjalanan.");
+                  refreshOrder(id);
+                } else if (CustomerApiService.enableLocalFallback) {
+                  setState(() => _currentState = FlexRideState.tripStarted);
+                }
               },
               onCompleteOrder: _showCompletionDialog,
             ),

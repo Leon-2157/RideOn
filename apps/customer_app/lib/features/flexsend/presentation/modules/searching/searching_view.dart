@@ -4,6 +4,7 @@ import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/widgets/adaptive_scroll_text.dart';
 import 'package:rideon/core/widgets/collapsible_map_sheet.dart';
+
 import '../header/flexsend_header.dart';
 import '../models/flexsend_item_model.dart';
 
@@ -27,9 +28,9 @@ class FlexSendSearchingView extends StatelessWidget {
 
   String _formatRupiah(int amount) {
     return amount.toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]}.',
-        );
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (Match m) => '${m[1]}.',
+    );
   }
 
   @override
@@ -37,21 +38,20 @@ class FlexSendSearchingView extends StatelessWidget {
     final String storeSummary = locations.isNotEmpty
         ? locations.map((e) => e.name).join(', ')
         : (CustomerApiService.enableLocalFallback
-            ? 'Pasar Tradisional Terdekat'
-            : 'Lokasi Belanja');
+              ? 'Pasar Tradisional Terdekat'
+              : 'Lokasi Belanja');
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F5FF),
       body: Stack(
         children: [
           // Background Peta
-          Positioned.fill(
-            child: mapBackground ??
-                Image.asset(
-                  AppAssets.mapFlexSend,
-                  fit: BoxFit.cover,
-                ),
-          ),
+          if (mapBackground != null)
+            Positioned.fill(child: mapBackground!)
+          else if (CustomerApiService.enableLocalFallback)
+            Positioned.fill(
+              child: Image.asset(AppAssets.mapFlexSend, fit: BoxFit.cover),
+            ),
 
           // Header FlexSend Konsisten dengan fitur lain
           Positioned(
@@ -60,7 +60,7 @@ class FlexSendSearchingView extends StatelessWidget {
             right: 0,
             child: FlexSendHeader(
               title: 'FlexSend',
-              onBack: onCancel,
+              onBack: () => Navigator.of(context).maybePop(),
             ),
           ),
 
@@ -78,10 +78,12 @@ class FlexSendSearchingView extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: const Color(0xFF6B48FC).withValues(
-                            alpha: (1.0 - radarController.value) * 0.3),
+                          alpha: (1.0 - radarController.value) * 0.3,
+                        ),
                         border: Border.all(
                           color: const Color(0xFF6B48FC).withValues(
-                              alpha: (1.0 - radarController.value) * 0.7),
+                            alpha: (1.0 - radarController.value) * 0.7,
+                          ),
                           width: 1.5,
                         ),
                       ),
@@ -92,7 +94,8 @@ class FlexSendSearchingView extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: const Color(0xFF6B48FC).withValues(
-                            alpha: (1.0 - radarController.value) * 0.4),
+                          alpha: (1.0 - radarController.value) * 0.4,
+                        ),
                       ),
                     ),
                   ],
@@ -110,8 +113,10 @@ class FlexSendSearchingView extends StatelessWidget {
               expandedPadding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
               collapsedPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
               collapsedChild: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(14),
@@ -159,8 +164,7 @@ class FlexSendSearchingView extends StatelessWidget {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFFE83535),
                         side: BorderSide(
-                          color:
-                              const Color(0xFFE83535).withValues(alpha: 0.5),
+                          color: const Color(0xFFE83535).withValues(alpha: 0.5),
                         ),
                         minimumSize: const Size(64, 34),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -191,7 +195,9 @@ class FlexSendSearchingView extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
-                            color: const Color(0xFF5B36F5), width: 3),
+                          color: const Color(0xFF5B36F5),
+                          width: 3,
+                        ),
                       ),
                       child: Center(
                         child: Container(
@@ -200,7 +206,9 @@ class FlexSendSearchingView extends StatelessWidget {
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             border: Border.all(
-                                color: const Color(0xFF5B36F5), width: 2.5),
+                              color: const Color(0xFF5B36F5),
+                              width: 2.5,
+                            ),
                           ),
                           child: Center(
                             child: Container(
@@ -230,7 +238,7 @@ class FlexSendSearchingView extends StatelessWidget {
 
                     // Subtitle
                     Text(
-                      'Mencari Driver terdekat untuk belanja di toko pilihan\nMohon tunggu sebentar',
+                      'Mencari Driver untuk belanja di toko pilihan\nMohon tunggu sebentar',
                       textAlign: TextAlign.center,
                       style: GoogleFonts.roboto(
                         fontSize: 12.5,
@@ -245,7 +253,9 @@ class FlexSendSearchingView extends StatelessWidget {
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 14),
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(14),

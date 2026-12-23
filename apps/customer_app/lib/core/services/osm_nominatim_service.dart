@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/order_location.dart';
 import 'customer_api_service.dart';
+import 'customer_environment.dart';
 
 /// Model hasil pencarian lokasi dari OpenStreetMap Nominatim API.
 class OsmPlaceResult {
@@ -47,24 +50,43 @@ class OsmPlaceResult {
 }
 
 /// Service bersama untuk pencarian alamat & tempat via OpenStreetMap Nominatim
-/// serta pembacaan alamat tersimpan pengguna dari REST API / SharedPreferences.
+/// serta pembacaan alamat tersimpan pengguna dari REST API.
 class OsmNominatimService {
-  static final OsmNominatimService instance = OsmNominatimService();
+  static final OsmNominatimService instance = OsmNominatimService._shared();
 
   static const String _userAgent =
       'RideOnCustomerApp/1.0 (https://github.com/Leon-2157/RideOn)';
   static const int _maxCacheEntries = 60;
-  static const String _kSavedAddressesKey = 'customer_saved_addresses_json';
 
   static const double defaultLat = -2.5;
   static const double defaultLng = 118.0;
 
   final Future<String> Function(Uri uri)? httpGetOverride;
-  final Map<String, List<OsmPlaceResult>> _cache = {};
+  final HttpClient Function()? _createClient;
+  final _cache = <(String, int), List<OsmPlaceResult>>{};
+  (int, bool)? _cacheSession;
 
-  OsmNominatimService({
-    this.httpGetOverride,
-  });
+  OsmNominatimService({this.httpGetOverride}) : _createClient = null;
+
+  OsmNominatimService._shared() : httpGetOverride = null, _createClient = null {
+    CustomerApiService().sessionChanges.addListener(_cache.clear);
+  }
+
+  @visibleForTesting
+  OsmNominatimService.withClient(HttpClient Function() createClient)
+    : _createClient = createClient,
+      httpGetOverride = null;
+
+  bool get available => _host.isNotEmpty;
+  String get _host => httpGetOverride != null || _createClient != null
+      ? 'places.test.invalid'
+      : CustomerEnvironment.places;
+
+  // Restoring a signed-in session can change ownership without a new generation.
+  static (int, bool) get _session {
+    final api = CustomerApiService();
+    return (api.sessionGeneration, api.hasSession);
+  }
 
   /// Mencari tempat/jalan di Indonesia via OpenStreetMap Nominatim API.
   Future<List<OsmPlaceResult>> searchPlaces(
@@ -73,39 +95,34 @@ class OsmNominatimService {
     double? nearLng,
     int limit = 8,
   }) async {
+    final session = _session;
+    if (session != _cacheSession) {
+      _cache.clear();
+      _cacheSession = session;
+    }
     final normalized = query.trim();
-    if (normalized.length < 2) {
-      return const [];
-    }
+    if (normalized.length < 2 || !available) return const [];
 
-    final refLat = nearLat ?? defaultLat;
-    final refLng = nearLng ?? defaultLng;
-    final cacheKey =
-        '${normalized.toLowerCase()}|${refLat.toStringAsFixed(2)}|${refLng.toStringAsFixed(2)}|$limit';
-
+    // Neither the request nor the cache should contain the user's origin.
+    final cacheKey = (normalized.toLowerCase(), limit);
     final cached = _cache[cacheKey];
-    if (cached != null) {
-      return cached;
-    }
-
-    final viewbox =
-        '${(refLng - 0.35).toStringAsFixed(4)},${(refLat + 0.35).toStringAsFixed(4)},'
-        '${(refLng + 0.35).toStringAsFixed(4)},${(refLat - 0.35).toStringAsFixed(4)}';
-
-    final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+    if (cached != null) return withDistances(cached, nearLat, nearLng);
+    final uri = Uri.https(_host, '/search', {
       'q': normalized,
       'format': 'jsonv2',
       'addressdetails': '1',
       'limit': limit.toString(),
       'countrycodes': 'id',
       'accept-language': 'id',
-      'viewbox': viewbox,
     });
 
     try {
       final rawBody = await _performGet(uri);
+      if (session != _session) return const [];
       final decoded = jsonDecode(rawBody);
-      if (decoded is! List) return const [];
+      if (decoded is! List) {
+        throw const FormatException('Respons pencarian tempat tidak valid');
+      }
 
       final results = <OsmPlaceResult>[];
       for (final item in decoded) {
@@ -113,10 +130,14 @@ class OsmNominatimService {
         final lat = double.tryParse(item['lat']?.toString() ?? '');
         final lng = double.tryParse(item['lon']?.toString() ?? '');
         final displayName = (item['display_name'] as String? ?? '').trim();
-        if (lat == null || lng == null || displayName.isEmpty) continue;
+        if (lat == null ||
+            lng == null ||
+            !OrderLocation.validPoint(lat, lng) ||
+            displayName.isEmpty) {
+          continue;
+        }
 
         final parsed = _parseTitleAndSubtitle(item, displayName);
-        final distMeters = Geolocator.distanceBetween(refLat, refLng, lat, lng);
 
         results.add(
           OsmPlaceResult(
@@ -127,26 +148,51 @@ class OsmNominatimService {
             lat: lat,
             lng: lng,
             category: item['type'] as String? ?? item['category'] as String?,
-            distanceKm: distMeters / 1000.0,
           ),
         );
       }
 
+      if (results.isEmpty) return const [];
       if (_cache.length >= _maxCacheEntries) {
         _cache.remove(_cache.keys.first);
       }
-      _cache[cacheKey] = results;
-      return results;
+      final places = List<OsmPlaceResult>.unmodifiable(results);
+      _cache[cacheKey] = places;
+      return withDistances(places, nearLat, nearLng);
     } catch (_) {
-      return const [];
+      if (session != _session) return const [];
+      throw CustomerApiException('Pencarian tempat tidak tersedia.');
     }
   }
 
-  /// Reverse geocoding koordinat menjadi nama jalan/lokasi via OpenStreetMap Nominatim.
-  Future<String> reverseGeocode(double lat, double lng) async {
-    final fallback =
-        'Titik Peta (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)})';
-    final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+  static List<OsmPlaceResult> withDistances(
+    List<OsmPlaceResult> places,
+    double? lat,
+    double? lng,
+  ) {
+    if (!OrderLocation.validPoint(lat, lng)) return places;
+    return [
+      for (final place in places)
+        OsmPlaceResult(
+          placeId: place.placeId,
+          title: place.title,
+          subtitle: place.subtitle,
+          displayName: place.displayName,
+          lat: place.lat,
+          lng: place.lng,
+          category: place.category,
+          distanceKm:
+              Geolocator.distanceBetween(lat!, lng!, place.lat, place.lng) /
+              1000,
+        ),
+    ];
+  }
+
+  /// A pin is not an address. Only a successful lookup can supply one.
+  Future<String?> reverseGeocode(double lat, double lng) async {
+    if (!available || !OrderLocation.validCoordinates(lat, lng)) return null;
+    final session = _session;
+    final uri = Uri.https(_host, '/reverse', {
       'lat': lat.toString(),
       'lon': lng.toString(),
       'format': 'jsonv2',
@@ -155,8 +201,9 @@ class OsmNominatimService {
     });
     try {
       final rawBody = await _performGet(uri);
+      if (session != _session) return null;
       final decoded = jsonDecode(rawBody);
-      if (decoded is Map<String, dynamic>) {
+      if (decoded is Map<String, dynamic> && !decoded.containsKey('error')) {
         final displayName = (decoded['display_name'] as String? ?? '').trim();
         if (displayName.isNotEmpty) {
           final parsed = _parseTitleAndSubtitle(decoded, displayName);
@@ -167,8 +214,10 @@ class OsmNominatimService {
           return parsed.$1;
         }
       }
-    } catch (_) {}
-    return fallback;
+    } catch (_) {
+      // Provider errors can include the full URI, including coordinates.
+    }
+    return null;
   }
 
   Future<String> _performGet(Uri uri) async {
@@ -176,19 +225,21 @@ class OsmNominatimService {
       return httpGetOverride!(uri);
     }
 
-    final client = HttpClient()
+    final client = (_createClient?.call() ?? HttpClient())
       ..connectionTimeout = const Duration(seconds: 6);
     try {
       final request = await client
           .getUrl(uri)
           .timeout(const Duration(seconds: 6));
+      request.followRedirects = false;
       request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
 
-      final response =
-          await request.close().timeout(const Duration(seconds: 6));
+      final response = await request.close().timeout(
+        const Duration(seconds: 6),
+      );
       if (response.statusCode != 200) {
-        throw HttpException('Nominatim HTTP ${response.statusCode}', uri: uri);
+        throw HttpException('Nominatim HTTP ${response.statusCode}');
       }
       return await response
           .transform(utf8.decoder)
@@ -213,15 +264,16 @@ class OsmNominatimService {
     final address = item['address'];
     String title = explicitName;
     if (title.isEmpty && address is Map<String, dynamic>) {
-      title = (address['road'] ??
-              address['amenity'] ??
-              address['shop'] ??
-              address['tourism'] ??
-              address['village'] ??
-              address['suburb'] ??
-              '')
-          .toString()
-          .trim();
+      title =
+          (address['road'] ??
+                  address['amenity'] ??
+                  address['shop'] ??
+                  address['tourism'] ??
+                  address['village'] ??
+                  address['suburb'] ??
+                  '')
+              .toString()
+              .trim();
     }
     if (title.isEmpty) {
       title = parts.isNotEmpty ? parts.first : displayName;
@@ -251,117 +303,91 @@ class OsmNominatimService {
 
     if (subtitleParts.isEmpty && parts.length > 1) {
       subtitleParts.addAll(
-        parts
-            .where((p) => p.toLowerCase() != title.toLowerCase())
-            .take(3),
+        parts.where((p) => p.toLowerCase() != title.toLowerCase()).take(3),
       );
     }
 
     return (title, subtitleParts.join(', '));
   }
 
-  static bool _hasRequestedGpsThisSession = false;
+  static (int, bool)? _requestedSession;
 
-  /// Mengambil koordinat GPS real-time dengan permintaan izin lokasi (1x per sesi)
-  /// jika izin sebelumnya belum diputuskan (denied).
-  static Future<LatLng?> requestAndGetUserPosition() async {
+  static Future<bool> hasGpsAccess({bool requestPermission = false}) async {
+    final session = _session;
     try {
-      final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) return null;
-
+      if (!await Geolocator.isLocationServiceEnabled() || session != _session) {
+        return false;
+      }
       var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied && !_hasRequestedGpsThisSession) {
-        _hasRequestedGpsThisSession = true;
+      if (requestPermission &&
+          permission == LocationPermission.denied &&
+          _requestedSession != session &&
+          session == _session) {
+        _requestedSession = session;
         permission = await Geolocator.requestPermission();
       }
+      return session == _session &&
+          (permission == LocationPermission.whileInUse ||
+              permission == LocationPermission.always);
+    } catch (_) {
+      return false;
+    }
+  }
 
-      if (permission != LocationPermission.whileInUse &&
-          permission != LocationPermission.always) {
-        return null;
+  static Future<Position?> positionFix({
+    bool requestPermission = false,
+    bool currentOnly = false,
+  }) async {
+    final session = _session;
+    if (!await hasGpsAccess(requestPermission: requestPermission) ||
+        session != _session) {
+      return null;
+    }
+    if (!currentOnly) {
+      Position? last;
+      try {
+        last = await Geolocator.getLastKnownPosition();
+      } catch (_) {
+        // Last-known fixes are not supported on every platform.
       }
-
-      final lastKnown = await Geolocator.getLastKnownPosition();
-      if (lastKnown != null) {
-        return LatLng(lastKnown.latitude, lastKnown.longitude);
-      }
-
-      final current = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 5),
+      // Permission or the active account may change while the OS locates us.
+      if (session != _session || !await hasGpsAccess()) return null;
+      if (last != null && OrderLocation.usableFix(last)) return last;
+    }
+    try {
+      final fix = await Geolocator.getCurrentPosition(
+        locationSettings: LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: currentOnly ? 10 : 5),
         ),
       );
-      return LatLng(current.latitude, current.longitude);
+      if (session != _session || !await hasGpsAccess()) return null;
+      return OrderLocation.usableFix(fix) ? fix : null;
     } catch (_) {
       return null;
     }
   }
 
-  /// Mengambil koordinat terakhir/saat ini hanya jika izin lokasi sudah diberikan
-  /// (tidak memicu dialog izin lokasi secara mendadak saat user membuka search).
   static Future<LatLng?> tryGetKnownUserPosition() async {
-    try {
-      final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) return null;
-
-      final permission = await Geolocator.checkPermission();
-      if (permission != LocationPermission.whileInUse &&
-          permission != LocationPermission.always) {
-        return null;
-      }
-
-      final lastKnown = await Geolocator.getLastKnownPosition();
-      if (lastKnown != null) {
-        return LatLng(lastKnown.latitude, lastKnown.longitude);
-      }
-
-      final current = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 4),
-        ),
-      );
-      return LatLng(current.latitude, current.longitude);
-    } catch (_) {
-      return null;
-    }
+    final fix = await positionFix();
+    return fix == null ? null : LatLng(fix.latitude, fix.longitude);
   }
 
-  static Future<void> saveCachedAddresses(
-    List<Map<String, dynamic>> items,
-  ) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kSavedAddressesKey, jsonEncode(items));
-    } catch (_) {}
+  static Future<LatLng?> requestAndGetUserPosition() async {
+    final fix = await positionFix(requestPermission: true);
+    return fix == null ? null : LatLng(fix.latitude, fix.longitude);
   }
 
-  /// Memuat alamat tersimpan pengguna dari REST API (`/v1/auth/addresses`)
-  /// dengan cache/fallback lokal di SharedPreferences.
   static Future<List<Map<String, dynamic>>> loadSavedAddresses() async {
     final api = CustomerApiService();
-    if (api.hasSession && !CustomerApiService.enableLocalFallback) {
-      try {
-        final addrs = await api.getSavedAddresses();
-        final mapped = addrs.map((a) => a.toJson()).toList();
-        await saveCachedAddresses(mapped);
-        return mapped;
-      } catch (_) {}
-    }
-
+    if (!api.hasSession) return [];
+    final generation = api.sessionGeneration;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_kSavedAddressesKey);
-      if (raw != null && raw.isNotEmpty) {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          return decoded
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-        }
-      }
-    } catch (_) {}
-    return <Map<String, dynamic>>[];
+      final addresses = await api.getSavedAddresses();
+      if (generation != api.sessionGeneration) return [];
+      return addresses.map((a) => a.toJson()).toList();
+    } catch (_) {
+      return [];
+    }
   }
 }

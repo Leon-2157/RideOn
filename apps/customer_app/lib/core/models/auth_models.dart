@@ -6,6 +6,10 @@ class CustomerUser {
   final String role;
   final String status;
   final String avatarUrl;
+  final bool emailVerified;
+  final bool phoneVerified;
+  final String termsVersion;
+  final String privacyVersion;
   final bool hasPassword;
 
   const CustomerUser({
@@ -16,6 +20,10 @@ class CustomerUser {
     required this.role,
     required this.status,
     this.avatarUrl = '',
+    this.emailVerified = false,
+    this.phoneVerified = false,
+    this.termsVersion = '',
+    this.privacyVersion = '',
     this.hasPassword = true,
   });
 
@@ -27,6 +35,10 @@ class CustomerUser {
         role: (j['role'] ?? 'CUSTOMER').toString(),
         status: (j['status'] ?? 'ACTIVE').toString(),
         avatarUrl: (j['avatar_url'] ?? '').toString(),
+        emailVerified: j['email_verified'] == true,
+        phoneVerified: j['phone_verified'] == true,
+        termsVersion: (j['terms_version'] ?? '').toString(),
+        privacyVersion: (j['privacy_version'] ?? '').toString(),
         hasPassword:
             j.containsKey('has_password') ? j['has_password'] == true : true,
       );
@@ -39,6 +51,10 @@ class CustomerUser {
         'role': role,
         'status': status,
         'avatar_url': avatarUrl,
+        'email_verified': emailVerified,
+        'phone_verified': phoneVerified,
+        'terms_version': termsVersion,
+        'privacy_version': privacyVersion,
         'has_password': hasPassword,
       };
 }

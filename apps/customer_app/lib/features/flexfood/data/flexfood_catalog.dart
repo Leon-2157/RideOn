@@ -1,3 +1,4 @@
+import 'package:rideon/core/models/catalog_models.dart';
 import 'package:flutter/material.dart';
 import 'package:rideon/core/constants/app_assets.dart';
 
@@ -7,195 +8,195 @@ class FlexFoodCatalog {
   FlexFoodCatalog._();
 
   static List<Map<String, dynamic>> createAllFoodItems() => [
-        {
-          'title': 'Es Kopi Susu Gula Aren',
-          'desc': 'Perpaduan espresso arabika, susu segar, dan gula aren',
-          'price': 'Rp 15.000',
-          'priceInt': 15000,
-          'rating': '4.9',
-          'image': AppAssets.drinkKopiSusu,
-          'resto': 'Kopi Kita RideOn',
-          'distance': '0.9 km',
-          'fav': false,
-          'category': 'Minuman',
-          'isDrink': true,
-          'isTrending': true,
-          'isPromo': false,
-        },
-        {
-          'title': 'Bakso Urat',
-          'desc': 'Bakso unta bakso dino',
-          'price': 'Rp 25.000',
-          'priceInt': 25000,
-          'rating': '4.9',
-          'image': AppAssets.foodBaksoUrat,
-          'resto': 'Bakso Urat Pak De',
-          'distance': '0.8 km',
-          'fav': false,
-          'category': 'Bakso & Mie',
-          'isTrending': true,
-          'isPromo': true,
-        },
-        {
-          'title': 'Kebab Turki',
-          'desc': 'Menggunakan daging unta turki',
-          'price': 'Rp 37.000',
-          'priceInt': 37000,
-          'rating': '4.8',
-          'image': AppAssets.foodKebabTurki,
-          'resto': 'Kebab Turki Istanbul',
-          'distance': '1.9 km',
-          'fav': true,
-          'category': 'Cepat Saji',
-          'isTrending': true,
-          'isPromo': true,
-        },
-        {
-          'title': 'Nasi Ayam Bakar',
-          'desc': 'Nasi ayam bakar ayam madu',
-          'price': 'Rp 19.000',
-          'priceInt': 19000,
-          'rating': '4.9',
-          'image': AppAssets.foodNasiAyam,
-          'resto': 'Ayam Madu Solo Juara',
-          'distance': '2.5 km',
-          'fav': true,
-          'category': 'Ayam & Nasi',
-          'isTrending': true,
-          'isPromo': false,
-        },
-        {
-          'title': 'Nasi Goreng',
-          'desc': 'Nasi goreng telur mata sapi',
-          'price': 'Rp 10.000',
-          'priceInt': 10000,
-          'rating': '4.8',
-          'image': AppAssets.foodNasiGoreng,
-          'resto': 'Banku City Resto & Cafe',
-          'distance': '1.2 km',
-          'fav': false,
-          'category': 'Ayam & Nasi',
-          'isTrending': false,
-          'isPromo': true,
-        },
-        {
-          'title': 'Rendang Si Ujang',
-          'desc': 'Rendang khas padang buatan ujang',
-          'price': 'Rp 48.000',
-          'priceInt': 48000,
-          'rating': '4.9',
-          'image': AppAssets.foodRendang,
-          'resto': 'Warung Padang Si Ujang',
-          'distance': '2.1 km',
-          'fav': true,
-          'category': 'Ayam & Nasi',
-          'isTrending': true,
-          'isPromo': false,
-        },
-        {
-          'title': 'Bakso Bakar',
-          'desc': 'Bakso bakar bukan bakso goreng',
-          'price': 'Rp 13.000',
-          'priceInt': 13000,
-          'rating': '4.7',
-          'image': AppAssets.foodBaksoBakar,
-          'resto': 'Bakso Urat Pak De',
-          'distance': '0.8 km',
-          'fav': false,
-          'category': 'Bakso & Mie',
-          'isTrending': false,
-          'isPromo': true,
-        },
-        {
-          'title': 'Burger Daging',
-          'desc': 'Burger daging rasa daging',
-          'price': 'Rp 19.000',
-          'priceInt': 19000,
-          'rating': '4.8',
-          'image': AppAssets.foodKebabTurki,
-          'resto': 'Banku City Resto & Cafe',
-          'distance': '1.2 km',
-          'fav': true,
-          'category': 'Cepat Saji',
-          'isTrending': false,
-          'isPromo': false,
-        },
-        {
-          'title': 'Pempek Palembang',
-          'desc': 'Pempek asli khas Palembang',
-          'price': 'Rp 60.000',
-          'priceInt': 60000,
-          'rating': '4.9',
-          'image': AppAssets.foodRendang,
-          'resto': 'Pempek Cek Molek',
-          'distance': '1.5 km',
-          'fav': true,
-          'category': 'Cepat Saji',
-          'isTrending': false,
-          'isPromo': false,
-        },
-        {
-          'title': 'Mie Ayam Mang Joni',
-          'desc': 'Mie ayam jantan lezat',
-          'price': 'Rp 14.000',
-          'priceInt': 14000,
-          'rating': '4.7',
-          'image': AppAssets.foodBaksoUrat,
-          'resto': 'Bakso & Mie Mang Joni',
-          'distance': '1.0 km',
-          'fav': false,
-          'category': 'Bakso & Mie',
-          'isTrending': false,
-          'isPromo': true,
-        },
-      ];
+    {
+      'title': 'Es Kopi Susu Gula Aren',
+      'desc': 'Perpaduan espresso arabika, susu segar, dan gula aren',
+      'price': 'Rp 15.000',
+      'priceInt': 15000,
+      'rating': '4.9',
+      'image': AppAssets.drinkKopiSusu,
+      'resto': 'Kopi Kita RideOn',
+      'distance': '0.9 km',
+      'fav': false,
+      'category': 'Minuman',
+      'isDrink': true,
+      'isTrending': true,
+      'isPromo': false,
+    },
+    {
+      'title': 'Bakso Urat',
+      'desc': 'Bakso unta bakso dino',
+      'price': 'Rp 25.000',
+      'priceInt': 25000,
+      'rating': '4.9',
+      'image': AppAssets.foodBaksoUrat,
+      'resto': 'Bakso Urat Pak De',
+      'distance': '0.8 km',
+      'fav': false,
+      'category': 'Bakso & Mie',
+      'isTrending': true,
+      'isPromo': true,
+    },
+    {
+      'title': 'Kebab Turki',
+      'desc': 'Menggunakan daging unta turki',
+      'price': 'Rp 37.000',
+      'priceInt': 37000,
+      'rating': '4.8',
+      'image': AppAssets.foodKebabTurki,
+      'resto': 'Kebab Turki Istanbul',
+      'distance': '1.9 km',
+      'fav': true,
+      'category': 'Cepat Saji',
+      'isTrending': true,
+      'isPromo': true,
+    },
+    {
+      'title': 'Nasi Ayam Bakar',
+      'desc': 'Nasi ayam bakar ayam madu',
+      'price': 'Rp 19.000',
+      'priceInt': 19000,
+      'rating': '4.9',
+      'image': AppAssets.foodNasiAyam,
+      'resto': 'Ayam Madu Solo Juara',
+      'distance': '2.5 km',
+      'fav': true,
+      'category': 'Ayam & Nasi',
+      'isTrending': true,
+      'isPromo': false,
+    },
+    {
+      'title': 'Nasi Goreng',
+      'desc': 'Nasi goreng telur mata sapi',
+      'price': 'Rp 10.000',
+      'priceInt': 10000,
+      'rating': '4.8',
+      'image': AppAssets.foodNasiGoreng,
+      'resto': 'Banku City Resto & Cafe',
+      'distance': '1.2 km',
+      'fav': false,
+      'category': 'Ayam & Nasi',
+      'isTrending': false,
+      'isPromo': true,
+    },
+    {
+      'title': 'Rendang Si Ujang',
+      'desc': 'Rendang khas padang buatan ujang',
+      'price': 'Rp 48.000',
+      'priceInt': 48000,
+      'rating': '4.9',
+      'image': AppAssets.foodRendang,
+      'resto': 'Warung Padang Si Ujang',
+      'distance': '2.1 km',
+      'fav': true,
+      'category': 'Ayam & Nasi',
+      'isTrending': true,
+      'isPromo': false,
+    },
+    {
+      'title': 'Bakso Bakar',
+      'desc': 'Bakso bakar bukan bakso goreng',
+      'price': 'Rp 13.000',
+      'priceInt': 13000,
+      'rating': '4.7',
+      'image': AppAssets.foodBaksoBakar,
+      'resto': 'Bakso Urat Pak De',
+      'distance': '0.8 km',
+      'fav': false,
+      'category': 'Bakso & Mie',
+      'isTrending': false,
+      'isPromo': true,
+    },
+    {
+      'title': 'Burger Daging',
+      'desc': 'Burger daging rasa daging',
+      'price': 'Rp 19.000',
+      'priceInt': 19000,
+      'rating': '4.8',
+      'image': AppAssets.foodKebabTurki,
+      'resto': 'Banku City Resto & Cafe',
+      'distance': '1.2 km',
+      'fav': true,
+      'category': 'Cepat Saji',
+      'isTrending': false,
+      'isPromo': false,
+    },
+    {
+      'title': 'Pempek Palembang',
+      'desc': 'Pempek asli khas Palembang',
+      'price': 'Rp 60.000',
+      'priceInt': 60000,
+      'rating': '4.9',
+      'image': AppAssets.foodRendang,
+      'resto': 'Pempek Cek Molek',
+      'distance': '1.5 km',
+      'fav': true,
+      'category': 'Cepat Saji',
+      'isTrending': false,
+      'isPromo': false,
+    },
+    {
+      'title': 'Mie Ayam Mang Joni',
+      'desc': 'Mie ayam jantan lezat',
+      'price': 'Rp 14.000',
+      'priceInt': 14000,
+      'rating': '4.7',
+      'image': AppAssets.foodBaksoUrat,
+      'resto': 'Bakso & Mie Mang Joni',
+      'distance': '1.0 km',
+      'fav': false,
+      'category': 'Bakso & Mie',
+      'isTrending': false,
+      'isPromo': true,
+    },
+  ];
 
   static List<Map<String, dynamic>> createTrendingFoods() => [
-        {
-          'title': 'Bakso Urat',
-          'desc': 'Bakso unta bakso dino',
-          'price': 'Rp 25.000',
-          'priceInt': 25000,
-          'rating': '4.9',
-          'image': AppAssets.foodBaksoUrat,
-          'resto': 'Bakso Urat Pak De',
-          'distance': '0.8 km',
-          'fav': false,
-        },
-        {
-          'title': 'Kebab Turki',
-          'desc': 'Daging kebab rempah gurih',
-          'price': 'Rp 37.000',
-          'priceInt': 37000,
-          'rating': '4.8',
-          'image': AppAssets.foodKebabTurki,
-          'resto': 'Kebab Turki Istanbul',
-          'distance': '1.9 km',
-          'fav': true,
-        },
-        {
-          'title': 'Nasi Ayam Bakar',
-          'desc': 'Ayam bakar madu kecap manis',
-          'price': 'Rp 19.000',
-          'priceInt': 19000,
-          'rating': '4.9',
-          'image': AppAssets.foodNasiAyam,
-          'resto': 'Ayam Madu Solo Juara',
-          'distance': '2.5 km',
-          'fav': true,
-        },
-        {
-          'title': 'Rendang Si Ujang',
-          'desc': 'Daging sapi rempah otentik',
-          'price': 'Rp 48.000',
-          'priceInt': 48000,
-          'rating': '4.9',
-          'image': AppAssets.foodRendang,
-          'resto': 'Warung Padang Si Ujang',
-          'distance': '2.1 km',
-          'fav': true,
-        },
-      ];
+    {
+      'title': 'Bakso Urat',
+      'desc': 'Bakso unta bakso dino',
+      'price': 'Rp 25.000',
+      'priceInt': 25000,
+      'rating': '4.9',
+      'image': AppAssets.foodBaksoUrat,
+      'resto': 'Bakso Urat Pak De',
+      'distance': '0.8 km',
+      'fav': false,
+    },
+    {
+      'title': 'Kebab Turki',
+      'desc': 'Daging kebab rempah gurih',
+      'price': 'Rp 37.000',
+      'priceInt': 37000,
+      'rating': '4.8',
+      'image': AppAssets.foodKebabTurki,
+      'resto': 'Kebab Turki Istanbul',
+      'distance': '1.9 km',
+      'fav': true,
+    },
+    {
+      'title': 'Nasi Ayam Bakar',
+      'desc': 'Ayam bakar madu kecap manis',
+      'price': 'Rp 19.000',
+      'priceInt': 19000,
+      'rating': '4.9',
+      'image': AppAssets.foodNasiAyam,
+      'resto': 'Ayam Madu Solo Juara',
+      'distance': '2.5 km',
+      'fav': true,
+    },
+    {
+      'title': 'Rendang Si Ujang',
+      'desc': 'Daging sapi rempah otentik',
+      'price': 'Rp 48.000',
+      'priceInt': 48000,
+      'rating': '4.9',
+      'image': AppAssets.foodRendang,
+      'resto': 'Warung Padang Si Ujang',
+      'distance': '2.1 km',
+      'fav': true,
+    },
+  ];
 
   static const List<Map<String, dynamic>> menuCategories = [
     {'name': 'Semua', 'icon': Icons.lunch_dining_rounded},
@@ -306,12 +307,11 @@ class FlexFoodCatalog {
     return items.where((food) {
       if (category != 'Semua') {
         if (category == 'Terlaris') {
-          final rating = double.tryParse('${food['rating']}') ?? 0.0;
-          if (food['isTrending'] != true && rating < 4.9) return false;
+          if (food['isTrending'] != true) return false;
         } else if (category == 'Promo') {
           if (food['isPromo'] != true) return false;
-        } else if ((food['category'] as String? ?? '').toLowerCase() !=
-            category.toLowerCase()) {
+        } else if (catalogMenuCategory(food['category'] as String? ?? '') !=
+            catalogMenuCategory(category)) {
           return false;
         }
       }
@@ -324,7 +324,8 @@ class FlexFoodCatalog {
       return title.contains(q) ||
           desc.contains(q) ||
           resto.contains(q) ||
-          cat.contains(q);
+          cat.contains(q) ||
+          (cat.isNotEmpty && cat == catalogMenuCategory(q).toLowerCase());
     }).toList();
   }
 
@@ -343,7 +344,7 @@ class FlexFoodCatalog {
         } else if (category == 'Super Partner') {
           if (resto['badge'] != 'Super Partner') return false;
         } else if (category == 'Bintang 4.8+') {
-          final rating = double.tryParse('${resto['rating']}') ?? 0.0;
+          final rating = (resto['ratingValue'] as num?) ?? 0;
           if (rating < 4.8) return false;
         } else if (category == 'Gratis Ongkir') {
           final tag = (resto['tag'] as String? ?? '').toLowerCase();
@@ -363,8 +364,9 @@ class FlexFoodCatalog {
 
     if (category == 'Terdekat') {
       filtered.sort(
-        (a, b) => _parseKm(a['distance'] as String? ?? '')
-            .compareTo(_parseKm(b['distance'] as String? ?? '')),
+        (a, b) =>
+            _parseKm(a['distance'] as String? ?? '')
+                .compareTo(_parseKm(b['distance'] as String? ?? '')),
       );
     }
     return filtered;
@@ -375,4 +377,3 @@ class FlexFoodCatalog {
     return double.tryParse(numMatch?.group(0) ?? '') ?? 99.0;
   }
 }
-

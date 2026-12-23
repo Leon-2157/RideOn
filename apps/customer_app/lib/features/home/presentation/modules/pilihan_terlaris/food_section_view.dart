@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rideon/core/widgets/catalog_load_error.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
@@ -25,6 +26,9 @@ class PilihanTerlarisSection extends StatefulWidget {
 class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
   late List<FoodItemModel> _items;
   bool _isLoading = false;
+  bool _loadFailed = false;
+  bool _ranked = false;
+  final _pendingFavorites = <String>{};
 
   @override
   void initState() {
@@ -36,20 +40,25 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
     } else {
       _items = [];
       _isLoading = true;
-      CustomerApiService.favoriteChangeNotifier.addListener(_onFavoritesChanged);
+      CustomerApiService.favoriteChangeNotifier.addListener(
+        _onFavoritesChanged,
+      );
       _loadLiveMenus();
     }
   }
 
   @override
   void dispose() {
-    CustomerApiService.favoriteChangeNotifier
-        .removeListener(_onFavoritesChanged);
+    CustomerApiService.favoriteChangeNotifier.removeListener(
+      _onFavoritesChanged,
+    );
     super.dispose();
   }
 
   void _onFavoritesChanged() {
-    if (!mounted || widget.items != null || CustomerApiService.enableLocalFallback) {
+    if (!mounted ||
+        widget.items != null ||
+        CustomerApiService.enableLocalFallback) {
       return;
     }
     if (_items.isEmpty) {
@@ -72,10 +81,7 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
       setState(() {
         _items = _items.map((item) {
           final favId = favByMenuId[item.menuId] ?? '';
-          return item.copyWith(
-            isFavorite: favId.isNotEmpty,
-            favoriteId: favId,
-          );
+          return item.copyWith(isFavorite: favId.isNotEmpty, favoriteId: favId);
         }).toList();
       });
     } catch (_) {}
@@ -83,9 +89,16 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
 
   Future<void> _loadLiveMenus() async {
     if (widget.items != null || CustomerApiService.enableLocalFallback) return;
+    setState(() {
+      _isLoading = true;
+      _loadFailed = false;
+    });
     try {
       final api = CustomerApiService();
-      final menus = await api.getPublicMenus();
+      final menus = (await api.getPublicMenus(weekly: true))
+          .where((m) => m.canOrder)
+          .toList();
+      final ranked = menus.where((m) => m.soldCount > 0).toList();
       final favByMenuId = <String, String>{};
       try {
         final favs = await api.getFavorites();
@@ -98,10 +111,12 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _items = menus.take(12).map((m) {
-          final formatted = m.price
-              .toString()
-              .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (x) => '${x[1]}.');
+        _ranked = ranked.isNotEmpty;
+        _items = (_ranked ? ranked : menus).take(12).map((m) {
+          final formatted = m.price.toString().replaceAllMapped(
+            RegExp(r'(\d)(?=(\d{3})+$)'),
+            (x) => '${x[1]}.',
+          );
           final favId = favByMenuId[m.id] ?? '';
           return FoodItemModel(
             menuId: m.id,
@@ -112,11 +127,16 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
             category: m.category,
             price: 'Rp $formatted',
             priceInt: m.price,
-            imageAsset: m.photoUrl,
+            imageAsset: m.cardImageUrl,
+            galleryImageUrls: m.galleryImageUrls,
             customizationJson: m.customizationJson,
-            rating: m.ratingAvg.toStringAsFixed(1),
+            rating: m.storeRatingCount > 0
+                ? 'Toko ${m.ratingAvg.toStringAsFixed(1)}'
+                : '',
             isFavorite: favId.isNotEmpty,
             favoriteId: favId,
+            stock: m.stock,
+            storeAddress: m.storeAddress,
             storeLat: m.storeLat,
             storeLng: m.storeLng,
           );
@@ -125,6 +145,7 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
+        _loadFailed = true;
         _isLoading = false;
       });
     }
@@ -140,52 +161,51 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
 
   Future<void> _toggleFavorite(int index) async {
     final current = _items[index];
-    final previousFav = current.isFavorite;
-    final previousFavId = current.favoriteId;
-    final nextFav = !previousFav;
-    setState(() {
-      _items[index] = current.copyWith(isFavorite: nextFav);
-    });
-
-    if (CustomerApiService.enableLocalFallback) return;
     final api = CustomerApiService();
+    final account = api.sessionGeneration;
+    final demo = CustomerApiService.enableLocalFallback || widget.items != null;
+    if (demo) {
+      setState(
+        () => _items[index] = current.copyWith(isFavorite: !current.isFavorite),
+      );
+      return;
+    }
+    final id = current.menuId;
+    if (id.isEmpty || !_pendingFavorites.add(id)) return;
     try {
-      if (nextFav &&
-          (current.menuId.isNotEmpty || current.storeId.isNotEmpty)) {
-        final res = await api.addFavorite(
-          targetType: current.menuId.isNotEmpty ? 'MENU' : 'STORE',
-          menuId: current.menuId.isNotEmpty ? current.menuId : null,
-          storeId: current.storeId.isNotEmpty ? current.storeId : null,
+      var saved = '';
+      if (current.isFavorite) {
+        await api.deleteFavorite(current.favoriteId);
+      } else {
+        final result = await api.addFavorite(
+          targetType: 'MENU',
+          menuId: id,
+          storeId: current.storeId,
         );
-        final createdId = (res['id'] ?? '').toString();
-        if (mounted && createdId.isNotEmpty && index < _items.length) {
-          setState(() {
-            _items[index] = _items[index].copyWith(favoriteId: createdId);
-          });
-        }
-      } else if (!nextFav && previousFavId.isNotEmpty) {
-        await api.deleteFavorite(previousFavId);
-        if (mounted && index < _items.length) {
-          setState(() {
-            _items[index] = _items[index].copyWith(favoriteId: '');
-          });
+        saved = (result['id'] ?? '').toString();
+        if (saved.isEmpty) {
+          throw CustomerApiException('ID favorit tidak tersedia.');
         }
       }
-    } catch (_) {
-      if (mounted && index < _items.length) {
-        setState(() {
-          _items[index] = _items[index].copyWith(
-            isFavorite: previousFav,
-            favoriteId: previousFavId,
-          );
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Gagal memperbarui favorit, silakan coba lagi.'),
-            duration: Duration(seconds: 2),
+      if (!mounted || account != api.sessionGeneration) return;
+      final found = _items.indexWhere((m) => m.menuId == id);
+      if (found >= 0) {
+        setState(
+          () => _items[found] = _items[found].copyWith(
+            isFavorite: saved.isNotEmpty,
+            favoriteId: saved,
           ),
         );
       }
+    } catch (_) {
+      if (!mounted || account != api.sessionGeneration) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal memperbarui favorit, silakan coba lagi.'),
+        ),
+      );
+    } finally {
+      _pendingFavorites.remove(id);
     }
   }
 
@@ -236,7 +256,7 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
               ),
               const SizedBox(height: 1.5),
               Text(
-                'Pilihan Terlaris',
+                _ranked ? 'Terlaris minggu ini (WIB)' : 'Pilihan menu',
                 style: GoogleFonts.roboto(
                   fontSize: 9.5,
                   fontWeight: FontWeight.w600,
@@ -256,6 +276,11 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
                 color: Color(0xFF6B48FC),
               ),
             ),
+          )
+        else if (_loadFailed)
+          CatalogLoadError(
+            message: 'Menu FlexFood gagal dimuat.',
+            onRetry: _loadLiveMenus,
           )
         else if (_items.isEmpty)
           Padding(

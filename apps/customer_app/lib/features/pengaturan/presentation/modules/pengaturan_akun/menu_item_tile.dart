@@ -33,9 +33,8 @@ class _MenuItemTileState extends State<MenuItemTile> {
   void _handleTap() async {
     setState(() => _isPressed = true);
     await Future.delayed(const Duration(milliseconds: 140));
-    if (mounted) {
-      setState(() => _isPressed = false);
-    }
+    if (!mounted) return;
+    setState(() => _isPressed = false);
     widget.onTap();
   }
 

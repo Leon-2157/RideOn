@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/features/home/presentation/modules/services_header/service_item_model.dart';
 import 'package:rideon/features/home/presentation/modules/services_header/services_header_logic.dart';
+
 import 'global_search_tiles.dart';
 
 class GlobalSearchEmptyDiscovery extends StatelessWidget {
@@ -26,7 +27,7 @@ class GlobalSearchEmptyDiscovery extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
         GlobalSearchTiles.buildSectionTitle(
-          'Pencarian Populer',
+          'Saran pencarian',
           Icons.trending_up_rounded,
         ),
         const SizedBox(height: 10),
@@ -37,8 +38,10 @@ class GlobalSearchEmptyDiscovery extends StatelessWidget {
             return GestureDetector(
               onTap: () => onApplyKeyword(kw),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(18),
@@ -101,7 +104,7 @@ class GlobalSearchEmptyDiscovery extends StatelessWidget {
 class GlobalSearchNoResults extends StatelessWidget {
   final String query;
   final String rawText;
-  final VoidCallback onOpenFlexRide;
+  final VoidCallback? onOpenFlexRide;
 
   const GlobalSearchNoResults({
     super.key,
@@ -151,29 +154,31 @@ class GlobalSearchNoResults extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: onOpenFlexRide,
-              icon: const Icon(Icons.two_wheeler_rounded, size: 18),
-              label: Text(
-                'Cari Rute FlexRide ke "$rawText"',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF6B48FC),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+            if (onOpenFlexRide != null)
+              ElevatedButton.icon(
+                onPressed: onOpenFlexRide,
+                icon: const Icon(Icons.two_wheeler_rounded, size: 18),
+                label: Text(
+                  'Cari Rute FlexRide ke "$rawText"',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF6B48FC),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),
     );
   }
 }
-

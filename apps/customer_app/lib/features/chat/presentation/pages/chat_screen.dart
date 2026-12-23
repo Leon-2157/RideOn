@@ -1,22 +1,19 @@
 import 'dart:async';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_database/firebase_database.dart';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
-import 'package:rideon/core/services/webrtc_call_service.dart';
+
 import '../modules/call/voice_call_overlay.dart';
 import '../modules/conversation/chat_input_bar.dart';
+import '../modules/conversation/chat_tracking.dart';
 import '../modules/conversation/conversation_header.dart';
 import '../modules/conversation/message_bubble.dart';
 import '../modules/conversation/quick_replies_bar.dart';
+import '../modules/conversation/support_ticket_history.dart';
 import '../modules/inbox/inbox_view.dart';
 
-/// Halaman Chat strictly based on Figma nodes [44:4665], [44:9043], and [44:9139]:
-/// - chat.png: Chat Inbox / Conversation list with driver card
-/// - chat-1.png: Direct message conversation room with driver
-/// - TELEPON.png & TELEPON angkat.png: Full-screen calling overlay
 class ChatScreen extends StatefulWidget {
   final bool showBackButton;
   final bool initialShowDetail;
@@ -49,650 +46,722 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
+class _OutgoingMessage {
+  final String text;
+  bool waiting = false;
+
+  _OutgoingMessage(this.text);
+}
+
 class _ChatScreenState extends State<ChatScreen> {
+  static const _pollInterval = Duration(seconds: 4);
+  static final _random = Random.secure();
+  final _api = CustomerApiService();
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+  final _confirmed = <String, OrderChatMessage>{};
+  final _outgoing = <String, _OutgoingMessage>{};
+  final _supportMessages = <Map<String, dynamic>>[];
+  List<CustomerOrder> _inbox = [];
   late bool _showDetail;
-  final TextEditingController _messageController = TextEditingController();
-  final ScrollController _scrollController = ScrollController();
+  int _scope = 0;
+  int _inboxRequest = 0;
+  bool _loadingInbox = false;
+  bool _loadingMessages = false;
+  bool _loadingTracking = false;
+  bool _accessDenied = false;
+  bool _serverCanSend = false;
+  String? _chatNotice;
+  Timer? _pollTimer;
+  Timer? _presenceTimer;
+  int _version = 0;
+  String? _driverId;
+  String? _orderStatus;
+  ChatPresence _presence = ChatPresence.unknown;
+  DateTime? _presenceDeadline;
+  DateTime? _lastServerTime;
+  bool _waitingForAi = false;
+  bool _creatingTicket = false;
+  String? _aiNotice;
+  String? _ticketNotice;
+  String? _lastQuestion;
+  Future<List<Map<String, dynamic>>?>? _tickets;
 
-  late List<Map<String, dynamic>> _messages;
-  late List<String> _quickReplies;
-  StreamSubscription<DatabaseEvent>? _rtdbChatSub;
-  StreamSubscription<DatabaseEvent>? _rtdbDriverPresenceSub;
-  StreamSubscription<DatabaseEvent>? _rtdbDriverLocationSub;
-  StreamSubscription<DatabaseEvent>? _rtdbCallSub;
-  bool _showingIncomingCall = false;
-  bool _isWaitingAiReply = false;
-  bool _isEscalatingTicket = false;
+  bool get _preview =>
+      !widget.isCustomerService &&
+      CustomerApiService.enableLocalFallback &&
+      (widget.orderId ?? '').isEmpty;
+  bool get _trackableOrder => const {
+    'DRIVER_ASSIGNED',
+    'DRIVER_AT_PICKUP',
+    'IN_TRANSIT',
+  }.contains(_orderStatus);
+  bool get _closed => const {
+    'CANCELLED',
+    'COMPLETED',
+    'TALANGAN_CLAIMED',
+  }.contains(_orderStatus);
+  bool get _canSend =>
+      _api.hasSession &&
+      !_accessDenied &&
+      _serverCanSend &&
+      (_trackableOrder || _orderStatus == 'DELIVERED');
+  bool get _canAskAi => _api.hasSession && !_waitingForAi;
+  bool get _canCall =>
+      _api.hasSession &&
+      !_accessDenied &&
+      _trackableOrder &&
+      (_driverId ?? '').isNotEmpty &&
+      _effectivePresence == ChatPresence.online;
 
-  // Live inbox & driver presence state
-  List<CustomerOrder> _inboxDriverOrders = [];
-  bool _isLoadingInbox = false;
-  String? _resolvedDriverId;
-  String? _resolvedDriverName;
-  String? _resolvedDriverAvatarUrl;
-  String? _resolvedDriverVehicleInfo;
-  String? _resolvedOrderStatus;
-  bool _presenceOnline = false;
-  bool _locationOnline = false;
+  ChatPresence get _effectivePresence =>
+      _presenceDeadline?.isAfter(DateTime.now()) == true &&
+          _trackableOrder &&
+          !_accessDenied
+      ? _presence
+      : ChatPresence.unknown;
 
-  bool get _isDriverOnline => _presenceOnline || _locationOnline;
-
-  bool get _isOrderClosed {
-    final st = (_resolvedOrderStatus ?? '').toUpperCase();
-    return st == 'COMPLETED' || st == 'CANCELLED';
-  }
-
-  bool get _canCallDriver {
-    if (CustomerApiService.enableLocalFallback) return true;
-    return !widget.isCustomerService &&
-        (widget.orderId ?? '').isNotEmpty &&
-        _isDriverOnline &&
-        !_isOrderClosed;
-  }
+  bool get _verifiedPeer =>
+      (_driverId ?? '').isNotEmpty &&
+      _driverId == widget.driverId &&
+      !_accessDenied;
 
   @override
   void initState() {
     super.initState();
     _showDetail = widget.initialShowDetail || widget.showBackButton;
-    _resolvedDriverId = widget.driverId;
-    _resolvedDriverName = widget.driverName;
-    _resolvedDriverAvatarUrl = widget.driverAvatarUrl;
-    _resolvedDriverVehicleInfo = widget.driverVehicleInfo;
-    _resolvedOrderStatus = widget.orderStatus;
-
-    if (widget.isCustomerService) {
-      _messages = [
-        {
-          'sender': 'driver',
-          'text':
-              'Halo kak! Selamat datang di Layanan Pelanggan RideOn. Ada yang bisa kami bantu terkait pesanan atau akun kakak hari ini?',
-          'time': 'Sekarang',
-        },
-      ];
-      _quickReplies = [
-        'Kendala Pesanan',
-        'Bantuan Akun',
-        'Metode Pembayaran',
-        'Hubungi Tim Teknis',
-      ];
-    } else if (!CustomerApiService.enableLocalFallback) {
-      _messages = [];
-      _quickReplies = [
-        'Sudah di titik jemput',
-        'Mohon ditunggu sebentar',
-        'Terima kasih kak',
-      ];
-      if (!_showDetail) {
-        _loadLiveInboxOrders();
-      } else if (widget.orderId != null && widget.orderId!.isNotEmpty) {
-        _initLiveOrderChat(widget.orderId!);
-      }
-      if ((_resolvedDriverId ?? '').isNotEmpty) {
-        _subscribeDriverPresence(_resolvedDriverId!);
-      }
-    } else {
-      _presenceOnline = true;
-      _messages = [
-        {
-          'sender': 'driver',
-          'text':
-              'Halo bu, saya sudah sampai di Pasar Sukaramai ya. Mulai carikan daging sapi.',
-          'time': '10.11',
-        },
-        {
-          'sender': 'driver',
-          'text': 'Sekalian, cabai merahnya juga mau yang keriting atau biasa?',
-          'time': '10.11',
-        },
-        {
-          'sender': 'user',
-          'text': 'Boleh mas, sekalian aja',
-          'time': '10.11',
-        },
-        {
-          'sender': 'driver',
-          'text': 'Baik bukk',
-          'time': '10.11',
-        },
-        {
-          'sender': 'user',
-          'text': 'Terima kasih banyak',
-          'time': '10.11',
-        },
-        {
-          'sender': 'driver',
-          'text': 'Segera meluncur ya mas',
-          'time': '10.11',
-        },
-        {
-          'sender': 'driver',
-          'text': 'Ditunggu ya buk',
-          'time': '10.11',
-        },
-      ];
-      _quickReplies = [
-        'Boleh mas, sekalian aja',
-        'Makasih ya mas',
-        'Segera meluncur ya mas',
-      ];
-    }
+    _api.sessionChanges.addListener(_onSessionChange);
+    _start();
   }
 
   @override
   void didUpdateWidget(covariant ChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.refreshTick != widget.refreshTick &&
-        !CustomerApiService.enableLocalFallback &&
-        !_showDetail) {
-      _loadLiveInboxOrders();
+    if (oldWidget.orderId != widget.orderId ||
+        oldWidget.driverId != widget.driverId ||
+        oldWidget.isCustomerService != widget.isCustomerService ||
+        oldWidget.initialShowDetail != widget.initialShowDetail ||
+        oldWidget.showBackButton != widget.showBackButton) {
+      _showDetail = widget.initialShowDetail || widget.showBackButton;
+      _resetScope();
+      _start();
+    } else if (oldWidget.refreshTick != widget.refreshTick) {
+      if (_showDetail) {
+        _poll();
+      } else {
+        unawaited(_loadInbox());
+      }
     }
   }
 
-  Future<void> _loadLiveInboxOrders() async {
-    final api = CustomerApiService();
-    if (!api.hasSession || CustomerApiService.enableLocalFallback) return;
-    if (mounted) setState(() => _isLoadingInbox = true);
+  bool _current(int scope) => mounted && scope == _scope;
+
+  void _onSessionChange() {
+    if (!mounted) return;
+    setState(_resetScope);
+    _start();
+  }
+
+  void _resetScope() {
+    _scope++;
+    _pollTimer?.cancel();
+    _loadingMessages = false;
+    _loadingTracking = false;
+    _loadingInbox = false;
+    _inbox = [];
+    _version = 0;
+    _driverId = null;
+    _orderStatus = null;
+    _chatNotice = null;
+    _accessDenied = false;
+    _clearThread();
+    _supportMessages.clear();
+    _waitingForAi = false;
+    _creatingTicket = false;
+    _lastQuestion = null;
+    _aiNotice = null;
+    _ticketNotice = null;
+    _tickets = null;
+  }
+
+  void _clearThread() {
+    _serverCanSend = false;
+    _confirmed.clear();
+    _outgoing.clear();
+    _input.clear();
+    _lastServerTime = null;
+    _clearPresence();
+  }
+
+  void _clearPresence() {
+    _presenceTimer?.cancel();
+    _presenceDeadline = null;
+    _presence = ChatPresence.unknown;
+  }
+
+  void _start() {
+    if (!_api.hasSession || _preview) return;
+    if (!_showDetail) {
+      unawaited(_loadInbox());
+    } else if (!widget.isCustomerService && (widget.orderId ?? '').isNotEmpty) {
+      _poll();
+      _pollTimer = Timer.periodic(_pollInterval, (_) => _poll());
+    }
+  }
+
+  Future<void> _loadInbox() async {
+    if (!_api.hasSession || CustomerApiService.enableLocalFallback) return;
+    final scope = _scope;
+    final request = ++_inboxRequest;
+    setState(() => _loadingInbox = true);
     try {
-      final orders = await api.getMyOrders();
-      if (!mounted) return;
-      final withDriver =
-          orders.where((o) => o.driverId.trim().isNotEmpty).toList();
-      setState(() {
-        _inboxDriverOrders = withDriver;
-        _isLoadingInbox = false;
-      });
+      final orders = await _api.getMyOrders();
+      if (_current(scope) && request == _inboxRequest) {
+        setState(
+          () => _inbox = orders.where((o) => o.driverId.isNotEmpty).toList(),
+        );
+      }
     } catch (_) {
-      if (mounted) setState(() => _isLoadingInbox = false);
+      // Do not reuse another account's order list on failure.
+    } finally {
+      if (_current(scope) && request == _inboxRequest) {
+        setState(() => _loadingInbox = false);
+      }
     }
   }
 
-  void _subscribeDriverPresence(String driverId) {
-    if (driverId.isEmpty || Firebase.apps.isEmpty) return;
-    _rtdbDriverPresenceSub?.cancel();
-    _rtdbDriverLocationSub?.cancel();
-    _rtdbCallSub?.cancel();
+  void _poll() {
+    final id = widget.orderId;
+    if (!_showDetail ||
+        widget.isCustomerService ||
+        id == null ||
+        id.isEmpty ||
+        !_api.hasSession) {
+      return;
+    }
+    if (!_loadingMessages) unawaited(_loadMessages(id, _scope));
+    if (!_loadingTracking && !_closed) unawaited(_loadTracking(id, _scope));
+  }
+
+  // Both REST reads can observe a reassignment. Neither may roll back a newer
+  // assignment/status seen by the other, even if an older request finishes last.
+  bool _acceptThread(String driverId, int version, String status) {
+    if (version < _version ||
+        (version == _version &&
+            _driverId != null &&
+            (_driverId != driverId || _orderStatus != status))) {
+      return false;
+    }
+    if (_driverId != driverId) _clearThread();
+    _driverId = driverId;
+    _version = version;
+    _orderStatus = status;
+    if (!_trackableOrder) _clearPresence();
+    return true;
+  }
+
+  Future<void> _loadMessages(String orderId, int scope) async {
+    _loadingMessages = true;
     try {
-      _rtdbDriverPresenceSub = FirebaseDatabase.instance
-          .ref('driver_presence/$driverId')
-          .onValue
-          .listen((event) {
-        if (!mounted) return;
-        final val = event.snapshot.value;
-        bool online = false;
-        if (val is bool) {
-          online = val;
-        } else if (val is Map) {
-          final m = Map<String, dynamic>.from(val);
-          online = m['online'] == true ||
-              m['is_online'] == true ||
-              (m['status']?.toString().toUpperCase() == 'ONLINE');
+      final history = await _api.getOrderChat(orderId);
+      if (!_current(scope)) return;
+      final previousCount = _confirmed.length;
+      setState(() {
+        if (!_acceptThread(history.driverId, history.version, history.status)) {
+          return;
         }
-        setState(() => _presenceOnline = online);
-      });
-
-      _rtdbDriverLocationSub = FirebaseDatabase.instance
-          .ref('driver_locations/$driverId')
-          .onValue
-          .listen((event) {
-        if (!mounted) return;
-        final val = event.snapshot.value;
-        bool online = false;
-        if (val is Map) {
-          final m = Map<String, dynamic>.from(val);
-          final updatedAt = m['updated_at'] ?? m['timestamp'];
-          bool recent = true;
-          if (updatedAt is int) {
-            final ageMs =
-                DateTime.now().millisecondsSinceEpoch - updatedAt;
-            recent = ageMs.abs() < const Duration(minutes: 5).inMilliseconds;
-          }
-          final onlineFlag = m['is_online'] ?? m['online'];
-          online =
-              onlineFlag is bool ? onlineFlag : (m.containsKey('lat') && recent);
-        }
-        if (online != _locationOnline) {
-          setState(() => _locationOnline = online);
+        _serverCanSend = history.canSend;
+        _accessDenied = false;
+        _chatNotice = null;
+        for (final saved in history.messages) {
+          _confirm(saved);
         }
       });
-    } catch (_) {}
+      if (_confirmed.length != previousCount) _scrollToBottom();
+    } catch (error) {
+      if (!_current(scope)) return;
+      setState(() {
+        if (error is CustomerApiException &&
+            const {401, 403, 404}.contains(error.statusCode)) {
+          _accessDenied = true;
+          _clearThread();
+          _chatNotice = 'Chat pesanan tidak dapat diakses.';
+        } else {
+          _chatNotice = 'Gagal memuat chat. Akan dicoba lagi.';
+        }
+      });
+    } finally {
+      if (_current(scope)) _loadingMessages = false;
+    }
   }
 
-  String _formatTimestamp(String? createdAt, int? millis) {
-    DateTime? dt = createdAt != null && createdAt.isNotEmpty
-        ? DateTime.tryParse(createdAt)
-        : null;
-    if (dt == null && millis != null) {
-      dt = DateTime.fromMillisecondsSinceEpoch(millis);
-    }
-    if (dt == null) return 'Sekarang';
-    final local = dt.toLocal();
-    return '${local.hour.toString().padLeft(2, '0')}.${local.minute.toString().padLeft(2, '0')}';
-  }
-
-  Future<void> _initLiveOrderChat(String orderId) async {
-    final api = CustomerApiService();
-    if (api.hasSession) {
-      try {
-        if ((_resolvedDriverId ?? '').isEmpty ||
-            (_resolvedDriverName ?? '').isEmpty) {
-          final order = await api.getOrder(orderId);
-          if (mounted) {
-            setState(() {
-              _resolvedDriverId = order.driverId;
-              _resolvedDriverName = order.driverName;
-              _resolvedDriverAvatarUrl = order.driverAvatarUrl;
-              final parts = <String>[
-                if (order.driverVehicleBrand.isNotEmpty)
-                  order.driverVehicleBrand,
-                if (order.driverPlate.isNotEmpty) order.driverPlate,
-              ];
-              _resolvedDriverVehicleInfo = parts.join(' • ');
-              _resolvedOrderStatus = order.status;
-            });
-            if (order.driverId.isNotEmpty) {
-              _subscribeDriverPresence(order.driverId);
-            }
-          }
-        }
-      } catch (_) {}
-
-      try {
-        final rows = await api.getOrderMessages(orderId);
-        if (mounted) {
-          setState(() {
-            _messages = rows
-                .map((m) => <String, dynamic>{
-                      'sender': m.isFromCustomer ? 'user' : 'driver',
-                      'text': m.message,
-                      'time': _formatTimestamp(m.createdAt, null),
-                    })
-                .toList();
-          });
-        }
-      } catch (_) {}
-    }
-
-    if (Firebase.apps.isEmpty) return;
-    _rtdbCallSub?.cancel();
-    _rtdbCallSub = WebRtcCallService.listenIncomingCalls(
-      orderId: orderId,
-      localRole: 'CUSTOMER',
-      onIncomingCall: (_) async {
-        if (!mounted || _showingIncomingCall) return;
-        _showingIncomingCall = true;
-        try {
-          await VoiceCallOverlay.showIncomingCallDialog(
-            context,
-            orderId: orderId,
-            callerLabel: (_resolvedDriverName ?? '').isNotEmpty
-                ? _resolvedDriverName!
-                : 'Mitra Driver',
-          );
-        } finally {
-          _showingIncomingCall = false;
-        }
-      },
-    );
+  Future<void> _loadTracking(String orderId, int scope) async {
+    _loadingTracking = true;
+    final started = Stopwatch()..start();
     try {
-      _rtdbChatSub = FirebaseDatabase.instance
-          .ref('order_chats/$orderId')
-          .orderByChild('timestamp')
-          .onValue
-          .listen((event) {
-        final raw = event.snapshot.value;
-        if (raw is! Map || !mounted) return;
-        final list = <Map<String, dynamic>>[];
-        raw.forEach((_, v) {
-          if (v is Map) list.add(Map<String, dynamic>.from(v));
+      final raw = await _api.getOrderTracking(orderId);
+      if (!_current(scope)) return;
+      final tracking = ChatTracking.fromMap(raw);
+      if (tracking.orderId != orderId ||
+          tracking.customerId != _api.cachedUserId) {
+        return;
+      }
+      setState(() {
+        if (!_acceptThread(
+          tracking.driverId,
+          tracking.version,
+          tracking.status,
+        )) {
+          return;
+        }
+        if (!_trackableOrder || tracking.driverId.isEmpty || _accessDenied) {
+          return;
+        }
+        final time = tracking.serverTime;
+        final last = _lastServerTime;
+        if (time != null && last != null && !time.isAfter(last)) return;
+        _lastServerTime = time ?? last;
+        _clearPresence();
+        final remaining = tracking.remaining(started.elapsed);
+        if (remaining <= Duration.zero) return;
+        _presence = tracking.presence;
+        _presenceDeadline = DateTime.now().add(remaining);
+        _presenceTimer = Timer(remaining, () {
+          if (_current(scope)) setState(_clearPresence);
         });
-        int resolveOrderMsgEpochMs(Map<String, dynamic> m) {
-          final ts = m['timestamp'];
-          if (ts is num && ts > 0) return ts.toInt();
-          final parsed = DateTime.tryParse((m['created_at'] ?? '').toString());
-          return parsed?.millisecondsSinceEpoch ?? 0;
-        }
-        list.sort((a, b) =>
-            resolveOrderMsgEpochMs(a).compareTo(resolveOrderMsgEpochMs(b)));
-        if (list.isNotEmpty) {
-          setState(() {
-            _messages = list
-                .map((m) => <String, dynamic>{
-                      'sender': (m['sender_role'] ?? '').toString().toUpperCase() ==
-                              'CUSTOMER'
-                          ? 'user'
-                          : 'driver',
-                      'text': (m['message'] ?? m['text'] ?? '').toString(),
-                      'time': _formatTimestamp(
-                        m['created_at']?.toString(),
-                        m['timestamp'] is num ? (m['timestamp'] as num).toInt() : null,
-                      ),
-                    })
-                .toList();
-          });
-        }
       });
-    } catch (_) {}
+    } catch (error) {
+      if (_current(scope) &&
+          error is CustomerApiException &&
+          const {401, 403, 404}.contains(error.statusCode)) {
+        setState(_clearPresence);
+      }
+    } finally {
+      if (_current(scope)) _loadingTracking = false;
+    }
   }
 
-  @override
-  void dispose() {
-    _rtdbChatSub?.cancel();
-    _rtdbDriverPresenceSub?.cancel();
-    _rtdbDriverLocationSub?.cancel();
-    _rtdbCallSub?.cancel();
-    _messageController.dispose();
-    _scrollController.dispose();
-    super.dispose();
+  void _confirm(OrderChatMessage saved) {
+    _confirmed[saved.id] = saved;
+    if (saved.isFromCustomer &&
+        saved.senderId == _api.cachedUserId &&
+        _outgoing[saved.clientMessageId]?.text == saved.message) {
+      _outgoing.remove(saved.clientMessageId);
+    }
   }
 
-  Future<void> _sendMessage([String? customText]) async {
-    final text = customText ?? _messageController.text.trim();
-    if (text.isEmpty) return;
+  Future<void> _submit([String? suggestion]) async {
+    final text = (suggestion ?? _input.text).trim();
+    if (text.isEmpty || text.runes.length > 2000) return;
+    if (widget.isCustomerService) {
+      if (_canAskAi) await _askAi(text);
+      return;
+    }
+    if (!_canSend) return;
+    final id = List.generate(
+      16,
+      (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    _outgoing[id] = _OutgoingMessage(text);
+    _input.clear();
+    unawaited(_deliver(id));
+    _scrollToBottom();
+  }
 
+  Future<void> _deliver(String id) async {
+    final pending = _outgoing[id];
+    final driverId = _driverId;
+    if (!_canSend || pending == null || pending.waiting || driverId == null) {
+      return;
+    }
+    final scope = _scope;
+    setState(() => pending.waiting = true);
+    bool stillPending() => _current(scope) && identical(_outgoing[id], pending);
+    try {
+      final saved = await _api.sendOrderMessage(
+        orderId: widget.orderId!,
+        driverId: driverId,
+        clientMessageId: id,
+        message: pending.text,
+      );
+      if (stillPending()) setState(() => _confirm(saved));
+    } catch (error) {
+      if (!stillPending()) return;
+      if (error is CustomerApiException &&
+          const {401, 403, 404}.contains(error.statusCode)) {
+        setState(() {
+          _accessDenied = true;
+          _clearThread();
+          _chatNotice = 'Chat pesanan tidak dapat diakses.';
+        });
+      } else {
+        setState(() => pending.waiting = false);
+      }
+      if (error is CustomerApiException && error.statusCode == 409) _poll();
+    }
+  }
+
+  Future<void> _askAi(String text) async {
+    final scope = _scope;
     setState(() {
-      _messages.add({
+      _lastQuestion = text;
+      _supportMessages.add({
         'sender': 'user',
         'text': text,
         'time': 'Sekarang',
       });
-      _messageController.clear();
+      _input.clear();
+      _aiNotice = null;
+      _waitingForAi = true;
     });
-
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
+    _scrollToBottom();
+    try {
+      final reply = await _api.aiChat(
+        sessionId: 'cs_${_api.cachedUserId}',
+        message: text,
+      );
+      if (!_current(scope)) return;
+      setState(
+        () => _supportMessages.add({
+          'sender': 'ai',
+          'text': reply,
+          'time': 'Asisten AI',
+        }),
+      );
+    } catch (_) {
+      if (_current(scope)) {
+        setState(
+          () => _aiNotice = 'Asisten AI tidak tersedia. Buat tiket bantuan agar tim RideOn bisa menanggapi.',
         );
       }
-    });
-
-    if (!widget.isCustomerService &&
-        widget.orderId != null &&
-        widget.orderId!.isNotEmpty &&
-        CustomerApiService().hasSession &&
-        !CustomerApiService.enableLocalFallback) {
-      CustomerApiService()
-          .sendOrderMessage(orderId: widget.orderId!, message: text)
-          .catchError((_) => OrderChatMessage(senderRole: 'CUSTOMER', message: text));
-      return;
-    }
-
-    if (widget.isCustomerService &&
-        CustomerApiService().hasSession &&
-        !CustomerApiService.enableLocalFallback) {
-      setState(() => _isWaitingAiReply = true);
-      final api = CustomerApiService();
-      try {
-        final reply = await api.aiChat(
-          sessionId: 'cs_${api.cachedUserId ?? 'guest'}',
-          message: text,
-        );
-        if (!mounted) return;
-        setState(() {
-          _isWaitingAiReply = false;
-          _messages.add({
-            'sender': 'driver',
-            'text': reply.isNotEmpty
-                ? reply
-                : 'Baik kak, permintaan sudah kami catat. Ada detail order lagi?',
-            'time': 'Sekarang',
-          });
-        });
-      } catch (e) {
-        if (!mounted) return;
-        setState(() {
-          _isWaitingAiReply = false;
-          _messages.add({
-            'sender': 'driver',
-            'text':
-                'Asisten AI sedang sibuk. Kakak bisa tekan "Eskalasi ke Admin CS" untuk membuat tiket bantuan.',
-            'time': 'Sekarang',
-          });
-        });
-      }
-      if (mounted && _scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent + 120,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
+    } finally {
+      if (_current(scope)) {
+        setState(() => _waitingForAi = false);
+        _scrollToBottom();
       }
     }
   }
 
-  Future<void> _escalateSupportTicket() async {
-    if (_isEscalatingTicket) return;
-    setState(() => _isEscalatingTicket = true);
-    final lastUserMsg = _messages.lastWhere(
-      (m) => m['sender'] == 'user',
-      orElse: () => {'text': 'Butuh bantuan Customer Service melalui chat app'},
-    )['text'].toString();
+  Future<void> _createTicket() async {
+    if (_creatingTicket || !_api.hasSession) return;
+    final scope = _scope;
+    final draft = _input.text.trim();
+    final text = draft.isNotEmpty ? draft : _lastQuestion;
+    if (text == null) {
+      setState(() => _ticketNotice = 'Tulis kendala Anda untuk membuat tiket.');
+      return;
+    }
+    setState(() {
+      _creatingTicket = true;
+      _ticketNotice = null;
+    });
     try {
-      await CustomerApiService().createSupportTicket(
+      final ticket = await _api.createSupportTicket(
         orderId: widget.orderId,
         subject: 'Bantuan CS In-App',
-        bodyText: lastUserMsg,
+        bodyText: text,
       );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Tiket eskalasi ke Admin CS berhasil dibuat!'),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal membuat tiket CS: $e')),
-      );
+      if (!_current(scope)) return;
+      final status = ticketStatusLabel(ticket['status']);
+      setState(() {
+        if (draft.isNotEmpty && _input.text.trim() == draft) _input.clear();
+        if (_lastQuestion == text) _lastQuestion = null;
+        _ticketNotice =
+            'Tiket #${ticket['id']} tersimpan ($status). Cek balasan di Tiket saya.';
+      });
+    } catch (_) {
+      if (_current(scope)) {
+        setState(
+          () => _ticketNotice = 'Tiket belum terkonfirmasi. Periksa Tiket saya sebelum mencoba lagi.',
+        );
+      }
     } finally {
-      if (mounted) setState(() => _isEscalatingTicket = false);
+      if (_current(scope)) setState(() => _creatingTicket = false);
     }
+  }
+
+  void _loadTickets() {
+    if (!_api.hasSession) return;
+    final request = _fetchTickets();
+    setState(() {
+      _tickets = request;
+    });
+  }
+
+  Future<List<Map<String, dynamic>>?> _fetchTickets() async {
+    try {
+      return await _api.getSupportTickets();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _scrollToBottom() {
+    final scope = _scope;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_current(scope) && _scroll.hasClients) {
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   void _showCallModal() {
-    if (!_canCallDriver) return;
-    showGeneralDialog(
+    if (!_canCall) return;
+    final scope = _scope;
+    final driver = _driverId;
+    showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'VoiceCall',
       barrierColor: Colors.black.withValues(alpha: 0.35),
       transitionDuration: const Duration(milliseconds: 300),
-      pageBuilder: (dialogContext, anim1, anim2) {
+      pageBuilder: (_, _, _) {
+        if (!_current(scope) || driver != _driverId || !_canCall) {
+          return const AlertDialog(content: Text('Panggilan tidak tersedia.'));
+        }
         return VoiceCallOverlay(
           orderId: widget.orderId,
-          peerName: (_resolvedDriverName ?? '').isNotEmpty
-              ? '${_resolvedDriverName!} (Driver)'
-              : null,
-          peerAvatarUrl: _resolvedDriverAvatarUrl,
+          peerName: _peerName,
+          peerAvatarUrl: _verifiedPeer ? widget.driverAvatarUrl : null,
         );
       },
     );
   }
 
+  String? get _peerName => _verifiedPeer && (widget.driverName ?? '').isNotEmpty
+      ? '${widget.driverName} (Driver)'
+      : null;
+
+  void _back() {
+    if (widget.showBackButton) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _showDetail = false;
+        _resetScope();
+      });
+      _start();
+    }
+  }
+
+  @override
+  void dispose() {
+    _api.sessionChanges.removeListener(_onSessionChange);
+    _pollTimer?.cancel();
+    _presenceTimer?.cancel();
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Widget _buildInbox() => ChatInboxView(
+    onBack: widget.onBack,
+    driverOrders: _inbox,
+    isLoading: _loadingInbox,
+    onOpenOrderConversation: (order) => _open(
+      ChatScreen(
+        showBackButton: true,
+        orderId: order.id,
+        driverId: order.driverId,
+        driverName: order.driverName,
+        driverAvatarUrl: order.driverAvatarUrl,
+        driverVehicleInfo: [
+          order.driverVehicleBrand,
+          order.driverPlate,
+        ].where((s) => s.isNotEmpty).join(' • '),
+      ),
+    ),
+    onOpenConversation: () =>
+        _open(ChatScreen(showBackButton: true, orderId: widget.orderId)),
+    onOpenCustomerService: () => _open(
+      ChatScreen(
+        showBackButton: true,
+        isCustomerService: true,
+        orderId: widget.orderId,
+      ),
+    ),
+  );
+
+  void _open(ChatScreen screen) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => screen));
+
+  static String _formatTime(DateTime date) {
+    final local = date.toLocal();
+    return '${local.hour.toString().padLeft(2, '0')}.${local.minute.toString().padLeft(2, '0')}';
+  }
+
+  List<Widget> _buildMessages() {
+    if (widget.isCustomerService) {
+      return _supportMessages.map((m) => MessageBubble(msg: m)).toList();
+    }
+    if (_preview) {
+      return const [
+        MessageBubble(
+          msg: {
+            'sender': 'driver',
+            'text': 'Halo bu, saya sudah sampai di pasar.',
+            'time': '10.11',
+          },
+        ),
+      ];
+    }
+    final confirmed = _confirmed.values.toList()
+      ..sort((a, b) {
+        final byDate = a.createdAt.compareTo(b.createdAt);
+        return byDate != 0 ? byDate : a.id.compareTo(b.id);
+      });
+    return [
+      for (final m in confirmed)
+        MessageBubble(
+          key: ValueKey(m.id),
+          msg: {
+            'sender': m.isFromCustomer ? 'user' : 'driver',
+            'text': m.message,
+            'time': _formatTime(m.createdAt),
+          },
+          deliveryStatus: m.isFromCustomer ? 'Terkirim' : null,
+        ),
+      for (final entry in _outgoing.entries)
+        MessageBubble(
+          key: ValueKey(entry.key),
+          msg: {'sender': 'user', 'text': entry.value.text, 'time': ''},
+          deliveryStatus: entry.value.waiting ? 'Menunggu…' : 'Gagal dikirim',
+          onRetry: !entry.value.waiting && _canSend
+              ? () => _deliver(entry.key)
+              : null,
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!_showDetail) {
-      return ChatInboxView(
-        onBack: widget.onBack,
-        driverOrders: _inboxDriverOrders,
-        isLoading: _isLoadingInbox,
-        onOpenOrderConversation: (order) {
-          final vehicleParts = <String>[
-            if (order.driverVehicleBrand.isNotEmpty) order.driverVehicleBrand,
-            if (order.driverPlate.isNotEmpty) order.driverPlate,
-          ];
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (context) => ChatScreen(
-                showBackButton: true,
-                initialShowDetail: true,
-                orderId: order.id,
-                driverId: order.driverId,
-                driverName: order.driverName,
-                driverAvatarUrl: order.driverAvatarUrl,
-                driverVehicleInfo: vehicleParts.join(' • '),
-                orderStatus: order.status,
-              ),
-            ),
-          );
-        },
-        onOpenConversation: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (context) => ChatScreen(
-                showBackButton: true,
-                initialShowDetail: true,
-                orderId: widget.orderId,
-              ),
-            ),
-          );
-        },
-        onOpenCustomerService: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (context) => ChatScreen(
-                showBackButton: true,
-                initialShowDetail: true,
-                isCustomerService: true,
-                orderId: widget.orderId,
-              ),
-            ),
-          );
-        },
+    if (!_showDetail) return _buildInbox();
+    final tickets = _tickets;
+    if (tickets != null && _api.hasSession) {
+      return SupportTicketHistory(
+        tickets: tickets,
+        onBack: () => setState(() => _tickets = null),
+        onReload: _loadTickets,
       );
     }
-
-    final String? driverSubtitle = widget.isCustomerService
+    final support = widget.isCustomerService;
+    final isOnline = _effectivePresence == ChatPresence.online;
+    final vehicle = _verifiedPeer ? widget.driverVehicleInfo ?? '' : '';
+    final subtitle = support || _preview
         ? null
-        : (CustomerApiService.enableLocalFallback
-            ? null
-            : (_isOrderClosed
-                ? 'Pesanan Selesai'
-                : (_isDriverOnline
-                    ? ((_resolvedDriverVehicleInfo ?? '').isNotEmpty
-                        ? 'Online • $_resolvedDriverVehicleInfo'
-                        : 'Online')
-                    : 'Offline')));
-
+        : switch (_orderStatus) {
+            'CANCELLED' => 'Pesanan dibatalkan',
+            'COMPLETED' || 'TALANGAN_CLAIMED' => 'Pesanan selesai',
+            _ => switch (_effectivePresence) {
+              ChatPresence.online =>
+                vehicle.isEmpty ? 'Online' : 'Online • $vehicle',
+              ChatPresence.offline => 'Offline',
+              ChatPresence.unknown => 'Status driver tidak diketahui',
+            },
+          };
+    final notice = support ? _aiNotice : _chatNotice ?? _unavailableNotice;
+    final enabled = support ? _canAskAi : _canSend;
+    final replies = support
+        ? const [
+            'Kendala Pesanan',
+            'Bantuan Akun',
+            'Metode Pembayaran',
+            'Hubungi Tim Teknis',
+          ]
+        : _preview
+        ? const [
+            'Boleh mas, sekalian aja',
+            'Makasih ya mas',
+            'Segera meluncur ya mas',
+          ]
+        : const [
+            'Sudah di titik jemput',
+            'Mohon ditunggu sebentar',
+            'Terima kasih kak',
+          ];
     return Scaffold(
       backgroundColor: Colors.white,
       body: Column(
         children: [
           ConversationHeader(
-            isCustomerService: widget.isCustomerService,
-            customTitle: !widget.isCustomerService &&
-                    (_resolvedDriverName ?? '').isNotEmpty
-                ? '${_resolvedDriverName!} (Driver)'
-                : null,
-            customSubtitle: driverSubtitle,
-            avatarUrl: _resolvedDriverAvatarUrl,
-            isOnline: widget.isCustomerService ? true : _isDriverOnline,
-            canCall: _canCallDriver,
-            onBack: () {
-              if (widget.showBackButton) {
-                Navigator.of(context).pop();
-              } else {
-                setState(() {
-                  _showDetail = false;
-                });
-                _loadLiveInboxOrders();
-              }
-            },
+            isCustomerService: support,
+            customTitle: _peerName,
+            customSubtitle: subtitle,
+            avatarUrl: _verifiedPeer ? widget.driverAvatarUrl : null,
+            isOnline: isOnline || _preview,
+            canCall: _canCall,
+            onBack: _back,
             onCall: _showCallModal,
           ),
           Expanded(
             child: ListView(
-              controller: _scrollController,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               children: [
-                // 'Hari Ini' Date Pill
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 4),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF6B48FC),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      'Hari Ini',
-                      style: GoogleFonts.roboto(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-
-                // Messages list
-                ..._messages.map((msg) => MessageBubble(msg: msg)),
-                if (_isWaitingAiReply)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Text(
-                      'CS AI sedang mengetik...',
-                      style: GoogleFonts.roboto(
-                        fontSize: 11,
-                        fontStyle: FontStyle.italic,
-                        color: const Color(0xFF6B6680),
-                      ),
-                    ),
-                  ),
+                ..._buildMessages(),
+                if (_waitingForAi)
+                  const Center(child: Text('Menunggu jawaban asisten AI…')),
               ],
             ),
           ),
-
-          if (widget.isCustomerService &&
-              CustomerApiService().hasSession &&
-              !CustomerApiService.enableLocalFallback)
+          if (notice != null)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: ActionChip(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(notice),
+            ),
+          if (support && _api.hasSession) ...[
+            if (_ticketNotice != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(_ticketNotice!),
+              ),
+            Wrap(
+              spacing: 8,
+              children: [
+                ActionChip(
                   key: const ValueKey('btn_escalate_cs_ticket'),
-                  onPressed:
-                      _isEscalatingTicket ? null : _escalateSupportTicket,
-                  avatar: const Icon(
-                    Icons.support_agent_rounded,
-                    size: 16,
-                    color: Color(0xFF6B48FC),
-                  ),
+                  onPressed: _creatingTicket ? null : _createTicket,
                   label: Text(
-                    _isEscalatingTicket
-                        ? 'Membuat Tiket...'
-                        : 'Eskalasi ke Admin CS',
-                    style: GoogleFonts.roboto(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF6B48FC),
-                    ),
+                    _creatingTicket ? 'Membuat tiket…' : 'Buat tiket bantuan',
                   ),
                 ),
-              ),
+                TextButton(
+                  onPressed: _loadTickets,
+                  child: const Text('Tiket saya'),
+                ),
+              ],
             ),
-
-          // Quick replies
+          ],
           QuickRepliesBar(
-            quickReplies: _quickReplies,
-            onSelectReply: _sendMessage,
+            quickReplies: replies,
+            onSelectReply: _submit,
+            enabled: enabled || _preview,
           ),
-
-          // Message input bar
           ChatInputBar(
-            controller: _messageController,
-            hintText: widget.isCustomerService
-                ? 'Ketik pesan untuk Customer Service...'
+            controller: _input,
+            enabled: enabled || _preview || (support && _api.hasSession),
+            hintText: support
+                ? 'Jelaskan kendala Anda…'
                 : 'Ketik pesan untuk driver...',
-            onSend: _sendMessage,
+            onSend: _submit,
           ),
         ],
       ),
     );
+  }
+
+  String? get _unavailableNotice {
+    if (_preview) return null;
+    if (!_api.hasSession) return 'Masuk untuk mengakses chat.';
+    if ((widget.orderId ?? '').isEmpty) return 'Buka chat dari pesanan Anda.';
+    if (_closed) return 'Chat hanya dapat dibaca.';
+    if (_driverId == '') return 'Belum ada driver untuk pesanan ini.';
+    if (_driverId == null || !_serverCanSend) return 'Menunggu chat pesanan…';
+    return null;
   }
 }

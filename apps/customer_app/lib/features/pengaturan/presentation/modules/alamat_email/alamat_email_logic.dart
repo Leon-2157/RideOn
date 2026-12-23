@@ -1,123 +1,79 @@
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:rideon/core/services/customer_api_service.dart';
-import 'package:rideon/features/auth/data/auth_service.dart';
+import 'package:rideon/core/models/customer_models.dart';
+import 'package:rideon/core/services/customer_policy.dart';
 import 'package:rideon/features/auth/data/email_otp_service.dart';
 
-/// Business logic for Alamat Email update/addition flow
+import '../shared/settings_session.dart';
+
 class AlamatEmailLogic {
-  final AuthService authService;
-  final EmailOtpService emailOtpService;
+  AlamatEmailLogic(this._session, this._emailOtpService);
 
-  AlamatEmailLogic({
-    AuthService? authService,
-    EmailOtpService? emailOtpService,
-  })  : authService = authService ?? AuthService(),
-        emailOtpService = emailOtpService ?? EmailOtpService();
+  final SettingsSession _session;
+  final EmailOtpService _emailOtpService;
+  static const _purpose = 'UPDATE_CONTACT';
 
-  Future<String> validateAndAuthenticate({
-    required String password,
-    required String rawOldEmail,
-    required String rawNewEmail,
-    required String currentEmail,
-    required bool hasCurrentEmail,
-    required String userPhone,
-  }) async {
-    if (password.isEmpty) {
+  String validate({
+    required String? password,
+    required String oldEmail,
+    required String newEmail,
+    required String? currentEmail,
+  }) {
+    if (password != null && password.trim().isEmpty) {
       throw 'Masukkan kata sandi akun untuk konfirmasi keamanan.';
     }
-
-    if (hasCurrentEmail) {
-      if (rawOldEmail.isEmpty) {
-        throw 'Masukkan alamat email lama akun Anda.';
-      }
-
-      final registeredClean = currentEmail.trim().toLowerCase();
-      if (rawOldEmail != registeredClean) {
+    final target = newEmail.trim().toLowerCase();
+    if (currentEmail != null) {
+      final previous = oldEmail.trim().toLowerCase();
+      if (previous.isEmpty) throw 'Masukkan alamat email lama akun Anda.';
+      if (previous != currentEmail.trim().toLowerCase()) {
         throw 'Alamat email lama yang Anda masukkan tidak sesuai dengan akun ini.';
       }
-
-      if (rawNewEmail.isEmpty) {
-        throw 'Masukkan alamat email baru Anda.';
-      }
-
-      if (rawNewEmail == rawOldEmail) {
+      if (target.isEmpty) throw 'Masukkan alamat email baru Anda.';
+      if (target == previous) {
         throw 'Alamat email baru tidak boleh sama dengan email lama.';
       }
-    } else {
-      if (rawNewEmail.isEmpty) {
-        throw 'Masukkan alamat email aktif Anda.';
-      }
+    } else if (target.isEmpty) {
+      throw 'Masukkan alamat email aktif Anda.';
     }
-
-    final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-    if (!emailRegex.hasMatch(rawNewEmail)) {
+    if (!isValidCustomerEmail(target)) {
       throw 'Format alamat email tidak valid (contoh: user@gmail.com).';
     }
-
-    final api = CustomerApiService();
-    if (api.hasSession) {
-      final verified = await api.verifyPassword(password);
-      if (!verified) {
-        throw 'Kata sandi akun yang Anda masukkan salah.';
-      }
-    } else {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) {
-        throw 'Sesi login tidak aktif. Silakan masuk kembali.';
-      }
-
-      String authEmail = user.email ?? '';
-      if (authEmail.isEmpty) {
-        final cleanDigits = userPhone.replaceAll(RegExp(r'\D'), '');
-        authEmail = '$cleanDigits@rideon.id';
-      }
-
-      final credential = EmailAuthProvider.credential(
-        email: authEmail,
-        password: password,
-      );
-
-      try {
-        await user.reauthenticateWithCredential(credential);
-      } on FirebaseAuthException catch (e) {
-        if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-          throw 'Kata sandi akun yang Anda masukkan salah.';
-        } else if (e.code == 'too-many-requests') {
-          throw 'Terlalu banyak percobaan. Silakan coba lagi beberapa saat.';
-        } else {
-          throw e.message ?? 'Verifikasi kata sandi akun gagal.';
-        }
-      }
-    }
-
-    final isUsed = await authService.isEmailRegistered(rawNewEmail);
-    if (isUsed) {
-      throw 'Alamat email $rawNewEmail sudah terdaftar pada akun lain.';
-    }
-
-    return rawNewEmail;
+    return target;
   }
 
-  Future<EmailOtpSendResult> sendOtp(String targetEmail) async {
-    return await emailOtpService.sendOtp(targetEmail);
+  Future<EmailOtpSendResult> sendOtp(String target, {String? password}) async {
+    final api = _session.requireActive();
+    if (password != null && !await api.verifyPassword(password)) {
+      throw 'Kata sandi akun yang Anda masukkan salah.';
+    }
+    _session.requireActive();
+    final result = await _emailOtpService.sendOtp(target, purpose: _purpose);
+    _session.requireActive();
+    return result;
   }
 
-  Future<void> verifyOtpAndSave({
-    required String targetEmail,
+  Future<CustomerUser?> verifyOtpAndSave({
+    required String target,
     required String code,
+    required String? password,
+    required bool Function() canSave,
   }) async {
-    if (code.length < 6) {
-      throw 'Masukkan 6 digit kode OTP verifikasi.';
+    _session.requireActive();
+    final result = await _emailOtpService.verifyOtp(
+      target,
+      code,
+      purpose: _purpose,
+    );
+    if (!canSave()) return null;
+    final api = _session.requireActive();
+    if (!result.success) throw 'Kode OTP salah atau telah kedaluwarsa.';
+    final user = await api.updateProfile(
+      email: target,
+      currentPassword: password,
+    );
+    _session.requireActive();
+    if (!user.emailVerified || user.email.trim().toLowerCase() != target) {
+      throw 'Alamat email belum terverifikasi. Silakan coba lagi.';
     }
-
-    final verifyResult = await emailOtpService.verifyOtp(targetEmail, code);
-    if (!verifyResult.success) {
-      throw verifyResult.error ?? 'Kode OTP salah atau telah kedaluwarsa.';
-    }
-
-    final api = CustomerApiService();
-    if (api.hasSession) {
-      await api.updateProfile(email: targetEmail);
-    }
+    return user;
   }
 }

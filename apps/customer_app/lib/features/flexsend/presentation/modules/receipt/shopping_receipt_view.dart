@@ -1,18 +1,13 @@
-import 'dart:async';
-
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/private_media_image.dart';
 
 import '../header/flexsend_header.dart';
 import '../models/flexsend_item_model.dart';
 import '../tracking/driver_card_widget.dart';
 import 'shopping_completion_dialog.dart';
 import 'shopping_items_breakdown_card.dart';
-import 'shopping_qris_section.dart';
 
 class ShoppingReceiptView extends StatefulWidget {
   final List<FlexSendLocation> locations;
@@ -36,6 +31,8 @@ class ShoppingReceiptView extends StatefulWidget {
   final String? orderStatus;
   final int? talanganActualOverride;
   final int? parkingFeeOverride;
+  final String receiptPhotoUrl;
+  final String parkingPhotoUrl;
   final VoidCallback onFinish;
 
   const ShoppingReceiptView({
@@ -61,6 +58,8 @@ class ShoppingReceiptView extends StatefulWidget {
     this.orderStatus,
     this.talanganActualOverride,
     this.parkingFeeOverride,
+    this.receiptPhotoUrl = '',
+    this.parkingPhotoUrl = '',
     required this.onFinish,
   });
 
@@ -69,15 +68,6 @@ class ShoppingReceiptView extends StatefulWidget {
 }
 
 class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
-  String? _selectedPaymentMethod;
-  bool _isQrScannedAndPaid = false;
-  Timer? _qrVerificationTimer;
-  Timer? _qrisPollTimer;
-  StreamSubscription<DatabaseEvent>? _rtdbSub;
-  QrisPaymentResult? _qrisPayment;
-  bool _isCheckingQris = false;
-  String? _qrisError;
-
   late final Map<int, int> _driverActualReceiptPrices;
 
   @override
@@ -96,16 +86,8 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
     }
   }
 
-  @override
-  void dispose() {
-    _qrVerificationTimer?.cancel();
-    _qrisPollTimer?.cancel();
-    _rtdbSub?.cancel();
-    super.dispose();
-  }
-
   int get _actualTotalTalangan {
-    if ((widget.talanganActualOverride ?? 0) > 0) {
+    if (widget.talanganActualOverride != null) {
       return widget.talanganActualOverride!;
     }
     if (widget.locations.isEmpty) {
@@ -113,8 +95,10 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
           ? 35000
           : widget.totalTalangan;
     }
-    final sum =
-        _driverActualReceiptPrices.values.fold(0, (acc, val) => acc + val);
+    final sum = _driverActualReceiptPrices.values.fold(
+      0,
+      (acc, val) => acc + val,
+    );
     if (sum == 0 && widget.totalTalangan > 0) {
       return widget.totalTalangan;
     }
@@ -143,89 +127,46 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
     return gross < 0 ? 0 : gross;
   }
 
-  Future<void> _prepareLiveQris() async {
-    final oid = widget.orderId ?? '';
-    if (oid.isEmpty) return;
-    setState(() => _qrisError = null);
-    try {
-      final res = await CustomerApiService().generateOrderQris(
-        orderId: oid,
-        baseAmount: _actualGrandTotal,
-      );
-      if (!mounted) return;
-      setState(() {
-        _qrisPayment = res;
-        _isQrScannedAndPaid = res.isPaid;
-      });
-      if (Firebase.apps.isNotEmpty) {
-        _rtdbSub?.cancel();
-        _rtdbSub = FirebaseDatabase.instance
-            .ref('live_orders/$oid')
-            .onValue
-            .listen((event) {
-          final raw = event.snapshot.value;
-          if (raw is Map && mounted) {
-            final pay = (raw['payment_status'] ?? '').toString().toUpperCase();
-            if (pay == 'PAID' || pay == 'SETTLEMENT') {
-              _qrisPollTimer?.cancel();
-              setState(() => _isQrScannedAndPaid = true);
-            }
-          }
-        }, onError: (_) {});
-      }
-      _qrisPollTimer?.cancel();
-      _qrisPollTimer = Timer.periodic(
-        const Duration(seconds: 5),
-        (_) => _checkLiveQris(silent: true),
-      );
-    } catch (e) {
-      if (mounted) {
-        setState(() => _qrisError = e.toString());
-      }
-    }
-  }
-
-  Future<void> _checkLiveQris({bool silent = false}) async {
-    final ref = _qrisPayment?.referenceId ?? '';
-    if (ref.isEmpty) return;
-    if (!silent && mounted) setState(() => _isCheckingQris = true);
-    try {
-      final res = await CustomerApiService().getQrisStatus(ref);
-      if (!mounted) return;
-      setState(() {
-        _qrisPayment = res;
-        _isCheckingQris = false;
-        if (res.isPaid) {
-          _isQrScannedAndPaid = true;
-          _qrisPollTimer?.cancel();
-        }
-      });
-      if (!silent && !res.isPaid) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Status QRIS: ${res.status}. Transfer tepat Rp ${_formatRupiah(res.payableAmount)}.',
+  Widget _proofLink(String title, String reference, IconData icon) {
+    return TextButton.icon(
+      onPressed: () => showDialog<void>(
+        context: context,
+        builder: (_) => Dialog.fullscreen(
+          child: Scaffold(
+            appBar: AppBar(title: Text(title), leading: const CloseButton()),
+            body: SafeArea(
+              child: Center(
+                child: PrivateMediaImage(
+                  reference: reference,
+                  fallback: const Text('Bukti tidak dapat dimuat.'),
+                  loading: const CircularProgressIndicator(),
+                  width: double.infinity,
+                  height: double.infinity,
+                ),
+              ),
             ),
           ),
-        );
-      }
-    } catch (_) {
-      if (mounted) setState(() => _isCheckingQris = false);
-    }
-  }
-
-  String _formatRupiah(int amount) {
-    return amount.toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]}.',
-        );
+        ),
+      ),
+      icon: Icon(icon),
+      label: Text('Lihat $title'),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool canCompletePayment = _selectedPaymentMethod == 'tunai' ||
-        (_selectedPaymentMethod == 'qris' && _isQrScannedAndPaid);
-
+    final api = CustomerApiService();
+    final orderId = widget.orderId;
+    final canOpenCompletion =
+        api.hasSession &&
+        !CustomerApiService.enableLocalFallback &&
+        widget.orderStatus == 'COMPLETED' &&
+        orderId != null &&
+        orderId.isNotEmpty;
+    final hasReceipt =
+        api.resolvePrivateMediaUri(widget.receiptPhotoUrl) != null;
+    final hasParkingProof =
+        api.resolvePrivateMediaUri(widget.parkingPhotoUrl) != null;
     return Scaffold(
       backgroundColor: const Color(0xFFF7F5FF),
       body: Column(
@@ -272,20 +213,40 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
                                   color: const Color(0xFF17152B),
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Driver telah melampirkan nota struk fisik pembelian',
-                                style: GoogleFonts.roboto(
-                                  fontSize: 10.5,
-                                  color: const Color(0xFF6B6680),
+                              if (hasReceipt) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Driver telah melampirkan nota struk fisik pembelian',
+                                  style: GoogleFonts.roboto(
+                                    fontSize: 10.5,
+                                    color: const Color(0xFF6B6680),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                         ),
                       ],
                     ),
                   ),
+                  if (hasReceipt || hasParkingProof)
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        if (hasReceipt)
+                          _proofLink(
+                            'nota belanja',
+                            widget.receiptPhotoUrl,
+                            Icons.receipt_long_outlined,
+                          ),
+                        if (hasParkingProof)
+                          _proofLink(
+                            'bukti parkir',
+                            widget.parkingPhotoUrl,
+                            Icons.local_parking_outlined,
+                          ),
+                      ],
+                    ),
                   const SizedBox(height: 12),
                   DriverCardWidget(
                     orderId: widget.orderId,
@@ -321,107 +282,32 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
                     actualGrandTotal: _actualGrandTotal,
                   ),
                   const SizedBox(height: 16),
-                  ShoppingPaymentMethodSection(
-                    selectedPaymentMethod: _selectedPaymentMethod,
-                    isQrScannedAndPaid: _isQrScannedAndPaid,
-                    isCheckingQris: _isCheckingQris,
-                    driverName: widget.driverName,
-                    qrisPayment: _qrisPayment,
-                    qrisError: _qrisError,
-                    actualGrandTotal: _actualGrandTotal,
-                    onSelectTunai: () {
-                      _qrVerificationTimer?.cancel();
-                      setState(() => _selectedPaymentMethod = 'tunai');
-                    },
-                    onSelectQris: () {
-                      _qrVerificationTimer?.cancel();
-                      _qrisPollTimer?.cancel();
-                      _rtdbSub?.cancel();
-                      setState(() {
-                        _selectedPaymentMethod = 'qris';
-                        _isQrScannedAndPaid = false;
-                      });
-                      if (!CustomerApiService.enableLocalFallback) {
-                        if ((widget.orderId ?? '').isNotEmpty &&
-                            CustomerApiService().hasSession) {
-                          _prepareLiveQris();
-                        } else {
-                          setState(() {
-                            _qrisError =
-                                'Order belum terdaftar di server untuk membuat QRIS.';
-                          });
-                        }
-                      } else {
-                        _qrVerificationTimer =
-                            Timer(const Duration(seconds: 5), () {
-                          if (mounted && _selectedPaymentMethod == 'qris') {
-                            setState(() => _isQrScannedAndPaid = true);
-                          }
-                        });
-                      }
-                    },
-                    onCheckLiveQris: () => _checkLiveQris(silent: false),
-                    onCancelQrisToTunai: () {
-                      _qrVerificationTimer?.cancel();
-                      _qrisPollTimer?.cancel();
-                      setState(() => _selectedPaymentMethod = 'tunai');
-                    },
+                  const Text(
+                    'FlexSend hanya mendukung tunai. Nota ini bukan bukti pembayaran.',
                   ),
-                  const SizedBox(height: 20),
-                  Center(
-                    child: SizedBox(
-                      width: 250,
-                      height: 46,
-                      child: ElevatedButton(
-                        key: const Key('btn_pembayaran_selesai'),
-                        onPressed: canCompletePayment
-                            ? () => showFlexSendCompletionDialog(
-                                  context,
-                                  locations: widget.locations,
-                                  orderId: widget.orderId,
-                                  orderCode: widget.orderCode,
-                                  driverName: widget.driverName,
-                                  driverPlate: widget.driverPlate,
-                                  selectedPaymentMethod:
-                                      _selectedPaymentMethod,
-                                  actualGrandTotal: _actualGrandTotal,
-                                  onFinish: widget.onFinish,
-                                )
-                            : null,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF17152B),
-                          disabledBackgroundColor: const Color(0xFFCCC8E0),
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              canCompletePayment
-                                  ? Icons.check_circle_rounded
-                                  : Icons.lock_outline_rounded,
-                              size: 18,
-                              color: Colors.white,
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                'Pembayaran Selesai',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                  TextButton(
+                    onPressed: canOpenCompletion
+                        ? () => showFlexSendCompletionDialog(
+                            context,
+                            locations: widget.locations,
+                            orderId: orderId,
+                            orderCode: widget.orderCode,
+                            driverName: widget.driverName,
+                            driverPlate: widget.driverPlate,
+                            actualGrandTotal: _actualGrandTotal,
+                            onFinish: () {
+                              if (mounted &&
+                                  widget.orderId == orderId &&
+                                  widget.orderStatus == 'COMPLETED') {
+                                widget.onFinish();
+                              }
+                            },
+                          )
+                        : widget.onFinish,
+                    child: Text(
+                      canOpenCompletion
+                          ? 'Lihat ringkasan selesai'
+                          : 'Tutup rincian',
                     ),
                   ),
                   const SizedBox(height: 24),

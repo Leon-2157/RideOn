@@ -1,26 +1,26 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import '../../../../core/services/customer_api_service.dart';
 
 /// Dialog Menunggu Verifikasi Email dari Gmail (Auto-reload Polling 3 Detik)
 class EmailVerificationDialog extends StatefulWidget {
   final String newEmail;
-  final String? password;
   final Duration pollInterval;
-  final Future<bool> Function()? onCheckVerification;
+
+  /// Returns true only after the caller has verified and saved the change.
+  final Future<bool> Function() onCheckVerification;
 
   const EmailVerificationDialog({
     super.key,
     required this.newEmail,
-    this.password,
     this.pollInterval = const Duration(seconds: 3),
-    this.onCheckVerification,
+    required this.onCheckVerification,
   });
 
   @override
-  State<EmailVerificationDialog> createState() => _EmailVerificationDialogState();
+  State<EmailVerificationDialog> createState() =>
+      _EmailVerificationDialogState();
 }
 
 class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
@@ -34,78 +34,26 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
     _startPolling();
   }
 
-  Future<bool> _checkAndSave({bool isManual = false}) async {
-    bool isVerified = false;
-
-    if (widget.onCheckVerification != null) {
-      isVerified = await widget.onCheckVerification!();
-    } else {
-      final currentUser = FirebaseAuth.instance.currentUser;
-      if (currentUser == null) return false;
-
-      final targetEmailClean = widget.newEmail.trim().toLowerCase();
-
-      // 1. Coba reload session dengan token baru
-      try {
-        await currentUser.getIdToken(true);
-        await currentUser.reload();
-      } catch (_) {}
-
-      final refreshedUser = FirebaseAuth.instance.currentUser;
-      final currentAuthEmail = refreshedUser?.email?.trim().toLowerCase();
-
-      if (refreshedUser != null &&
-          currentAuthEmail == targetEmailClean &&
-          refreshedUser.emailVerified == true) {
-        isVerified = true;
-      }
-
-      // 2. Fallback Re-auth: HANYA saat user menekan tombol secara manual!
-      // Mencegah spam signInWithPassword berulang-ulang di background timer yang memicu Recaptcha rate-limit.
-      if (!isVerified && isManual && widget.password != null && widget.password!.isNotEmpty) {
-        try {
-          final cred = await FirebaseAuth.instance.signInWithEmailAndPassword(
-            email: targetEmailClean,
-            password: widget.password!,
-          );
-          if (cred.user != null) {
-            isVerified = true;
-          }
-        } catch (_) {}
-      }
-    }
-
-    if (isVerified) {
-      _timer?.cancel();
-
-      try {
-        final api = CustomerApiService();
-        if (api.hasSession) {
-          await api.updateProfile(email: widget.newEmail);
-        }
-      } catch (e) {
-        debugPrint('API profile email update error in dialog: $e');
-      }
-
-      if (mounted) {
+  Future<bool> _checkVerification() async {
+    if (_isChecking || !mounted) return false;
+    _isChecking = true;
+    try {
+      final verified = await widget.onCheckVerification();
+      if (verified && mounted) {
+        _timer?.cancel();
         Navigator.of(context).pop(true);
       }
-      return true;
+      return verified;
+    } catch (_) {
+      return false;
+    } finally {
+      _isChecking = false;
     }
-    return false;
   }
 
   void _startPolling() {
-    _timer = Timer.periodic(widget.pollInterval, (timer) async {
-      if (_isChecking) return;
-      _isChecking = true;
-      try {
-        await _checkAndSave();
-      } catch (e) {
-        debugPrint('Email verification polling error: $e');
-      } finally {
-        _isChecking = false;
-      }
+    _timer = Timer.periodic(widget.pollInterval, (_) {
+      unawaited(_checkVerification());
     });
   }
 
@@ -185,7 +133,9 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
                   height: 16,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF6B48FC)),
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      Color(0xFF6B48FC),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -211,11 +161,12 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
               onPressed: _isManualChecking
                   ? null
                   : () async {
+                      if (_isChecking) return;
                       final messenger = ScaffoldMessenger.of(context);
                       setState(() {
                         _isManualChecking = true;
                       });
-                      final ok = await _checkAndSave(isManual: true);
+                      final ok = await _checkVerification();
                       if (!ok && mounted) {
                         setState(() {
                           _isManualChecking = false;

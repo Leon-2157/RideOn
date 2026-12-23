@@ -1,13 +1,13 @@
 import 'dart:async';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_database/firebase_database.dart';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
-import 'package:rideon/core/services/webrtc_call_service.dart';
 import 'package:rideon/core/widgets/collapsible_map_sheet.dart';
-import 'package:rideon/features/chat/presentation/modules/call/voice_call_overlay.dart';
+import 'package:rideon/core/widgets/driver_tracking_position.dart';
+import 'package:rideon/features/flexride/presentation/modules/shared/order_flow.dart';
+
 import '../header/flexfood_header.dart';
 import 'food_completed_dialog.dart';
 import 'food_contact_driver_sheet.dart';
@@ -18,6 +18,7 @@ class FoodTrackingView extends StatefulWidget {
   final VoidCallback onFinish;
   final String restaurantName;
   final String foodTitle;
+  final List<CustomerOrderItem> items;
   final int cartQuantity;
   final int totalPrice;
   final String deliveryLabel;
@@ -30,6 +31,7 @@ class FoodTrackingView extends StatefulWidget {
     required this.onFinish,
     this.restaurantName = 'Restoran Pilihan',
     this.foodTitle = 'Pesanan Anda',
+    this.items = const [],
     this.cartQuantity = 1,
     this.totalPrice = 0,
     this.deliveryLabel = 'Alamat Pengantaran',
@@ -41,28 +43,24 @@ class FoodTrackingView extends StatefulWidget {
   State<FoodTrackingView> createState() => _FoodTrackingViewState();
 }
 
-class _FoodTrackingViewState extends State<FoodTrackingView> {
+class _FoodTrackingViewState extends State<FoodTrackingView>
+    with OrderFlow<FoodTrackingView> {
   int _trackingStep = 0;
   Timer? _timer;
-  Timer? _pollTimer;
-  StreamSubscription<DatabaseEvent>? _rtdbSub;
-  StreamSubscription<DatabaseEvent>? _rtdbDriverSub;
-  StreamSubscription<DatabaseEvent>? _rtdbCallSub;
   late String _driverName;
   late String _driverPlate;
   late String _driverVehicle;
   String _driverId = '';
-  String _trackedDriverId = '';
-  double? _pickupLat;
-  double? _pickupLng;
-  double? _dropoffLat;
-  double? _dropoffLng;
-  double? _driverLat;
-  double? _driverLng;
   String _driverAvatarUrl = '';
-  String _driverRating = '4.9';
+  String _driverRating = '—';
   String _orderCode = '';
   String _orderStatus = 'CREATED';
+  CustomerOrder? _snapshot;
+  late String _deliveryAddress = widget.deliveryAddress;
+  late List<CustomerOrderItem> _items = widget.items;
+  String get _summary => _items.isEmpty
+      ? '${widget.cartQuantity}x ${widget.foodTitle}'
+      : _items.map((row) => '${row.qty}x ${row.itemName}').join(', ');
 
   static const List<String> statusTitles = [
     'Driver Menuju Restoran...',
@@ -77,15 +75,22 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
   void initState() {
     super.initState();
     final isFallback = CustomerApiService.enableLocalFallback;
-    _driverName = isFallback ? 'Muhammad Luthfi Fadil' : 'Mencari Mitra Driver...';
+    _driverName = isFallback
+        ? 'Muhammad Luthfi Fadil'
+        : 'Mencari Mitra Driver...';
     _driverPlate = isFallback ? 'BK 789 M' : '';
-    _driverVehicle = isFallback ? 'Honda Vario 160 Hitam' : 'Menunggu konfirmasi driver';
+    _driverVehicle = isFallback
+        ? 'Honda Vario 160 Hitam'
+        : 'Menunggu konfirmasi driver';
     _orderCode = isFallback ? 'ORD-FD-882194' : (widget.orderId ?? '-');
 
     final id = widget.orderId ?? '';
     if (!isFallback) {
-      if (id.isNotEmpty && CustomerApiService().hasSession) {
-        _startLiveTracking(id);
+      if (OrderSession.validId(id) && orderSession.signedIn) {
+        activeOrderId = id;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (watching(id, orderGeneration)) watchLiveOrder(id);
+        });
       }
     } else {
       _startAutoSimulation();
@@ -103,124 +108,35 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
     });
   }
 
-  void _startLiveTracking(String orderId) {
-    _fetchOrderSnapshot(orderId);
-    _pollTimer = Timer.periodic(
-      const Duration(seconds: 10),
-      (_) => _fetchOrderSnapshot(orderId),
-    );
-    _rtdbCallSub?.cancel();
-    _rtdbCallSub = WebRtcCallService.listenIncomingCalls(
-      orderId: orderId,
-      localRole: 'CUSTOMER',
-      onIncomingCall: (_) {
-        if (!mounted) return;
-        VoiceCallOverlay.showIncomingCallDialog(
-          context,
-          orderId: orderId,
-          callerLabel: _driverName,
-        );
-      },
-    );
-    if (Firebase.apps.isNotEmpty) {
-      _rtdbSub = FirebaseDatabase.instance
-          .ref('live_orders/$orderId')
-          .onValue
-          .listen((event) {
-        final raw = event.snapshot.value;
-        if (raw is Map && mounted) {
-          final status = (raw['status'] ?? '').toString();
-          final dId = (raw['driver_id'] ?? '').toString();
-          final dName = (raw['driver_name'] ?? '').toString();
-          final dPlate = (raw['driver_plate'] ?? '').toString();
-          final dVehicle = (raw['driver_vehicle_brand'] ?? '').toString();
-          final dAvatar = (raw['driver_avatar_url'] ?? '').toString();
-          final hadDriverId = _driverId;
-          setState(() {
-            if (status.isNotEmpty) {
-              _orderStatus = status;
-              _trackingStep = _mapBackendStatus(status);
-            }
-            if (dId.isNotEmpty) _driverId = dId;
-            if (dName.isNotEmpty) _driverName = dName;
-            if (dPlate.isNotEmpty) _driverPlate = dPlate;
-            if (dVehicle.isNotEmpty) _driverVehicle = dVehicle;
-            if (dAvatar.isNotEmpty) _driverAvatarUrl = dAvatar;
-          });
-          if (dId.isNotEmpty) {
-            _subscribeDriverLocation(dId);
-          }
-          final needsProfileSync = dId.isNotEmpty &&
-              (dId != hadDriverId ||
-                  _driverName.isEmpty ||
-                  _driverName == 'Mencari Mitra Driver...');
-          if (needsProfileSync && dName.isEmpty) {
-            unawaited(_fetchOrderSnapshot(orderId));
-          }
-        }
-      }, onError: (_) {});
-    }
+  @override
+  void onOrderCancelled() {
+    stopOrderTracking();
+    clearOrder();
+    setState(() => _orderStatus = 'CANCELLED');
   }
 
-  Future<void> _fetchOrderSnapshot(String orderId) async {
-    try {
-      final CustomerOrder order = await CustomerApiService().getOrder(orderId);
-      if (!mounted) return;
-      setState(() {
-        _orderStatus = order.status;
-        _trackingStep = _mapBackendStatus(order.status);
-        if (order.orderCode.isNotEmpty) _orderCode = order.orderCode;
-        if (order.driverId.isNotEmpty) _driverId = order.driverId;
-        if (order.driverName.isNotEmpty) _driverName = order.driverName;
-        if (order.driverPlate.isNotEmpty) _driverPlate = order.driverPlate;
-        if (order.driverVehicleBrand.isNotEmpty) {
-          _driverVehicle = order.driverVehicleBrand;
-        }
-        if (order.driverAvatarUrl.isNotEmpty) {
-          _driverAvatarUrl = order.driverAvatarUrl;
-        }
-        if (order.driverRating > 0) {
-          _driverRating = order.driverRating.toStringAsFixed(1);
-        }
-        if (order.pickupLat != 0 || order.pickupLng != 0) {
-          _pickupLat = order.pickupLat;
-          _pickupLng = order.pickupLng;
-        }
-        if (order.dropoffLat != 0 || order.dropoffLng != 0) {
-          _dropoffLat = order.dropoffLat;
-          _dropoffLng = order.dropoffLng;
-        }
-      });
-      if (order.driverId.isNotEmpty) {
-        _subscribeDriverLocation(order.driverId);
+  @override
+  void applyOrderSnapshot(CustomerOrder order) {
+    setState(() {
+      _snapshot = order;
+      _orderStatus = order.status;
+      if (order.dropoffAddress.isNotEmpty) {
+        _deliveryAddress = order.dropoffAddress;
       }
-    } catch (_) {}
-  }
-
-  void _subscribeDriverLocation(String driverId) {
-    if (Firebase.apps.isEmpty ||
-        driverId.isEmpty ||
-        _trackedDriverId == driverId) {
-      return;
-    }
-    _trackedDriverId = driverId;
-    _rtdbDriverSub?.cancel();
-    _rtdbDriverSub = FirebaseDatabase.instance
-        .ref('driver_locations/$driverId')
-        .onValue
-        .listen((event) {
-      final raw = event.snapshot.value;
-      if (raw is Map && mounted) {
-        final lat = (raw['lat'] as num?)?.toDouble();
-        final lng = (raw['lng'] as num?)?.toDouble();
-        if (lat != null && lng != null) {
-          setState(() {
-            _driverLat = lat;
-            _driverLng = lng;
-          });
-        }
-      }
-    }, onError: (_) {});
+      if (order.items.isNotEmpty) _items = order.items;
+      _trackingStep = _mapBackendStatus(order.status);
+      if (order.orderCode.isNotEmpty) _orderCode = order.orderCode;
+      _driverId = order.driverId;
+      _driverName = order.driverName.isEmpty
+          ? 'Menunggu Mitra Driver'
+          : order.driverName;
+      _driverPlate = order.driverPlate;
+      _driverVehicle = order.driverVehicleBrand;
+      _driverAvatarUrl = order.driverAvatarUrl;
+      _driverRating = order.driverRating > 0
+          ? order.driverRating.toStringAsFixed(1)
+          : '—';
+    });
   }
 
   int _mapBackendStatus(String status) {
@@ -249,10 +165,6 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
   @override
   void dispose() {
     _timer?.cancel();
-    _pollTimer?.cancel();
-    _rtdbSub?.cancel();
-    _rtdbDriverSub?.cancel();
-    _rtdbCallSub?.cancel();
     super.dispose();
   }
 
@@ -291,7 +203,9 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
 
   String get _currentDescription {
     if (!CustomerApiService.enableLocalFallback) {
-      final driverLabel = _driverId.isNotEmpty ? _driverName : 'Mitra Driver RideOn';
+      final driverLabel = _driverId.isNotEmpty
+          ? _driverName
+          : 'Mitra Driver RideOn';
       switch (_orderStatus.toUpperCase()) {
         case 'CREATED':
           return 'Pesanan Anda tercatat. Menunggu verifikasi pembayaran untuk diteruskan ke ${widget.restaurantName}.';
@@ -301,7 +215,7 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
         case 'COOKING':
           return '${widget.restaurantName} sedang memasak dan menyiapkan pesanan Anda.';
         case 'SEARCHING_DRIVER':
-          return 'Mencari mitra driver terdekat untuk menjemput pesanan di ${widget.restaurantName}.';
+          return 'Mencari mitra driver untuk menjemput pesanan di ${widget.restaurantName}.';
         case 'DRIVER_ASSIGNED':
           return '$driverLabel sedang menuju ${widget.restaurantName} untuk mengambil pesanan Anda.';
         case 'DRIVER_AT_PICKUP':
@@ -310,7 +224,9 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
         case 'IN_TRANSIT':
         case 'ON_THE_WAY':
         case 'PICKED_UP':
-          return 'Makanan siap! $driverLabel sedang dalam perjalanan ke ${widget.deliveryLabel} (${widget.deliveryAddress}).';
+          final duration = _snapshot?.durationMin ?? 0;
+          return 'Makanan siap! $driverLabel sedang dalam perjalanan ke ${widget.deliveryLabel} ($_deliveryAddress).'
+              '${duration > 0 ? ' Estimasi perjalanan $duration mnt.' : ''}';
         case 'DELIVERED':
         case 'COMPLETED':
           return '$driverLabel telah sampai di ${widget.deliveryLabel}! Silakan ambil pesanan Anda.';
@@ -324,7 +240,7 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
       case 1:
         return 'Driver sudah di restoran. Makanan sedang disiapkan oleh ${widget.restaurantName}.';
       case 2:
-        return 'Makanan siap! Driver sedang dalam perjalanan ke ${widget.deliveryLabel} (${widget.deliveryAddress}).';
+        return 'Makanan siap! Driver sedang dalam perjalanan ke ${widget.deliveryLabel} ($_deliveryAddress).';
       case 3:
       default:
         return 'Driver telah sampai di ${widget.deliveryLabel}! Silakan ambil pesanan Anda.';
@@ -346,32 +262,49 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
 
   @override
   Widget build(BuildContext context) {
+    if (!CustomerApiService.enableLocalFallback &&
+        (!orderSession.signedIn ||
+            activeOrderId == null ||
+            activeOrderId != widget.orderId)) {
+      return Scaffold(
+        appBar: AppBar(leading: BackButton(onPressed: widget.onBack)),
+        body: Center(
+          child: Text(
+            _orderStatus == 'CANCELLED'
+                ? 'Pesanan Dibatalkan'
+                : 'Pesanan tidak tersedia.',
+          ),
+        ),
+      );
+    }
+    final isDemo = CustomerApiService.enableLocalFallback;
+    final snapshot = _snapshot;
+    final fix = tracking.fix;
     final bool isFinished = _trackingStep == 3;
     final VoidCallback primaryAction = isFinished
         ? () => showFoodOrderCompletedDialog(
-              context,
-              restaurantName: widget.restaurantName,
-              cartQuantity: widget.cartQuantity,
-              foodTitle: widget.foodTitle,
-              driverName: _driverName,
-              driverPlate: _driverPlate,
-              deliveryLabel: widget.deliveryLabel,
-              deliveryAddress: widget.deliveryAddress,
-              orderCode: _orderCode,
-              totalPrice: widget.totalPrice,
-              orderId: widget.orderId,
-              onFinish: widget.onFinish,
-            )
+            context,
+            restaurantName: widget.restaurantName,
+            menuSummary: _summary,
+            driverName: _driverName,
+            driverPlate: _driverPlate,
+            deliveryLabel: widget.deliveryLabel,
+            deliveryAddress: _deliveryAddress,
+            orderCode: _orderCode,
+            totalPrice: widget.totalPrice,
+            orderId: widget.orderId,
+            onFinish: widget.onFinish,
+          )
         : () => showFoodContactDriverSheet(
-              context,
-              orderId: widget.orderId,
-              driverId: _driverId,
-              driverName: _driverName,
-              driverAvatarUrl: _driverAvatarUrl,
-              driverPlate: _driverPlate,
-              driverVehicle: _driverVehicle,
-              orderStatus: _orderStatus,
-            );
+            context,
+            orderId: widget.orderId,
+            driverId: _driverId,
+            driverName: _driverName,
+            driverAvatarUrl: _driverAvatarUrl,
+            driverPlate: _driverPlate,
+            driverVehicle: _driverVehicle,
+            orderStatus: _orderStatus,
+          );
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -380,17 +313,22 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
           Positioned.fill(
             child: FoodTrackingMap(
               trackingStep: _trackingStep,
-              restaurantName: widget.restaurantName,
-              deliveryAddress: widget.deliveryAddress,
+              restaurantName: snapshot?.storeName.isNotEmpty == true
+                  ? snapshot!.storeName
+                  : widget.restaurantName,
+              deliveryAddress: _deliveryAddress,
               driverMarkerLabel: _driverMapMarkerLabel,
-              pickupLat: _pickupLat,
-              pickupLng: _pickupLng,
-              dropoffLat: _dropoffLat,
-              dropoffLng: _dropoffLng,
-              driverLat: _driverLat,
-              driverLng: _driverLng,
+              allowSimulation: isDemo,
+              pickupLat: snapshot?.pickupLat,
+              pickupLng: snapshot?.pickupLng,
+              dropoffLat: snapshot?.dropoffLat,
+              dropoffLng: snapshot?.dropoffLng,
+              driverLat: fix?.lat,
+              driverLng: fix?.lng,
             ),
           ),
+          if (!isDemo)
+            IgnorePointer(child: DriverTrackingPosition(tracking: tracking)),
           Positioned(
             top: 0,
             left: 0,
@@ -430,7 +368,7 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
                           ),
                         ),
                         Text(
-                          '${widget.cartQuantity}x ${widget.foodTitle} • Rp ${widget.totalPrice}',
+                          '$_summary • Rp ${widget.totalPrice}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.roboto(
@@ -487,21 +425,28 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF7F7FA),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                          color: const Color(0xFFE2DCFE), width: 0.8),
+                        color: const Color(0xFFE2DCFE),
+                        width: 0.8,
+                      ),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.receipt_long_rounded,
-                            size: 18, color: Color(0xFF6B48FC)),
+                        const Icon(
+                          Icons.receipt_long_rounded,
+                          size: 18,
+                          color: Color(0xFF6B48FC),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            '${widget.cartQuantity}x ${widget.foodTitle}',
+                            _summary,
                             style: GoogleFonts.poppins(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,

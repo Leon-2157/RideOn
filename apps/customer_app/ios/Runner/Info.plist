@@ -24,6 +24,20 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>RideOn menggunakan kamera untuk mengambil foto profil Anda.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>RideOn mengakses galeri agar Anda dapat memilih foto profil.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>RideOn menyimpan gambar kode QR pembayaran ke galeri saat Anda memilih Simpan.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>RideOn menggunakan lokasi saat aplikasi digunakan untuk menentukan titik jemput dan menampilkan layanan terdekat.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>RideOn menggunakan mikrofon agar pengemudi dapat mendengar Anda selama panggilan suara.</string>
+	<key>FirebaseMessagingAutoInitEnabled</key>
+	<false/>
+	<key>FirebaseDataCollectionDefaultEnabled</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

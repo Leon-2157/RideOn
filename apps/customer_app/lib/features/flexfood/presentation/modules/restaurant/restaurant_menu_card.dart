@@ -4,7 +4,7 @@ import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/widgets/rideon_network_image.dart';
 
 class RestaurantLiveInfoCard extends StatelessWidget {
-  final PublicStore? store;
+  final PublicStore store;
   final String displayTitle;
   final bool isStoreFavorite;
   final String? distanceLabel;
@@ -38,6 +38,17 @@ class RestaurantLiveInfoCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: RideOnNetworkImage(
+                  imageUrl: store.logoUrl,
+                  width: 42,
+                  height: 42,
+                  fallbackIcon: Icons.storefront_outlined,
+                  fallbackIconSize: 20,
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -50,10 +61,10 @@ class RestaurantLiveInfoCard extends StatelessWidget {
                         color: const Color(0xFF17152B),
                       ),
                     ),
-                    if (store != null && store!.category.isNotEmpty) ...[
+                    if (store.category.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(
-                        store!.category,
+                        store.category,
                         style: GoogleFonts.roboto(
                           fontSize: 11.5,
                           color: const Color(0xFF6B6680),
@@ -111,9 +122,7 @@ class RestaurantLiveInfoCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 3),
                   Text(
-                    (store != null && store!.ratingAvg > 0)
-                        ? store!.ratingAvg.toStringAsFixed(1)
-                        : 'Baru',
+                    store.ratingLabel,
                     style: GoogleFonts.poppins(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -145,22 +154,22 @@ class RestaurantLiveInfoCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: (store?.isOpen ?? true)
+                  color: store.isOpen
                       ? const Color(0xFFD4F7DF)
                       : const Color(0xFFFFE4E6),
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
-                    color: (store?.isOpen ?? true)
+                    color: store.isOpen
                         ? const Color(0xFF28A745)
                         : const Color(0xFFE11D48),
                   ),
                 ),
                 child: Text(
-                  (store?.isOpen ?? true) ? 'Buka' : 'Tutup',
+                  store.statusLabel,
                   style: GoogleFonts.roboto(
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
-                    color: (store?.isOpen ?? true)
+                    color: store.isOpen
                         ? const Color(0xFF1E7E34)
                         : const Color(0xFFBE123C),
                   ),
@@ -168,17 +177,19 @@ class RestaurantLiveInfoCard extends StatelessWidget {
               ),
             ],
           ),
-          if (store != null && store!.address.isNotEmpty) ...[
+          if (store.address.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
-              store!.address,
+              store.address,
               style: GoogleFonts.roboto(
                 fontSize: 11,
                 color: const Color(0xFF6B6680),
               ),
             ),
           ],
-          if ((activePromoCode ?? '').isNotEmpty) ...[
+          if (store.isOpen &&
+              store.menus.any((m) => m.storeId == store.id && m.canOrder) &&
+              (activePromoCode ?? '').isNotEmpty) ...[
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -196,7 +207,7 @@ class RestaurantLiveInfoCard extends StatelessWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'Kode promo $activePromoCode siap dipakai di Checkout!',
+                      'Periksa kode promo $activePromoCode di Checkout.',
                       style: GoogleFonts.roboto(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -218,17 +229,20 @@ class RestaurantLiveMenuItemCard extends StatelessWidget {
   final PublicMenuItem menu;
   final String formattedPrice;
   final VoidCallback onAddTap;
+  final bool storeOpen;
 
   const RestaurantLiveMenuItemCard({
     super.key,
     required this.menu,
     required this.formattedPrice,
     required this.onAddTap,
+    this.storeOpen = true,
   });
 
   @override
   Widget build(BuildContext context) {
-    final bool available = menu.isAvailable;
+    final closed = !storeOpen || !menu.storeIsOpen;
+    final available = storeOpen && menu.canOrder;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -245,7 +259,7 @@ class RestaurantLiveMenuItemCard extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: RideOnNetworkImage(
-              imageUrl: menu.photoUrl,
+              imageUrl: menu.cardImageUrl,
               width: 68,
               height: 68,
               fit: BoxFit.cover,
@@ -267,14 +281,24 @@ class RestaurantLiveMenuItemCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 if (!available)
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFFD4D4),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      'HABIS HARI INI',
+                      !menu.availabilityKnown
+                          ? 'STATUS BELUM TERSEDIA'
+                          : closed
+                          ? 'RESTORAN TUTUP'
+                          : !menu.isAvailable
+                          ? 'MENU NONAKTIF'
+                          : menu.stock <= 0
+                          ? 'STOK HABIS'
+                          : 'TIDAK TERSEDIA',
                       style: GoogleFonts.roboto(
                         fontSize: 8.5,
                         fontWeight: FontWeight.w700,
@@ -314,8 +338,10 @@ class RestaurantLiveMenuItemCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: const Color(0xFF6B48FC)),
                 ),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
                 child: Text(
                   '+Tambah',
                   style: GoogleFonts.roboto(
@@ -334,7 +360,7 @@ class RestaurantLiveMenuItemCard extends StatelessWidget {
               ),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: Text(
-                'Habis',
+                closed ? 'Tutup' : 'Habis',
                 style: GoogleFonts.roboto(
                   fontSize: 12,
                   color: Colors.white,
@@ -347,4 +373,3 @@ class RestaurantLiveMenuItemCard extends StatelessWidget {
     );
   }
 }
-

@@ -1,9 +1,16 @@
 part of 'customer_api_service.dart';
 
 extension CustomerApiCatalogExt on CustomerApiService {
+  List<Map<String, dynamic>> _catalogRecords(dynamic raw) {
+    if (raw is! List || raw.any((entry) => entry is! Map<String, dynamic>)) {
+      throw CustomerApiException('Respons katalog tidak lengkap.');
+    }
+    return raw.cast<Map<String, dynamic>>();
+  }
+
   Future<List<PublicStore>> getStores() async {
-    final data = await _requestJson('GET', '/v1/stores');
-    final raw = data['stores'] as List? ?? const [];
+    final data = await _requestJson('GET', '/v1/stores', authenticated: false);
+    final raw = _catalogRecords(data['stores']);
     return raw
         .whereType<Map<String, dynamic>>()
         .map(PublicStore.fromJson)
@@ -11,8 +18,13 @@ extension CustomerApiCatalogExt on CustomerApiService {
   }
 
   Future<PublicStore> getStoreDetail(String storeId) async {
-    final data = await _requestJson('GET', '/v1/stores/$storeId');
+    final data = await _requestJson(
+      'GET',
+      '/v1/stores/$storeId',
+      authenticated: false,
+    );
     final map = data['store'] as Map<String, dynamic>? ?? data;
+    _catalogRecords(map['menus']);
     return PublicStore.fromJson(map);
   }
 
@@ -20,8 +32,13 @@ extension CustomerApiCatalogExt on CustomerApiService {
     String? query,
     String? category,
     String? storeId,
+    List<String> ids = const [],
+    bool weekly = false,
   }) async {
-    final params = <String, String>{};
+    final params = <String, String>{
+      if (weekly) 'sort': 'weekly',
+      if (ids.isNotEmpty) 'ids': ids.join(','),
+    };
     if (query != null && query.trim().isNotEmpty) params['q'] = query.trim();
     if (category != null && category.trim().isNotEmpty) {
       params['category'] = category.trim();
@@ -31,17 +48,34 @@ extension CustomerApiCatalogExt on CustomerApiService {
     }
     final q = Uri(queryParameters: params).query;
     final path = q.isNotEmpty ? '/v1/menus?$q' : '/v1/menus';
-    final data = await _requestJson('GET', path);
-    final raw = data['menus'] as List? ?? const [];
+    final data = await _requestJson('GET', path, authenticated: false);
+    final raw = _catalogRecords(data['menus']);
     return raw
         .whereType<Map<String, dynamic>>()
         .map(PublicMenuItem.fromJson)
         .toList();
   }
 
+  Future<String> getHomeBannerUrl() async {
+    final data = await _requestJson(
+      'GET',
+      '/v1/media/platform/beranda',
+      authenticated: false,
+    );
+    final imageUrl = data['image_url'];
+    if (imageUrl is! String) {
+      throw CustomerApiException('Respons banner tidak lengkap.');
+    }
+    return imageUrl.trim();
+  }
+
   Future<List<PromotionItem>> getPromotions() async {
-    final data = await _requestJson('GET', '/v1/promotions');
-    final raw = data['promotions'] as List? ?? const [];
+    final data = await _requestJson(
+      'GET',
+      '/v1/promotions',
+      authenticated: false,
+    );
+    final raw = _catalogRecords(data['promotions']);
     return raw
         .whereType<Map<String, dynamic>>()
         .map(PromotionItem.fromJson)
@@ -49,8 +83,8 @@ extension CustomerApiCatalogExt on CustomerApiService {
   }
 
   Future<List<TourismDestination>> getTourismDestinations() async {
-    final data = await _requestJson('GET', '/v1/tourism');
-    final raw = (data['destinations'] ?? data['tourism']) as List? ?? const [];
+    final data = await _requestJson('GET', '/v1/tourism', authenticated: false);
+    final raw = _catalogRecords((data['destinations'] ?? data['tourism']));
     return raw
         .whereType<Map<String, dynamic>>()
         .map(TourismDestination.fromJson)
@@ -83,60 +117,22 @@ extension CustomerApiCatalogExt on CustomerApiService {
     } catch (_) {}
   }
 
-  Future<void> syncGuestFavoritesToServer() async {
-    if (!hasSession || _isSyncingGuestFavorites) return;
-    _isSyncingGuestFavorites = true;
-    try {
-      final guestItems = await _loadGuestFavoritesRaw();
-      if (guestItems.isEmpty) return;
-
-      final remaining = <Map<String, dynamic>>[];
-      var syncedAny = false;
-      for (final item in guestItems) {
-        final tType =
-            (item['target_type'] ?? 'MENU').toString().trim().toUpperCase();
-        final sId = (item['store_id'] ?? '').toString().trim();
-        final mId = (item['menu_id'] ?? '').toString().trim();
-        if (tType.isEmpty || (sId.isEmpty && mId.isEmpty)) continue;
-
-        final body = <String, dynamic>{'target_type': tType};
-        if (_userId != null && _userId!.isNotEmpty) body['user_id'] = _userId;
-        if (sId.isNotEmpty) body['store_id'] = sId;
-        if (mId.isNotEmpty) body['menu_id'] = mId;
-
-        try {
-          await _requestJson('POST', '/v1/favorites', body: body);
-          syncedAny = true;
-        } catch (_) {
-          remaining.add(item);
-        }
-      }
-      await _saveGuestFavoritesRaw(remaining);
-      if (syncedAny) {
-        CustomerApiService.favoriteChangeNotifier.value++;
-      }
-    } finally {
-      _isSyncingGuestFavorites = false;
-    }
-  }
-
   Future<List<UserFavorite>> getFavorites({String? userId}) async {
+    final generation = sessionGeneration;
     await getToken();
-    final uid = userId ?? _userId;
+    _guard(generation);
+    final uid = _userId;
     if (!hasSession && (uid == null || uid.isEmpty)) {
       final guestItems = await _loadGuestFavoritesRaw();
+      _guard(generation);
       return guestItems.map(UserFavorite.fromJson).toList();
     }
-    if (hasSession) {
-      await syncGuestFavoritesToServer();
-    }
+
     final path = (uid != null && uid.isNotEmpty)
         ? '/v1/favorites?user_id=$uid'
         : '/v1/favorites';
     final data = await _requestJson('GET', path);
-    final raw = data['favorites'] as List? ?? const [];
-    return raw
-        .whereType<Map<String, dynamic>>()
+    return _catalogRecords(data['favorites'])
         .map(UserFavorite.fromJson)
         .toList();
   }
@@ -146,21 +142,24 @@ extension CustomerApiCatalogExt on CustomerApiService {
     String? storeId,
     String? menuId,
   }) async {
+    final generation = sessionGeneration;
     await getToken();
+    _guard(generation);
     final tType = targetType.trim().toUpperCase();
     final sId = (storeId ?? '').trim();
     final mId = (menuId ?? '').trim();
 
     if (!hasSession) {
       final items = await _loadGuestFavoritesRaw();
+      _guard(generation);
       final existing = items.cast<Map<String, dynamic>?>().firstWhere(
-            (e) =>
-                e != null &&
-                (e['target_type'] ?? '').toString().toUpperCase() == tType &&
-                (e['store_id'] ?? '').toString() == sId &&
-                (e['menu_id'] ?? '').toString() == mId,
-            orElse: () => null,
-          );
+        (e) =>
+            e != null &&
+            (e['target_type'] ?? '').toString().toUpperCase() == tType &&
+            (e['store_id'] ?? '').toString() == sId &&
+            (e['menu_id'] ?? '').toString() == mId,
+        orElse: () => null,
+      );
       if (existing != null) {
         return {'id': existing['id'], 'duplicate': true, 'guest': true};
       }
@@ -189,9 +188,12 @@ extension CustomerApiCatalogExt on CustomerApiService {
   }
 
   Future<void> deleteFavorite(String favoriteId) async {
+    final generation = sessionGeneration;
     await getToken();
+    _guard(generation);
     if (!hasSession || favoriteId.startsWith('guest_')) {
       final items = await _loadGuestFavoritesRaw();
+      _guard(generation);
       items.removeWhere((e) => (e['id'] ?? '').toString() == favoriteId);
       await _saveGuestFavoritesRaw(items);
       CustomerApiService.favoriteChangeNotifier.value++;
@@ -201,4 +203,3 @@ extension CustomerApiCatalogExt on CustomerApiService {
     CustomerApiService.favoriteChangeNotifier.value++;
   }
 }
-

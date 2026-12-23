@@ -6,6 +6,7 @@ import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/widgets/adaptive_scroll_text.dart';
 import 'package:rideon/core/widgets/collapsible_map_sheet.dart';
 import 'package:rideon/core/widgets/user_avatar.dart';
+
 import '../shared/flexride_route_card.dart';
 
 class DriverTrackingSheet extends StatefulWidget {
@@ -71,17 +72,18 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
     final String displayPickup = (widget.pickupAddress ?? '').isNotEmpty
         ? widget.pickupAddress!
         : (isFallback ? 'Jl. Brawl No. 77' : 'Titik Penjemputan');
-    final String displayDestination = (widget.destinationAddress ?? '').isNotEmpty
+    final String displayDestination =
+        (widget.destinationAddress ?? '').isNotEmpty
         ? widget.destinationAddress!
         : 'Tujuan Pengantaran';
     final String displayNote = (widget.pickupNote ?? '').trim();
     final String collapsedStatus = widget.isArrived
         ? 'Driver Sudah Tiba!'
         : (widget.isTripStarted
-            ? (_isDestinationArrived
-                ? 'Sudah Sampai Tujuan!'
-                : 'Menuju Tujuan')
-            : 'Driver Menuju Lokasimu');
+              ? (_isDestinationArrived
+                    ? 'Sudah Sampai Tujuan!'
+                    : 'Menuju Tujuan')
+              : 'Driver Menuju Lokasimu');
 
     return Positioned(
       left: 0,
@@ -110,7 +112,8 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
                       style: GoogleFonts.poppins(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: (widget.isArrived ||
+                        color:
+                            (widget.isArrived ||
                                 (widget.isTripStarted && _isDestinationArrived))
                             ? const Color(0xFF27AE60)
                             : const Color(0xFF6B48FC),
@@ -143,7 +146,7 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
                     ),
                   ),
                   child: Text(
-                    'Bertemu',
+                    'Cek status',
                     style: GoogleFonts.roboto(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
@@ -212,19 +215,22 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-
             // Status Pill
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                color: (widget.isArrived || (widget.isTripStarted && _isDestinationArrived))
+                color:
+                    (widget.isArrived ||
+                        (widget.isTripStarted && _isDestinationArrived))
                     ? const Color(0xFFD4EDDA)
                     : Colors.white,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: (widget.isArrived || (widget.isTripStarted && _isDestinationArrived))
+                  color:
+                      (widget.isArrived ||
+                          (widget.isTripStarted && _isDestinationArrived))
                       ? const Color(0xFF27AE60)
                       : const Color(0xFF6B48FC),
                   width: 1.2,
@@ -233,8 +239,11 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
               child: Row(
                 children: [
                   if (widget.isArrived) ...[
-                    const Icon(Icons.check_circle_rounded,
-                        color: Color(0xFF27AE60), size: 22),
+                    const Icon(
+                      Icons.check_circle_rounded,
+                      color: Color(0xFF27AE60),
+                      size: 22,
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -261,8 +270,11 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
                     ),
                   ] else if (widget.isTripStarted) ...[
                     if (_isDestinationArrived) ...[
-                      const Icon(Icons.check_circle_rounded,
-                          color: Color(0xFF27AE60), size: 22),
+                      const Icon(
+                        Icons.check_circle_rounded,
+                        color: Color(0xFF27AE60),
+                        size: 22,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Column(
@@ -354,7 +366,9 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
                             if (displayPlate.isNotEmpty) ...[
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 5, vertical: 1),
+                                  horizontal: 5,
+                                  vertical: 1,
+                                ),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFF17152B),
                                   borderRadius: BorderRadius.circular(4),
@@ -370,8 +384,11 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
                               ),
                               const SizedBox(width: 6),
                             ],
-                            const Icon(Icons.star_rounded,
-                                size: 14, color: Color(0xFFF1C40F)),
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 14,
+                              color: Color(0xFFF1C40F),
+                            ),
                             Text(
                               displayRating,
                               style: GoogleFonts.roboto(
@@ -445,7 +462,6 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
               margin: const EdgeInsets.only(bottom: 14),
             ),
 
-            // Bottom Action Button: 'Saya sudah Bertemu Driver'
             if (widget.isArrived)
               Align(
                 alignment: Alignment.center,
@@ -469,7 +485,7 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Saya sudah Bertemu Driver',
+                          'Cek status perjalanan',
                           style: GoogleFonts.roboto(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -505,8 +521,11 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.check_circle_rounded,
-                            size: 16, color: Colors.white),
+                        const Icon(
+                          Icons.check_circle_rounded,
+                          size: 16,
+                          color: Colors.white,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           'Selesaikan Orderan',
@@ -521,8 +540,8 @@ class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
                   ),
                 ),
               ),
-            ],
-          ),
+          ],
+        ),
       ),
     );
   }

@@ -1,39 +1,27 @@
 import 'dart:async';
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+
+import '../../../../core/services/customer_policy.dart';
+import '../../data/otp_delivery.dart';
+import 'auth_navigation.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/models/country_code.dart';
 import '../../../../core/services/customer_api_service.dart';
-import '../../../../core/services/customer_push_service.dart';
-import '../../../main/presentation/pages/main_screen.dart';
 import '../../data/auth_service.dart';
-import '../../data/wa_gateway_service.dart';
 import '../modules/register/register_dialogs.dart';
 import '../modules/register/register_form_section.dart';
 import '../modules/register/register_otp_section.dart';
 import '../modules/register/register_terms_sheet.dart';
-import 'login_screen.dart';
 
 export '../../../../core/models/country_code.dart';
 export '../../../../core/utils/phone_number_formatter.dart';
-export '../modules/register/register_otp_section.dart' show OtpDeliveryMode;
 
-enum RegisterStep {
-  form,
-  verifyOtp,
-}
+enum RegisterStep { form, verifyOtp }
 
 class RegisterScreen extends StatefulWidget {
-  final AuthService? authService;
-  final WaGatewayService? waGatewayService;
-
-  const RegisterScreen({
-    super.key,
-    this.authService,
-    this.waGatewayService,
-  });
+  const RegisterScreen({super.key});
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
@@ -41,7 +29,6 @@ class RegisterScreen extends StatefulWidget {
 
 class _RegisterScreenState extends State<RegisterScreen> {
   RegisterStep _currentStep = RegisterStep.form;
-  OtpDeliveryMode _otpDeliveryMode = OtpDeliveryMode.whatsapp;
 
   final TextEditingController _fullNameController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
@@ -52,10 +39,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   CountryCode _selectedCountry = supportedCountries[0];
 
-  final List<TextEditingController> _otpControllers =
-      List.generate(6, (_) => TextEditingController());
-  final List<FocusNode> _otpFocusNodes =
-      List.generate(6, (_) => FocusNode());
+  final List<TextEditingController> _otpControllers = List.generate(
+    6,
+    (_) => TextEditingController(),
+  );
+  final List<FocusNode> _otpFocusNodes = List.generate(6, (_) => FocusNode());
 
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
@@ -68,17 +56,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String _otpErrorMessage = '';
   int _resendCountdown = 60;
   Timer? _countdownTimer;
-  String? _verificationId;
-  int? _resendToken;
-
-  late final AuthService _authService;
-  late final WaGatewayService _waGatewayService;
+  late OtpDelivery _delivery;
+  final _generation = CustomerApiService().sessionGeneration;
+  final _authService = AuthService();
 
   @override
   void initState() {
     super.initState();
-    _authService = widget.authService ?? AuthService();
-    _waGatewayService = widget.waGatewayService ?? WaGatewayService();
 
     _fullNameController.addListener(_onFormFieldChanged);
     _emailController.addListener(_onFormFieldChanged);
@@ -121,12 +105,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool get _isEmailValid {
     final text = _emailController.text.trim();
     if (text.isEmpty) return true;
-    return RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(text);
+    return isValidCustomerEmail(text);
   }
 
-  bool get _isPhoneValid =>
-      _phoneController.text.replaceAll(' ', '').length >= 9;
-
+  bool get _isPhoneValid => isValidCustomerPhone(_getFormattedFullPhone());
   bool get _isPasswordValid => _passwordController.text.length >= 8;
 
   bool get _isConfirmPasswordValid =>
@@ -134,6 +116,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _confirmPasswordController.text == _passwordController.text;
 
   bool get _isFormValid =>
+      CustomerPolicy.available &&
       _isNameValid &&
       _isEmailValid &&
       _isPhoneValid &&
@@ -168,361 +151,122 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   String _getFormattedFullPhone() {
-    String cleanDigits =
-        _phoneController.text.replaceAll(RegExp(r'\D'), '');
+    String cleanDigits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
     return '${_selectedCountry.dialCode}$cleanDigits';
   }
 
-  Future<void> _submitRegistrationForm() async {
-    if (!_isFormValid) {
-      setState(() {
-        _hasError = true;
-        if (!_isTermsAgreed) {
-          _errorMessage =
-              'Anda harus menyetujui Syarat & Ketentuan RideOn untuk mendaftar.';
-        } else if (!_isNameValid) {
-          _errorMessage = 'Nama lengkap minimal 3 karakter.';
-        } else if (!_isPhoneValid) {
-          _errorMessage = 'Nomor WhatsApp minimal 9 digit.';
-        } else if (!_isPasswordValid) {
-          _errorMessage = 'Kata sandi minimal 8 karakter.';
-        } else if (!_isConfirmPasswordValid) {
-          _errorMessage =
-              'Konfirmasi kata sandi tidak cocok. Mohon periksa kembali.';
-        } else {
-          _errorMessage = 'Mohon periksa kembali data pendaftaran Anda.';
-        }
-      });
+  Future<void> _dispatchOtp({bool isResend = false}) async {
+    if (_isLoading || !_isFormValid || (isResend && _resendCountdown > 0)) {
       return;
     }
-
-    final fullPhone = _getFormattedFullPhone();
-
+    FocusScope.of(context).unfocus();
+    if (!isResend) {
+      _delivery = OtpDelivery(_getFormattedFullPhone(), 'WHATSAPP', 'REGISTER');
+    }
     setState(() {
       _isLoading = true;
       _hasError = false;
+      _hasOtpError = false;
     });
-
     try {
-      final phoneInUse = await _authService.isPhoneRegistered(fullPhone);
-      if (phoneInUse) {
-        setState(() {
-          _isLoading = false;
-          _hasError = true;
-          _errorMessage =
-              'Nomor WhatsApp ini sudah terdaftar. Silakan masuk.';
-        });
-        return;
+      if (CustomerApiService().sessionGeneration != _generation) {
+        throw StateError('Sesi telah berubah.');
       }
-
-      final email = _emailController.text.trim();
-      if (email.isNotEmpty) {
-        final emailInUse = await _authService.isEmailRegistered(email);
-        if (emailInUse) {
-          setState(() {
-            _isLoading = false;
-            _hasError = true;
-            _errorMessage =
-                'Alamat email ini sudah terdaftar. Silakan gunakan email lain.';
-          });
-          return;
-        }
+      final simulation = await _delivery.send();
+      if (!mounted) return;
+      for (final c in _otpControllers) {
+        c.clear();
       }
-
-      await _dispatchOtp(isResend: false);
+      setState(() => _currentStep = RegisterStep.verifyOtp);
+      _startCountdown();
+      _otpFocusNodes.first.requestFocus();
+      if (simulation != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('OTP simulasi QA: $simulation')));
+      }
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _hasError = true;
-        _errorMessage = 'Gagal memproses pendaftaran: ${e.toString()}';
-      });
-    }
-  }
-
-  Future<void> _dispatchOtp({bool isResend = false}) async {
-    final fullPhone = _getFormattedFullPhone();
-
-    setState(() {
-      _isLoading = true;
-      _hasError = false;
-    });
-
-    try {
-      final waResult = await _waGatewayService.sendOtp(fullPhone);
-
-      if (waResult.success) {
-        if (!mounted) return;
+      if (mounted) {
         setState(() {
-          _isLoading = false;
-          _otpDeliveryMode = OtpDeliveryMode.whatsapp;
-          _currentStep = RegisterStep.verifyOtp;
-          _hasOtpError = false;
+          _hasError = !isResend;
+          _hasOtpError = isResend;
+          _errorMessage = _otpErrorMessage =
+              e is CustomerApiException && e.statusCode == 409
+              ? 'Nomor atau email sudah terdaftar. Silakan masuk.'
+              : 'Kode OTP tidak dapat dikirim. Coba lagi nanti.';
         });
-        _startCountdown();
-        _otpFocusNodes[0].requestFocus();
-        return;
       }
-
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-      });
-      showFallbackSmsDialog();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-      });
-      showFallbackSmsDialog();
-    }
-  }
-
-  Future<void> _dispatchSmsOtp() async {
-    final fullPhone = _getFormattedFullPhone();
-
-    setState(() {
-      _isLoading = true;
-      _hasError = false;
-    });
-
-    try {
-      await _authService.sendPhoneOtp(
-        phoneNumber: fullPhone,
-        resendToken: _resendToken,
-        onCodeSent: (verificationId, resendToken) {
-          if (!mounted) return;
-          setState(() {
-            _isLoading = false;
-            _otpDeliveryMode = OtpDeliveryMode.sms;
-            _verificationId = verificationId;
-            _resendToken = resendToken;
-            _currentStep = RegisterStep.verifyOtp;
-            _hasOtpError = false;
-          });
-          _startCountdown();
-          _otpFocusNodes[0].requestFocus();
-        },
-        onVerificationFailed: (error) {
-          if (!mounted) return;
-          debugPrint('Firebase PhoneAuth onVerificationFailed: [${error.code}] ${error.message}');
-          final friendlyMsg = _getHumanReadablePhoneAuthError(error);
-          setState(() {
-            _isLoading = false;
-            _hasError = true;
-            _errorMessage = friendlyMsg;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'SMS Gagal: [$friendlyMsg]',
-                style: GoogleFonts.roboto(fontSize: 12, color: Colors.white),
-              ),
-              backgroundColor: const Color(0xFFE83535),
-              duration: const Duration(seconds: 5),
-            ),
-          );
-        },
-        onVerificationCompleted: (credential) async {
-          if (!mounted) return;
-          await _completeRegistration();
-        },
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _hasError = true;
-        _errorMessage = 'Gagal memproses verifikasi SMS: ${e.toString()}';
-      });
-    }
-  }
-
-  String _getHumanReadablePhoneAuthError(FirebaseAuthException error) {
-    switch (error.code) {
-      case 'missing-client-identifier':
-      case 'app-not-authorized':
-        return 'Perangkat ditolak Firebase (SHA-256 belum terdaftar di Firebase Console). Silakan daftarkan SHA-256 atau gunakan Nomor Pengujian di Console.';
-      case 'operation-not-allowed':
-        if (error.message?.contains('region') == true) {
-          return 'Wilayah SMS belum diizinkan. Buka Firebase Console > Authentication > Settings > SMS Region Policy, lalu tambahkan "Indonesia (+62)".';
-        }
-        return 'Provider Phone Auth belum aktif atau wilayah SMS dibatasi di Firebase Console.';
-      case 'quota-exceeded':
-        return 'Batas kuota SMS Firebase harian tercapai. Daftarkan nomor uji coba di Firebase Console untuk pengujian.';
-      case 'invalid-phone-number':
-        return 'Format nomor telepon tidak valid. Pastikan format internasional benar.';
-      case 'unknown':
-        if (error.message?.contains('BILLING_NOT_ENABLED') == true) {
-          return 'Pengiriman SMS nyata memerlukan Firebase Blaze Plan (Billing). Daftarkan nomor di "Phone numbers for testing" di Firebase Console untuk pengujian gratis tanpa kartu kredit.';
-        }
-        return error.message ?? 'Terjadi kesalahan sistem internal.';
-      default:
-        return '[${error.code}] ${error.message ?? 'Verifikasi SMS gagal.'}';
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   Future<void> _verifyOtpAndSubmit() async {
-    final otpCode = _otpControllers.map((c) => c.text).join();
-
-    if (otpCode.length < 6) {
-      setState(() {
-        _hasOtpError = true;
-        _otpErrorMessage = 'Masukkan 6 digit kode OTP verifikasi.';
-      });
+    if (_isLoading ||
+        !_isFormValid ||
+        _currentStep != RegisterStep.verifyOtp ||
+        _delivery.target != _getFormattedFullPhone()) {
       return;
     }
-
+    final code = _otpControllers.map((c) => c.text).join();
     setState(() {
       _isLoading = true;
       _hasOtpError = false;
     });
-
-    try {
-      if (_otpDeliveryMode == OtpDeliveryMode.whatsapp) {
-        final fullPhone = _getFormattedFullPhone();
-        final isValid = await _waGatewayService.verifyOtp(fullPhone, otpCode);
-        if (!isValid) {
-          if (!mounted) return;
-          setState(() {
-            _isLoading = false;
-            _hasOtpError = true;
-            _otpErrorMessage = 'Kode OTP WhatsApp salah atau telah kedaluwarsa.';
-          });
-          return;
-        }
-      } else {
-        if (_verificationId != null) {
-          await _authService.verifyPhoneOtpCode(
-            verificationId: _verificationId!,
-            smsCode: otpCode,
-          );
-        }
-      }
-
-      await _completeRegistration();
-    } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _hasOtpError = true;
-        if (e.code == 'invalid-verification-code') {
-          _otpErrorMessage =
-              'Kode OTP yang Anda masukkan salah. Periksa kembali.';
-        } else if (e.code == 'session-expired') {
-          _otpErrorMessage =
-              'Kode OTP telah kedaluwarsa. Silakan kirim ulang kode.';
-        } else {
-          _otpErrorMessage = e.message ?? 'Verifikasi kode gagal.';
-        }
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _hasOtpError = true;
-        _otpErrorMessage = 'Gagal memverifikasi: ${e.toString()}';
-      });
-    }
-  }
-
-  Future<void> _completeRegistration() async {
+    final api = CustomerApiService();
     final name = _fullNameController.text.trim();
-    final email = _emailController.text.trim();
-    final fullPhone = _getFormattedFullPhone();
+    final email = _emailController.text.trim().toLowerCase();
     final password = _passwordController.text;
-
+    var verified = false;
     try {
-      if (widget.authService != null) {
-        await _authService.registerCustomerAccount(
-          fullName: name,
-          email: email.isNotEmpty ? email : null,
-          phoneNumber: fullPhone,
-          password: password,
-        );
-      } else {
-        await CustomerApiService().registerCustomer(
-          name: name,
-          email: email.isNotEmpty ? email : null,
-          phone: fullPhone,
-          password: password,
-        );
+      if (api.sessionGeneration != _generation) {
+        throw StateError('Sesi telah berubah.');
       }
-
+      verified = code.length == 6 && await _delivery.verify(code);
       if (!mounted) return;
-
-      setState(() {
-        _isLoading = false;
-        _hasOtpError = false;
-      });
-
-      showRegisterSuccessDialog(
-        context,
-        onLoginPressed: () {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (context) => LoginScreen(
-                initialIdentifier: _getFormattedFullPhone(),
-              ),
-            ),
-          );
-        },
+      if (!verified || api.sessionGeneration != _generation) {
+        throw const FormatException();
+      }
+      final session = await api.registerCustomer(
+        name: name,
+        phone: _delivery.target,
+        email: email.isEmpty ? null : email,
+        password: password,
+        termsVersion: CustomerPolicy.version,
+        privacyVersion: CustomerPolicy.version,
       );
+      await _authService.requireSession(
+        session,
+        registeredPhone: _delivery.target,
+      );
+      if (mounted) openCustomerHome(context);
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _hasOtpError = true;
-        _otpErrorMessage = 'Gagal menyimpan profil: ${e.toString()}';
-      });
+      if (mounted) {
+        setState(() {
+          _hasOtpError = true;
+          _otpErrorMessage = !verified
+              ? 'Kode OTP tidak valid atau kedaluwarsa. Coba lagi.'
+              : e is CustomerApiException && e.statusCode == 409
+              ? 'Nomor atau email sudah terdaftar. Silakan masuk.'
+              : 'Pendaftaran belum dapat dikonfirmasi. Periksa akun sebelum meminta kode baru.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
-  }
-
-  void showFallbackSmsDialog() {
-    showRegisterFallbackSmsDialog(
-      context,
-      onConfirmSms: _dispatchSmsOtp,
-    );
   }
 
   Future<void> _handleGoogleSignUp() async {
-    setState(() {
-      _isLoading = true;
-      _hasError = false;
-    });
-
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
     try {
-      final credential = await _authService.signInWithGoogle();
-      if (!mounted) return;
-
-      final gUser = credential?.user;
-      if (gUser != null && (gUser.email ?? '').isNotEmpty) {
-        await CustomerApiService().loginWithGoogle(
-          email: gUser.email!,
-          googleUid: gUser.uid,
-          idToken: _authService.lastGoogleIdToken,
-          name: gUser.displayName,
-          avatarUrl: gUser.photoURL,
-        );
-        unawaited(CustomerPushService.instance.initAndSync());
-        if (!mounted) return;
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (context) => const MainScreen()),
-          (route) => false,
-        );
+      if (await _authService.signInWithGoogle() && mounted) {
+        openCustomerHome(context);
       }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _hasError = true;
-        _errorMessage = 'Gagal mendaftar dengan Google. Silakan coba lagi.';
-      });
+    } catch (_) {
+      if (mounted) showGoogleFailure(context);
     } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -534,13 +278,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: AppColors.splashGradient,
-        ),
+        decoration: const BoxDecoration(gradient: AppColors.splashGradient),
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 16.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10.0,
+                vertical: 16.0,
+              ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: size.width > 393 ? 373 : size.width - 20,
@@ -551,12 +296,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     filter: ImageFilter.blur(sigmaX: 15.0, sigmaY: 15.0),
                     child: Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 22.0, vertical: 22.0),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22.0,
+                        vertical: 22.0,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.30),
                         borderRadius: BorderRadius.circular(20.0),
                         border: Border.all(
-                          color: const Color(0xFFF1F1FD).withValues(alpha: 0.60),
+                          color: const Color(0xFFF1F1FD)
+                              .withValues(alpha: 0.60),
                           width: 1.0,
                         ),
                         boxShadow: [
@@ -567,67 +316,76 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           ),
                         ],
                       ),
-                      child: _currentStep == RegisterStep.form
-                          ? RegisterFormSection(
-                              fullNameController: _fullNameController,
-                              emailController: _emailController,
-                              phoneController: _phoneController,
-                              passwordController: _passwordController,
-                              confirmPasswordController: _confirmPasswordController,
-                              selectedCountry: _selectedCountry,
-                              obscurePassword: _obscurePassword,
-                              obscureConfirmPassword: _obscureConfirmPassword,
-                              isTermsAgreed: _isTermsAgreed,
-                              isLoading: _isLoading,
-                              hasError: _hasError,
-                              errorMessage: _errorMessage,
-                              isNameValid: _isNameValid,
-                              isEmailValid: _isEmailValid,
-                              isPhoneValid: _isPhoneValid,
-                              isPasswordValid: _isPasswordValid,
-                              isConfirmPasswordValid: _isConfirmPasswordValid,
-                              isFormValid: _isFormValid,
-                              onToggleObscurePassword: () => setState(
-                                () => _obscurePassword = !_obscurePassword,
-                              ),
-                              onToggleObscureConfirmPassword: () => setState(
-                                () => _obscureConfirmPassword = !_obscureConfirmPassword,
-                              ),
-                              onTermsChanged: (val) => setState(
-                                () => _isTermsAgreed = val ?? false,
-                              ),
-                              onShowTerms: () => showRegisterTermsSheet(
-                                context,
-                                onAgree: () => setState(() => _isTermsAgreed = true),
-                              ),
-                              onShowCountryPicker: () => showRegisterCountryPicker(
-                                context,
+                      child: AbsorbPointer(
+                        absorbing: _isLoading,
+                        child: _currentStep == RegisterStep.form
+                            ? RegisterFormSection(
+                                fullNameController: _fullNameController,
+                                emailController: _emailController,
+                                phoneController: _phoneController,
+                                passwordController: _passwordController,
+                                confirmPasswordController:
+                                    _confirmPasswordController,
                                 selectedCountry: _selectedCountry,
-                                onSelected: (item) =>
-                                    setState(() => _selectedCountry = item),
+                                obscurePassword: _obscurePassword,
+                                obscureConfirmPassword: _obscureConfirmPassword,
+                                isTermsAgreed: _isTermsAgreed,
+                                isLoading: _isLoading,
+                                hasError: _hasError,
+                                errorMessage: _errorMessage,
+                                isNameValid: _isNameValid,
+                                isEmailValid: _isEmailValid,
+                                isPhoneValid: _isPhoneValid,
+                                isPasswordValid: _isPasswordValid,
+                                isConfirmPasswordValid: _isConfirmPasswordValid,
+                                isFormValid: _isFormValid,
+                                onToggleObscurePassword: () => setState(
+                                  () => _obscurePassword = !_obscurePassword,
+                                ),
+                                onToggleObscureConfirmPassword: () => setState(
+                                  () => _obscureConfirmPassword =
+                                      !_obscureConfirmPassword,
+                                ),
+                                onTermsChanged: (val) => setState(
+                                  () => _isTermsAgreed = val ?? false,
+                                ),
+                                onShowTerms: () => showRegisterTermsSheet(
+                                  context,
+                                  onAgree: () =>
+                                      setState(() => _isTermsAgreed = true),
+                                ),
+                                onShowCountryPicker: () =>
+                                    showRegisterCountryPicker(
+                                      context,
+                                      selectedCountry: _selectedCountry,
+                                      onSelected: (item) => setState(
+                                        () => _selectedCountry = item,
+                                      ),
+                                    ),
+                                onSubmit: _dispatchOtp,
+                                onGoogleSignUp: _handleGoogleSignUp,
+                                onBackToLogin: () =>
+                                    Navigator.of(context).pop(),
+                              )
+                            : RegisterOtpVerificationSection(
+                                fullPhone: _getFormattedFullPhone(),
+                                hasOtpError: _hasOtpError,
+                                otpErrorMessage: _otpErrorMessage,
+                                otpControllers: _otpControllers,
+                                otpFocusNodes: _otpFocusNodes,
+                                resendCountdown: _resendCountdown,
+                                formattedCountdown: _formatCountdown(),
+                                isLoading: _isLoading,
+                                onResendOtp: () => _dispatchOtp(isResend: true),
+
+                                onVerifyOtp: _verifyOtpAndSubmit,
+                                onBackToForm: () => setState(() {
+                                  _countdownTimer?.cancel();
+                                  _currentStep = RegisterStep.form;
+                                  _hasOtpError = false;
+                                }),
                               ),
-                              onSubmit: _submitRegistrationForm,
-                              onGoogleSignUp: _handleGoogleSignUp,
-                              onBackToLogin: () => Navigator.of(context).pop(),
-                            )
-                          : RegisterOtpVerificationSection(
-                              otpDeliveryMode: _otpDeliveryMode,
-                              fullPhone: _getFormattedFullPhone(),
-                              hasOtpError: _hasOtpError,
-                              otpErrorMessage: _otpErrorMessage,
-                              otpControllers: _otpControllers,
-                              otpFocusNodes: _otpFocusNodes,
-                              resendCountdown: _resendCountdown,
-                              formattedCountdown: _formatCountdown(),
-                              isLoading: _isLoading,
-                              onResendOtp: () => _dispatchOtp(isResend: true),
-                              onShowFallbackSms: showFallbackSmsDialog,
-                              onVerifyOtp: _verifyOtpAndSubmit,
-                              onBackToForm: () => setState(() {
-                                _currentStep = RegisterStep.form;
-                                _hasOtpError = false;
-                              }),
-                            ),
+                      ),
                     ),
                   ),
                 ),

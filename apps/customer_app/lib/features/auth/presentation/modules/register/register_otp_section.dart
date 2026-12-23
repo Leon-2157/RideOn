@@ -1,15 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../../../../core/constants/app_colors.dart';
 
-enum OtpDeliveryMode {
-  whatsapp,
-  sms,
-}
-
 class RegisterOtpVerificationSection extends StatelessWidget {
-  final OtpDeliveryMode otpDeliveryMode;
   final String fullPhone;
   final bool hasOtpError;
   final String otpErrorMessage;
@@ -19,13 +14,11 @@ class RegisterOtpVerificationSection extends StatelessWidget {
   final String formattedCountdown;
   final bool isLoading;
   final VoidCallback onResendOtp;
-  final VoidCallback onShowFallbackSms;
   final VoidCallback onVerifyOtp;
   final VoidCallback onBackToForm;
 
   const RegisterOtpVerificationSection({
     super.key,
-    required this.otpDeliveryMode,
     required this.fullPhone,
     required this.hasOtpError,
     required this.otpErrorMessage,
@@ -35,7 +28,6 @@ class RegisterOtpVerificationSection extends StatelessWidget {
     required this.formattedCountdown,
     required this.isLoading,
     required this.onResendOtp,
-    required this.onShowFallbackSms,
     required this.onVerifyOtp,
     required this.onBackToForm,
   });
@@ -47,9 +39,7 @@ class RegisterOtpVerificationSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Text(
-          otpDeliveryMode == OtpDeliveryMode.whatsapp
-              ? 'Verifikasi Nomor WhatsApp'
-              : 'Verifikasi Kode OTP SMS',
+          'Verifikasi Nomor WhatsApp',
           textAlign: TextAlign.center,
           style: GoogleFonts.poppins(
             fontSize: 19,
@@ -59,9 +49,7 @@ class RegisterOtpVerificationSection extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          otpDeliveryMode == OtpDeliveryMode.whatsapp
-              ? 'Masukkan 6 digit kode yang kami kirimkan ke nomor WhatsApp Anda $fullPhone'
-              : 'Masukkan 6 digit kode yang dikirimkan melalui SMS ke nomor $fullPhone',
+          'Masukkan 6 digit kode yang kami kirimkan ke nomor WhatsApp Anda $fullPhone',
           textAlign: TextAlign.center,
           style: GoogleFonts.roboto(
             fontSize: 11,
@@ -83,8 +71,11 @@ class RegisterOtpVerificationSection extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const Icon(Icons.error_outline_rounded,
-                    color: Color(0xFFE83535), size: 18),
+                const Icon(
+                  Icons.error_outline_rounded,
+                  color: Color(0xFFE83535),
+                  size: 18,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -132,42 +123,6 @@ class RegisterOtpVerificationSection extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 12),
-
-        if (otpDeliveryMode == OtpDeliveryMode.whatsapp)
-          GestureDetector(
-            key: const Key('link_fallback_sms_in_otp'),
-            onTap: onShowFallbackSms,
-            child: RichText(
-              textAlign: TextAlign.center,
-              text: TextSpan(
-                text: 'Tidak menerima kode di WhatsApp? ',
-                style: GoogleFonts.roboto(
-                  fontSize: 11,
-                  color: AppColors.dark.withValues(alpha: 0.8),
-                ),
-                children: [
-                  TextSpan(
-                    text: 'Kirim via SMS',
-                    style: GoogleFonts.roboto(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else
-          Text(
-            'Pastikan nomor Anda aktif untuk menerima SMS.',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.roboto(
-              fontSize: 10.5,
-              color: AppColors.dark.withValues(alpha: 0.65),
-            ),
-          ),
-        const SizedBox(height: 20),
 
         SizedBox(
           height: 42,
@@ -282,4 +237,3 @@ class RegisterOtpVerificationSection extends StatelessWidget {
     );
   }
 }
-

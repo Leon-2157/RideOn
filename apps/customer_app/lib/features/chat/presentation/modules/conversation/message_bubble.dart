@@ -4,10 +4,14 @@ import 'package:rideon/core/constants/app_colors.dart';
 
 class MessageBubble extends StatelessWidget {
   final Map<String, dynamic> msg;
+  final String? deliveryStatus;
+  final VoidCallback? onRetry;
 
   const MessageBubble({
     super.key,
     required this.msg,
+    this.deliveryStatus,
+    this.onRetry,
   });
 
   @override
@@ -45,8 +49,9 @@ class MessageBubble extends StatelessWidget {
           ],
         ),
         child: Column(
-          crossAxisAlignment:
-              isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          crossAxisAlignment: isUser
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
           children: [
             Text(
               msg['text'] as String,
@@ -66,6 +71,17 @@ class MessageBubble extends StatelessWidget {
                     : const Color(0xFF6B48FC).withValues(alpha: 0.75),
               ),
             ),
+            if (deliveryStatus != null)
+              Text(
+                deliveryStatus!,
+                style: const TextStyle(color: Colors.white, fontSize: 11),
+              ),
+            if (onRetry != null)
+              TextButton(
+                onPressed: onRetry,
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                child: const Text('Coba kirim lagi'),
+              ),
           ],
         ),
       ),

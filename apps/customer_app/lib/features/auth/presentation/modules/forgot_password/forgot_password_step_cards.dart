@@ -1,7 +1,9 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../../../../core/constants/app_colors.dart';
 
 class ForgotRequestOtpCard extends StatelessWidget {
@@ -56,8 +58,9 @@ class ForgotRequestOtpCard extends StatelessWidget {
           hintText: 'No. WhatsApp / Email',
           prefixIcon: isEmail ? Icons.email_outlined : Icons.person_rounded,
           keyName: 'input_forgot_identifier',
-          keyboardType:
-              isEmail ? TextInputType.emailAddress : TextInputType.text,
+          keyboardType: isEmail
+              ? TextInputType.emailAddress
+              : TextInputType.text,
         ),
         const SizedBox(height: 18),
         SizedBox(
@@ -90,7 +93,7 @@ class ForgotRequestOtpCard extends StatelessWidget {
             label: Text(
               isLoading
                   ? 'MEMPROSES...'
-                  : (isEmail ? 'KIRIM TAUTAN RESET KE EMAIL' : 'KIRIM KODE OTP'),
+                  : (isEmail ? 'KIRIM KODE OTP KE EMAIL' : 'KIRIM KODE OTP'),
               style: GoogleFonts.roboto(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,
@@ -107,7 +110,8 @@ class ForgotRequestOtpCard extends StatelessWidget {
 }
 
 class ForgotVerifyOtpCard extends StatelessWidget {
-  final String normalizedPhone;
+  final String target;
+  final bool isEmail;
   final bool hasOtpError;
   final String? errorMessage;
   final List<TextEditingController> otpControllers;
@@ -120,7 +124,8 @@ class ForgotVerifyOtpCard extends StatelessWidget {
 
   const ForgotVerifyOtpCard({
     super.key,
-    required this.normalizedPhone,
+    required this.target,
+    required this.isEmail,
     required this.hasOtpError,
     required this.errorMessage,
     required this.otpControllers,
@@ -139,7 +144,7 @@ class ForgotVerifyOtpCard extends StatelessWidget {
         const _ForgotCircleIcon(Icons.mark_chat_unread_rounded),
         const SizedBox(height: 16),
         Text(
-          'Verifikasi WhatsApp',
+          isEmail ? 'Verifikasi Email' : 'Verifikasi WhatsApp',
           style: GoogleFonts.poppins(
             fontSize: 20,
             fontWeight: FontWeight.w700,
@@ -148,7 +153,7 @@ class ForgotVerifyOtpCard extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          'Masukkan 6 digit kode OTP yang kami kirimkan ke WhatsApp $normalizedPhone.',
+          'Masukkan 6 digit kode OTP yang kami kirimkan ke $target.',
           textAlign: TextAlign.center,
           style: GoogleFonts.roboto(
             fontSize: 11.5,
@@ -157,9 +162,7 @@ class ForgotVerifyOtpCard extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         if (hasOtpError || errorMessage != null) ...[
-          _ForgotErrorBanner(
-            message: errorMessage ?? 'Kode OTP WhatsApp tidak valid.',
-          ),
+          _ForgotErrorBanner(message: errorMessage ?? 'Kode OTP tidak valid.'),
           const SizedBox(height: 14),
         ],
         Container(
@@ -352,7 +355,7 @@ class ForgotResetPasswordCard extends StatelessWidget {
         if (hasPasswordError || errorMessage != null) ...[
           _ForgotErrorBanner(
             message:
-                errorMessage ?? 'Kata sandi minimal 6 karakter dan harus sama.',
+                errorMessage ?? 'Kata sandi minimal 8 karakter dan harus sama.',
           ),
           const SizedBox(height: 14),
         ],
@@ -486,7 +489,10 @@ class _ForgotCircleIcon extends StatelessWidget {
       decoration: BoxDecoration(
         color: const Color(0xFFE2DCFE),
         shape: BoxShape.circle,
-        border: Border.all(color: Colors.white.withValues(alpha: 0.8), width: 2),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.8),
+          width: 2,
+        ),
         boxShadow: [
           BoxShadow(
             color: AppColors.primary.withValues(alpha: 0.15),
@@ -517,8 +523,11 @@ class _ForgotErrorBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline_rounded,
-              color: Color(0xFFE83535), size: 18),
+          const Icon(
+            Icons.error_outline_rounded,
+            color: Color(0xFFE83535),
+            size: 18,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -646,4 +655,3 @@ class _ForgotBackToLoginLink extends StatelessWidget {
     );
   }
 }
-

@@ -1,12 +1,15 @@
 import 'dart:async';
+
+import '../../../../core/services/customer_environment.dart';
+import '../modules/shared/settings_session.dart';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../../../core/services/customer_api_service.dart';
 import '../../../auth/data/email_otp_service.dart';
+import '../modules/alamat_email/alamat_email_logic.dart';
 import '../modules/alamat_email/alamat_email_otp_section.dart';
-import '../modules/alamat_email/email_verification_dialog.dart';
 import '../modules/shared/sub_header_widget.dart';
 
 class AlamatEmailScreen extends StatefulWidget {
@@ -20,7 +23,7 @@ class AlamatEmailScreen extends StatefulWidget {
     super.key,
     this.currentEmail = '',
     this.userPhone = '',
-    this.isEmailVerified = true,
+    this.isEmailVerified = false,
     this.hasPasswordOverride,
     this.emailOtpService,
   });
@@ -30,15 +33,18 @@ class AlamatEmailScreen extends StatefulWidget {
 }
 
 class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
+  final _session = SettingsSession();
   final _passwordController = TextEditingController();
   final _oldEmailController = TextEditingController();
   final _newEmailController = TextEditingController();
 
-  final List<TextEditingController> _otpControllers =
-      List.generate(6, (_) => TextEditingController());
+  final List<TextEditingController> _otpControllers = List.generate(
+    6,
+    (_) => TextEditingController(),
+  );
   final List<FocusNode> _otpFocusNodes = List.generate(6, (_) => FocusNode());
 
-  late final EmailOtpService _emailOtpService;
+  late final AlamatEmailLogic _logic;
 
   bool _hasPassword = true;
   bool _obscurePassword = true;
@@ -53,23 +59,28 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
   bool get _hasCurrentEmail =>
       widget.currentEmail.trim().isNotEmpty &&
       widget.currentEmail.trim() != 'Belum ditambahkan' &&
-      !widget.currentEmail.endsWith('@rideon.id') &&
       widget.isEmailVerified;
 
   @override
   void initState() {
     super.initState();
-    _emailOtpService = widget.emailOtpService ?? EmailOtpService();
+    _logic = AlamatEmailLogic(
+      _session,
+      widget.emailOtpService ?? EmailOtpService(),
+    );
     _hasPassword =
         widget.hasPasswordOverride ?? CustomerApiService().cachedHasPassword;
     if (widget.hasPasswordOverride == null) {
       final api = CustomerApiService();
-      if (api.hasSession && !CustomerApiService.enableLocalFallback) {
-        api.getMe().then((me) {
-          if (mounted) {
-            setState(() => _hasPassword = me.hasPassword);
-          }
-        }).catchError((_) {});
+      if (api.hasSession) {
+        api
+            .getMe()
+            .then((me) {
+              if (mounted && _session.unchanged) {
+                setState(() => _hasPassword = me.hasPassword);
+              }
+            })
+            .catchError((_) {});
       }
     }
   }
@@ -104,226 +115,90 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
   }
 
   Future<void> _handleVerifyEmail() async {
-    final password = _passwordController.text.trim();
-    final rawOldEmail = _oldEmailController.text.trim().toLowerCase();
-    final rawNewEmail = _newEmailController.text.trim().toLowerCase();
-
-    if (_hasPassword && password.isEmpty) {
-      setState(() {
-        _hasError = true;
-        _errorMessage = 'Masukkan kata sandi akun untuk konfirmasi keamanan.';
-      });
-      return;
-    }
-
-    if (_hasCurrentEmail) {
-      if (rawOldEmail.isEmpty) {
-        setState(() {
-          _hasError = true;
-          _errorMessage = 'Masukkan alamat email lama akun Anda.';
-        });
-        return;
-      }
-
-      final registeredClean = widget.currentEmail.trim().toLowerCase();
-      if (rawOldEmail != registeredClean) {
-        setState(() {
-          _hasError = true;
-          _errorMessage =
-              'Alamat email lama yang Anda masukkan tidak sesuai dengan akun ini.';
-        });
-        return;
-      }
-
-      if (rawNewEmail.isEmpty) {
-        setState(() {
-          _hasError = true;
-          _errorMessage = 'Masukkan alamat email baru Anda.';
-        });
-        return;
-      }
-
-      if (rawNewEmail == rawOldEmail) {
-        setState(() {
-          _hasError = true;
-          _errorMessage =
-              'Alamat email baru tidak boleh sama dengan email lama.';
-        });
-        return;
-      }
-    } else {
-      if (rawNewEmail.isEmpty) {
-        setState(() {
-          _hasError = true;
-          _errorMessage = 'Masukkan alamat email aktif Anda.';
-        });
-        return;
-      }
-    }
-
-    final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,6}$');
-    if (!emailRegex.hasMatch(rawNewEmail)) {
-      setState(() {
-        _hasError = true;
-        _errorMessage =
-            'Format alamat email tidak valid (contoh: user@gmail.com).';
-      });
-      return;
-    }
-
-    setState(() {
-      _isLoading = true;
-      _hasError = false;
-      _errorMessage = null;
-    });
-
+    if (_isLoading) return;
+    final password = _hasPassword ? _passwordController.text : null;
+    final String target;
     try {
-      final api = CustomerApiService();
-      if (api.hasSession && !CustomerApiService.enableLocalFallback) {
-        if (_hasPassword) {
-          final verified = await api.verifyPassword(password);
-          if (!verified) {
-            throw 'Kata sandi akun yang Anda masukkan salah.';
-          }
-        }
-        final sendRes = await _emailOtpService.sendOtp(rawNewEmail);
-        if (!sendRes.success) {
-          throw sendRes.error ?? 'Gagal mengirim kode OTP verifikasi ke email.';
-        }
-        if (!mounted) return;
-        setState(() {
-          _isLoading = false;
-          _isOtpSent = true;
-          _pendingEmail = rawNewEmail;
-        });
-        _startCountdown();
-        Future.delayed(const Duration(milliseconds: 150), () {
-          if (mounted && _otpFocusNodes[0].canRequestFocus) {
-            _otpFocusNodes[0].requestFocus();
-          }
-        });
-        return;
-      }
-
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) {
-        throw 'Sesi login tidak aktif. Silakan masuk kembali.';
-      }
-
-      if (_hasPassword) {
-        String authEmail = user.email ?? api.cachedUserEmail ?? '';
-        if (authEmail.isEmpty) {
-          final cleanDigits = widget.userPhone.replaceAll(RegExp(r'\D'), '');
-          authEmail = '$cleanDigits@rideon.id';
-        }
-
-        final credential = EmailAuthProvider.credential(
-          email: authEmail,
-          password: password,
-        );
-
-        try {
-          await user.reauthenticateWithCredential(credential);
-        } on FirebaseAuthException catch (e) {
-          if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-            throw 'Kata sandi akun yang Anda masukkan salah.';
-          } else if (e.code == 'too-many-requests') {
-            throw 'Terlalu banyak percobaan. Silakan coba lagi beberapa saat.';
-          } else {
-            throw e.message ?? 'Verifikasi kata sandi akun gagal.';
-          }
-        }
-      }
-
-      await user.verifyBeforeUpdateEmail(rawNewEmail);
-
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-
-      final verified = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogCtx) => EmailVerificationDialog(
-          newEmail: rawNewEmail,
-          password: password,
-        ),
+      target = _logic.validate(
+        password: password,
+        oldEmail: _oldEmailController.text,
+        newEmail: _newEmailController.text,
+        currentEmail: _hasCurrentEmail ? widget.currentEmail : null,
       );
-
-      if (verified == true && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Alamat email $rawNewEmail berhasil diverifikasi!'),
-            backgroundColor: const Color(0xFF6B48FC),
-          ),
-        );
-        Navigator.of(context).pop(rawNewEmail);
-      }
-    } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      String msg;
-      switch (e.code) {
-        case 'email-already-in-use':
-          msg = 'Alamat email sudah terdaftar pada akun lain.';
-          break;
-        case 'invalid-email':
-          msg = 'Format alamat email tidak valid.';
-          break;
-        case 'requires-recent-login':
-          msg = 'Sesi Anda telah berakhir. Silakan masuk kembali.';
-          break;
-        case 'too-many-requests':
-          msg = 'Terlalu banyak percobaan. Silakan tunggu beberapa saat.';
-          break;
-        default:
-          msg = e.message ?? 'Gagal mengirim tautan verifikasi email.';
-      }
+    } on String catch (message) {
       setState(() {
-        _isLoading = false;
         _hasError = true;
-        _errorMessage = msg;
+        _errorMessage = message;
       });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _hasError = true;
-        _errorMessage = e.toString().replaceAll('Exception: ', '');
-      });
+      return;
     }
+    await _sendContactOtp(target, password: password, isResend: false);
   }
 
   Future<void> _handleResendEmailOtp() async {
     if (_countdownSeconds > 0 || _isLoading || _pendingEmail.isEmpty) return;
+    await _sendContactOtp(_pendingEmail, isResend: true);
+  }
+
+  Future<void> _sendContactOtp(
+    String target, {
+    String? password,
+    required bool isResend,
+  }) async {
     setState(() {
       _isLoading = true;
       _hasError = false;
       _errorMessage = null;
     });
     try {
-      final res = await _emailOtpService.sendOtp(_pendingEmail);
-      if (!res.success) {
-        throw res.error ?? 'Gagal mengirim ulang kode OTP email.';
-      }
+      final res = await _logic.sendOtp(target, password: password);
       if (!mounted) return;
-      setState(() => _isLoading = false);
+      final simulatedCode = res.devOtp;
+      if (!CustomerEnvironment.qa && (simulatedCode != null)) {
+        throw 'Layanan OTP belum tersedia. Coba lagi nanti.';
+      }
+      if (!res.success) {
+        throw 'Gagal mengirim kode OTP. Silakan coba lagi.';
+      }
+      for (final controller in _otpControllers) {
+        controller.clear();
+      }
+      setState(() {
+        _pendingEmail = target;
+        _isOtpSent = true;
+        _isLoading = false;
+      });
       _startCountdown();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Kode OTP baru telah dikirimkan ke $_pendingEmail'),
-          backgroundColor: const Color(0xFF6B48FC),
-        ),
-      );
+      _otpFocusNodes.first.requestFocus();
+      final showCode = CustomerEnvironment.qa && simulatedCode != null;
+      if (showCode || isResend) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              showCode
+                  ? 'Kode OTP Simulasi: [$simulatedCode]'
+                  : 'Kode OTP baru telah dikirimkan ke $target',
+            ),
+            backgroundColor: const Color(0xFF6B48FC),
+          ),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
         _hasError = true;
-        _errorMessage = e.toString().replaceAll('Exception: ', '');
+        _errorMessage = !_session.unchanged
+            ? 'Sesi login tidak aktif. Silakan masuk kembali.'
+            : e is CustomerApiException
+            ? e.message
+            : e.toString();
       });
     }
   }
 
   Future<void> _handleConfirmEmailOtp() async {
+    if (_isLoading || !_isOtpSent) return;
     final code = _otpControllers.map((c) => c.text.trim()).join();
     if (code.length < 6) {
       setState(() {
@@ -340,37 +215,35 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
     });
 
     try {
-      final verifyRes = await _emailOtpService.verifyOtp(_pendingEmail, code);
-      if (!verifyRes.success) {
-        throw verifyRes.error ?? 'Kode OTP email salah atau kedaluwarsa.';
-      }
-
-      final api = CustomerApiService();
-      if (api.hasSession && !CustomerApiService.enableLocalFallback) {
-        await api.updateProfile(
-          email: _pendingEmail,
-          currentPassword: _hasPassword ? _passwordController.text : null,
-        );
-      }
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('customer_user_email', _pendingEmail);
-      } catch (_) {}
-
+      final user = await _logic.verifyOtpAndSave(
+        target: _pendingEmail,
+        code: code,
+        password: _hasPassword ? _passwordController.text : null,
+        canSave: () => mounted && ModalRoute.of(context)?.isCurrent == true,
+      );
       if (!mounted) return;
+      if (user == null || ModalRoute.of(context)?.isCurrent != true) {
+        setState(() => _isLoading = false);
+        return;
+      }
+      _session.requireActive();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Alamat email berhasil diperbarui ke $_pendingEmail!'),
+          content: Text('Alamat email berhasil diperbarui ke ${user.email}!'),
           backgroundColor: const Color(0xFF6B48FC),
         ),
       );
-      Navigator.of(context).pop(_pendingEmail);
+      Navigator.of(context).pop(user.email);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
         _hasError = true;
-        _errorMessage = e.toString().replaceAll('Exception: ', '');
+        _errorMessage = !_session.unchanged
+            ? 'Sesi login tidak aktif. Silakan masuk kembali.'
+            : e is CustomerApiException
+            ? e.message
+            : e.toString();
       });
     }
   }
@@ -418,8 +291,8 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
                                 _isOtpSent
                                     ? 'Verifikasi Kode OTP Email'
                                     : _hasCurrentEmail
-                                        ? 'Perbarui Alamat Email'
-                                        : 'Hubungkan Email Anda',
+                                    ? 'Perbarui Alamat Email'
+                                    : 'Hubungkan Email Anda',
                                 style: GoogleFonts.poppins(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
@@ -431,8 +304,8 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
                                 _isOtpSent
                                     ? 'Masukkan 6 digit kode OTP yang telah kami kirimkan ke $_pendingEmail untuk menyimpan alamat email baru Anda.'
                                     : _hasCurrentEmail
-                                        ? 'Email terdaftar saat ini: ${widget.currentEmail}\nKami akan mengirimkan 6 digit kode OTP ke alamat email baru untuk verifikasi.'
-                                        : 'Tambahkan alamat email aktif untuk menerima bukti transaksi. Kami akan mengirimkan 6 digit kode OTP ke email Anda.',
+                                    ? 'Email terdaftar saat ini: ${widget.currentEmail}\nKami akan mengirimkan 6 digit kode OTP ke alamat email baru untuk verifikasi.'
+                                    : 'Tambahkan alamat email aktif untuk menerima bukti transaksi. Kami akan mengirimkan 6 digit kode OTP ke email Anda.',
                                 style: GoogleFonts.roboto(
                                   fontSize: 11,
                                   color: const Color(0xFF17152B),
@@ -508,8 +381,9 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
                                   width: 1.2,
                                 ),
                               ),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 14),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
                               child: Row(
                                 children: [
                                   const Icon(
@@ -538,8 +412,8 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
                                         isDense: true,
                                         contentPadding:
                                             const EdgeInsets.symmetric(
-                                          vertical: 14,
-                                        ),
+                                              vertical: 14,
+                                            ),
                                       ),
                                     ),
                                   ),

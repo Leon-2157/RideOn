@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/app_update_service.dart';
 import '../../../../core/services/customer_api_service.dart';
-import '../../../../core/services/customer_push_service.dart';
-import '../../../main/presentation/pages/main_screen.dart';
+import '../../../../core/services/customer_environment.dart';
+import 'auth_navigation.dart';
+import '../../../../core/services/customer_policy.dart';
 import '../../data/auth_service.dart';
 import 'forgot_password_screen.dart';
 import 'register_screen.dart';
@@ -39,17 +42,24 @@ class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _passwordController = TextEditingController();
   final AuthService _authService = AuthService();
   bool _obscurePassword = true;
-  bool _hasLoginError = false;
+  static const _invalidLogin =
+      'Email/WhatsApp atau kata sandi yang Anda masukkan salah.';
+  String? _loginError;
   bool _isLoading = false;
 
   @override
   void initState() {
     super.initState();
-    _identifierController =
-        TextEditingController(text: widget.initialIdentifier ?? '');
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) AppUpdateService().checkAndPromptUpdate(context);
-    });
+    _identifierController = TextEditingController(
+      text: widget.initialIdentifier ?? '',
+    );
+    if (CustomerEnvironment.production && CustomerEnvironment.api.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(AppUpdateService().checkAndPromptUpdate(context));
+        }
+      });
+    }
   }
 
   @override
@@ -60,42 +70,18 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleGoogleLogin() async {
+    if (_isLoading) return;
     setState(() {
       _isLoading = true;
-      _hasLoginError = false;
+      _loginError = null;
     });
 
     try {
-      final credential = await _authService.signInWithGoogle();
-      if (!mounted) return;
-
-      final gUser = credential?.user;
-      if (gUser != null && (gUser.email ?? '').isNotEmpty) {
-        await CustomerApiService().loginWithGoogle(
-          email: gUser.email!,
-          googleUid: gUser.uid,
-          idToken: _authService.lastGoogleIdToken,
-          name: gUser.displayName,
-          avatarUrl: gUser.photoURL,
-        );
-        unawaited(CustomerPushService.instance.initAndSync());
-        if (!mounted) return;
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (context) => const MainScreen(),
-          ),
-        );
+      if (await _authService.signInWithGoogle() && mounted) {
+        openCustomerHome(context);
       }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Login Google gagal ($e). Pastikan SHA-1 Android & GOOGLE_WEB_CLIENT_ID sudah disetel.',
-          ),
-          backgroundColor: Colors.red,
-        ),
-      );
+    } catch (_) {
+      if (mounted) showGoogleFailure(context);
     } finally {
       if (mounted) {
         setState(() {
@@ -106,34 +92,36 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submitLogin() async {
+    if (_isLoading) return;
     final identifier = _identifierController.text.trim();
     final password = _passwordController.text;
 
-    if (identifier.isEmpty || password.isEmpty) {
+    if ((!isValidCustomerEmail(identifier) &&
+            !isValidCustomerPhone(identifier)) ||
+        password.isEmpty) {
       setState(() {
-        _hasLoginError = true;
+        _loginError = _invalidLogin;
       });
       return;
     }
 
     setState(() {
       _isLoading = true;
-      _hasLoginError = false;
+      _loginError = null;
     });
 
     try {
-      await CustomerApiService().login(identifier, password);
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (context) => const MainScreen(),
-        ),
-      );
-    } catch (e) {
-      debugPrint('[LOGIN ERROR]: $e');
+      final session = await CustomerApiService().login(identifier, password);
+      await _authService.requireSession(session);
+      if (mounted) openCustomerHome(context);
+    } catch (error) {
       if (!mounted) return;
       setState(() {
-        _hasLoginError = true;
+        _loginError = switch (error) {
+          CustomerApiException(statusCode: 401) => _invalidLogin,
+          CustomerApiException(statusCode: null, :final message) => message,
+          _ => 'Layanan masuk belum tersedia. Silakan coba lagi.',
+        };
       });
     } finally {
       if (mounted) {
@@ -145,18 +133,13 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _navigateToRegister() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => const RegisterScreen(),
-      ),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (context) => const RegisterScreen()));
   }
 
   void _navigateToForgotPassword() {
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => const ForgotPasswordScreen(),
-      ),
+      MaterialPageRoute(builder: (context) => const ForgotPasswordScreen()),
     );
   }
 
@@ -168,13 +151,14 @@ class _LoginScreenState extends State<LoginScreen> {
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: AppColors.splashGradient,
-        ),
+        decoration: const BoxDecoration(gradient: AppColors.splashGradient),
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 16.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10.0,
+                vertical: 16.0,
+              ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: size.width > 393 ? 373 : size.width - 20,
@@ -263,7 +247,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 alignment: Alignment.centerRight,
                 child: GestureDetector(
                   key: const Key('link_lupa_kata_sandi'),
-                  onTap: _navigateToForgotPassword,
+                  onTap: _isLoading ? null : _navigateToForgotPassword,
                   child: Text(
                     'Lupa kata sandi?',
                     style: GoogleFonts.roboto(
@@ -277,22 +261,32 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 10),
 
               // Error banner matching Figma Login kata sandi salah.png
-              if (_hasLoginError) ...[
+              if (_loginError != null) ...[
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE83535), width: 1),
+                    border: Border.all(
+                      color: const Color(0xFFE83535),
+                      width: 1,
+                    ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline_rounded, color: Color(0xFFE83535), size: 18),
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        color: Color(0xFFE83535),
+                        size: 18,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Email/WhatsApp atau kata sandi yang Anda masukkan salah.',
+                          _loginError!,
                           style: GoogleFonts.roboto(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w600,
@@ -364,11 +358,7 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
       child: Row(
         children: [
-          Icon(
-            prefixIcon,
-            size: 19,
-            color: AppColors.dark,
-          ),
+          Icon(prefixIcon, size: 19, color: AppColors.dark),
           const SizedBox(width: 10),
           Expanded(
             child: TextField(
@@ -406,7 +396,7 @@ class _LoginScreenState extends State<LoginScreen> {
       width: double.infinity,
       child: ElevatedButton(
         key: const Key('btn_masuk_login'),
-        onPressed: _submitLogin,
+        onPressed: _isLoading ? null : _submitLogin,
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.dark,
           foregroundColor: Colors.white,
@@ -492,11 +482,7 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Image.asset(
-                AppAssets.googleIcon,
-                width: 16,
-                height: 16,
-              ),
+              Image.asset(AppAssets.googleIcon, width: 16, height: 16),
               const SizedBox(width: 8),
               Text(
                 'Lanjutkan Dengan Google',
@@ -516,7 +502,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _buildFooter() {
     return GestureDetector(
       key: const Key('link_daftar_sekarang'),
-      onTap: _navigateToRegister,
+      onTap: _isLoading ? null : _navigateToRegister,
       child: RichText(
         text: TextSpan(
           text: 'Belum punya akun? ',

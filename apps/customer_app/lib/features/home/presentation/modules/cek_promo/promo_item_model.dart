@@ -36,27 +36,40 @@ class PromoItemModel {
     this.endAt = '',
   });
 
+  // Legacy demo uploads show unrelated offers or third-party ads. New uploads
+  // have versioned URLs and should be rendered as returned by the API.
+  static const _legacyDemoBanners = {
+    '/uploads/restoran/20000000-0000-4000-8000-000000000301.Banku-City-Resto-Cafe/promo/banku20.jpg',
+    '/uploads/promo-RideOn/flexride_hemat.jpg',
+    '/uploads/promo-RideOn/flexsend_aman.jpg',
+  };
+
   factory PromoItemModel.fromPromotion(
     PromotionItem p, {
     String fallbackBanner = '',
-  }) =>
-      PromoItemModel(
-        id: p.id,
-        imageAsset: p.bannerUrl.isNotEmpty ? p.bannerUrl : fallbackBanner,
-        title: p.title,
-        voucherCode: p.code,
-        description: p.description,
-        serviceType: p.serviceType,
-        storeId: p.storeId,
-        storeName: p.storeName,
-        discountType: p.discountType,
-        discountValue: p.discountValue,
-        minOrderAmount: p.minOrderAmount,
-        maxDiscountAmount: p.maxDiscountAmount,
-        quota: p.quota,
-        usedCount: p.usedCount,
-        endAt: p.endAt,
-      );
+  }) {
+    final bannerUrl = p.bannerUrl.trim();
+    final path = Uri.tryParse(bannerUrl)?.path;
+    return PromoItemModel(
+      id: p.id,
+      imageAsset: bannerUrl.isEmpty || _legacyDemoBanners.contains(path)
+          ? fallbackBanner
+          : bannerUrl,
+      title: p.title,
+      voucherCode: p.code,
+      description: p.description,
+      serviceType: p.serviceType,
+      storeId: p.storeId,
+      storeName: p.storeName,
+      discountType: p.discountType,
+      discountValue: p.discountValue,
+      minOrderAmount: p.minOrderAmount,
+      maxDiscountAmount: p.maxDiscountAmount,
+      quota: p.quota,
+      usedCount: p.usedCount,
+      endAt: p.endAt,
+    );
+  }
 
   factory PromoItemModel.fromJson(Map<String, dynamic> json) => PromoItemModel(
         id: (json['id'] ?? '').toString(),

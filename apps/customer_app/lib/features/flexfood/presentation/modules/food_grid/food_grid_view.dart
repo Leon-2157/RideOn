@@ -1,9 +1,11 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:rideon/core/models/order_location.dart';
+import 'package:rideon/core/widgets/catalog_load_error.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 
-import '../../../../../core/models/customer_models.dart';
 import '../../../../../core/services/customer_api_service.dart';
 import '../../../../../core/services/osm_nominatim_service.dart';
 import '../../../data/flexfood_catalog.dart';
@@ -18,7 +20,9 @@ class FoodGridView extends StatefulWidget {
   final ValueChanged<String>? onSelectRestaurantName;
   final void Function(String storeId, String storeName)? onSelectRestaurant;
   final VoidCallback? onBack;
+  final VoidCallback? onOpenCart;
   final int initialTabIndex;
+  final String? initialMenuCategory;
 
   const FoodGridView({
     super.key,
@@ -27,7 +31,9 @@ class FoodGridView extends StatefulWidget {
     this.onSelectRestaurantName,
     this.onSelectRestaurant,
     this.onBack,
+    this.onOpenCart,
     this.initialTabIndex = 0,
+    this.initialMenuCategory,
   });
 
   @override
@@ -43,7 +49,10 @@ class _FoodGridViewState extends State<FoodGridView> {
   late List<Map<String, dynamic>> _trendingFoods;
   late List<Map<String, dynamic>> _restaurants;
   bool _isLoadingLive = false;
+  bool _loadFailed = false;
+  bool _promosFailed = false;
   final Map<String, String> _favoriteIdsByMenu = {};
+  final Set<String> _pendingFavorites = {};
 
   @override
   void initState() {
@@ -58,9 +67,16 @@ class _FoodGridViewState extends State<FoodGridView> {
       _allFoodItems = [];
       _trendingFoods = [];
       _restaurants = [];
-      CustomerApiService.favoriteChangeNotifier
-          .addListener(_onFavoritesChanged);
+      CustomerApiService.favoriteChangeNotifier.addListener(
+        _onFavoritesChanged,
+      );
       _loadLiveCatalog();
+    }
+    if (widget.initialMenuCategory != null) {
+      _selectedCategoryIndex = _effectiveMenuCategories.indexWhere(
+        (entry) => entry['name'] == widget.initialMenuCategory,
+      );
+      if (_selectedCategoryIndex < 0) _selectedCategoryIndex = 0;
     }
   }
 
@@ -71,7 +87,10 @@ class _FoodGridViewState extends State<FoodGridView> {
 
   Future<void> _syncFavoritesFromService() async {
     try {
-      final favs = await CustomerApiService().getFavorites();
+      final api = CustomerApiService();
+      final session = api.sessionGeneration;
+      final favs = await api.getFavorites();
+      if (!mounted || session != api.sessionGeneration) return;
       final nextMap = <String, String>{};
       for (final f in favs) {
         if (f.targetType == 'MENU' && f.menuId.isNotEmpty) {
@@ -111,35 +130,26 @@ class _FoodGridViewState extends State<FoodGridView> {
   Future<void> _loadLiveCatalog() async {
     if (CustomerApiService.enableLocalFallback) return;
     final api = CustomerApiService();
-    if (mounted) setState(() => _isLoadingLive = true);
+    if (!mounted || _isLoadingLive) return;
+    setState(() {
+      _isLoadingLive = true;
+      _loadFailed = false;
+      _promosFailed = false;
+    });
     try {
-      final menus = await api.getPublicMenus();
+      final menus = await api.getPublicMenus(weekly: true);
       final stores = await api.getStores();
-      final promos =
-          await api.getPromotions().catchError((_) => <PromotionItem>[]);
-
-      String formatStoreDistance(double lat, double lng) => '';
-      String formatStoreDuration(double lat, double lng) => '';
-
-      try {
-        final favs = await api.getFavorites();
-        _favoriteIdsByMenu.clear();
-        for (final f in favs) {
-          if (f.targetType == 'MENU' && f.menuId.isNotEmpty) {
-            _favoriteIdsByMenu[f.menuId] = f.id;
-          }
-        }
-      } catch (_) {}
-
       if (!mounted) return;
       final storeById = {for (final s in stores) s.id: s};
-      final activePromos = promos.where((p) => p.isActive).toList();
 
-      final mappedMenus = List.generate(menus.length, (i) {
-        final m = menus[i];
+      final available = menus
+          .where((m) => m.canOrder && storeById[m.storeId]?.isOpen != false)
+          .toList();
+      final mappedMenus = List.generate(available.length, (i) {
+        final m = available[i];
         final store = storeById[m.storeId];
-        final sLat = (store != null && store.lat != 0) ? store.lat : m.storeLat;
-        final sLng = (store != null && store.lng != 0) ? store.lng : m.storeLng;
+        final storeHasPin =
+            store != null && OrderLocation.validPoint(store.lat, store.lng);
         return <String, dynamic>{
           'menuId': m.id,
           'storeId': m.storeId,
@@ -147,32 +157,34 @@ class _FoodGridViewState extends State<FoodGridView> {
           'desc': m.description.isNotEmpty ? m.description : m.storeName,
           'price': _formatRupiah(m.price),
           'priceInt': m.price,
-          'rating': m.ratingAvg > 0 ? m.ratingAvg.toStringAsFixed(1) : 'Baru',
-          'image': m.photoUrl,
+          'rating': m.storeRatingCount > 0
+              ? 'Toko ${m.ratingAvg.toStringAsFixed(1)}'
+              : '',
+          'image': m.cardImageUrl,
+          'galleryImageUrls': m.galleryImageUrls,
           'resto': m.storeName,
-          'distance': formatStoreDistance(sLat, sLng),
-          'storeLat': sLat,
-          'storeLng': sLng,
+          'distance': '',
+          'stock': m.stock,
+          'storeAddress': store?.address ?? m.storeAddress,
+          'storeLat': storeHasPin ? store.lat : m.storeLat,
+          'storeLng': storeHasPin ? store.lng : m.storeLng,
           'fav': _favoriteIdsByMenu.containsKey(m.id),
           'category': m.category,
           'customizationJson': m.customizationJson,
-          'isTrending': i < 6 || m.soldCount > 0,
-          'isPromo': activePromos.any((p) =>
-              p.storeId == m.storeId ||
-              p.serviceType.toUpperCase() == 'FLEX_FOOD' ||
-              p.serviceType.toUpperCase() == 'ALL'),
+          'isTrending': m.soldCount > 0,
+          'soldCount': m.soldCount,
         };
       });
 
       final mappedStores = stores.map((s) {
-        final hasStorePromo = activePromos.any((p) => p.storeId == s.id);
         return <String, dynamic>{
           'storeId': s.id,
           'name': s.storeName,
           'category': s.category.isNotEmpty ? s.category : 'Kuliner',
-          'rating': s.ratingAvg > 0 ? s.ratingAvg.toStringAsFixed(1) : 'Baru',
-          'distance': formatStoreDistance(s.lat, s.lng),
-          'duration': formatStoreDuration(s.lat, s.lng),
+          'rating': s.ratingLabel,
+          'ratingValue': s.ratingCount > 0 ? s.ratingAvg : 0,
+          'distance': '',
+          'duration': '',
           'lat': s.lat,
           'lng': s.lng,
           'image': s.bannerUrl.isNotEmpty
@@ -181,63 +193,89 @@ class _FoodGridViewState extends State<FoodGridView> {
           'logo': s.logoUrl.isNotEmpty
               ? s.logoUrl
               : (s.bannerUrl.isNotEmpty ? s.bannerUrl : ''),
-          'tag': hasStorePromo
-              ? 'Promo Diskon'
-              : (s.isOpen ? 'Buka Sekarang' : 'Tutup'),
-          'badge': s.ratingAvg >= 4.8
-              ? 'Super Partner'
-              : (s.isOpen ? 'Mitra Resmi' : 'Tutup'),
+          'tag': s.statusLabel,
+          'badge': '',
         };
       }).toList();
 
       setState(() {
         _allFoodItems = mappedMenus;
-        _trendingFoods = mappedMenus.take(6).toList();
+        _trendingFoods = mappedMenus
+            .where((m) => m['isTrending'] == true)
+            .take(20)
+            .toList();
         _restaurants = mappedStores;
         _isLoadingLive = false;
       });
 
+      unawaited(_loadStorePromotions(mappedStores));
+      if (api.hasSession) unawaited(_syncFavoritesFromService());
       if (mappedMenus.isNotEmpty || mappedStores.isNotEmpty) {
         unawaited(_enrichCatalogDistancesFromGps());
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoadingLive = false);
+      if (mounted) {
+        setState(() {
+          _isLoadingLive = false;
+          _loadFailed = true;
+        });
+      }
+    }
+  }
+
+  Future<void> _loadStorePromotions(List<Map<String, dynamic>> stores) async {
+    try {
+      final promos = await CustomerApiService().getPromotions();
+      if (!mounted || !identical(stores, _restaurants)) return;
+      final promoted = {
+        for (final promo in promos)
+          if (promo.isActive) promo.storeId,
+      };
+      setState(() {
+        for (final store in stores) {
+          store['badge'] = promoted.contains(store['storeId'])
+              ? 'Promo toko'
+              : '';
+        }
+      });
+    } catch (_) {
+      if (mounted && identical(stores, _restaurants)) {
+        setState(() => _promosFailed = true);
+      }
     }
   }
 
   Future<void> _enrichCatalogDistancesFromGps() async {
-    final userPos = await OsmNominatimService.requestAndGetUserPosition();
+    final userPos = await OsmNominatimService.tryGetKnownUserPosition();
     if (userPos == null || !mounted) return;
     const distCalc = Distance();
     setState(() {
       for (final item in _allFoodItems) {
         final lat = (item['storeLat'] as num?)?.toDouble() ?? 0.0;
         final lng = (item['storeLng'] as num?)?.toDouble() ?? 0.0;
-        if (lat != 0 || lng != 0) {
+        if (OrderLocation.validPoint(lat, lng)) {
           final km = distCalc.as(
             LengthUnit.Kilometer,
             userPos,
             LatLng(lat, lng),
           );
           item['distance'] = km < 1.0
-              ? '${(km * 1000).round()} m'
-              : '${km.toStringAsFixed(1)} km';
+              ? '${(km * 1000).round()} m garis lurus'
+              : '${km.toStringAsFixed(1)} km garis lurus';
         }
       }
       for (final store in _restaurants) {
         final lat = (store['lat'] as num?)?.toDouble() ?? 0.0;
         final lng = (store['lng'] as num?)?.toDouble() ?? 0.0;
-        if (lat != 0 || lng != 0) {
+        if (OrderLocation.validPoint(lat, lng)) {
           final km = distCalc.as(
             LengthUnit.Kilometer,
             userPos,
             LatLng(lat, lng),
           );
           store['distance'] = km < 1.0
-              ? '${(km * 1000).round()} m'
-              : '${km.toStringAsFixed(1)} km';
-          final minEst = (10 + km * 3).round().clamp(10, 45);
-          store['duration'] = '$minEst-${minEst + 5} mnt';
+              ? '${(km * 1000).round()} m garis lurus'
+              : '${km.toStringAsFixed(1)} km garis lurus';
         }
       }
     });
@@ -245,93 +283,78 @@ class _FoodGridViewState extends State<FoodGridView> {
 
   @override
   void dispose() {
-    CustomerApiService.favoriteChangeNotifier
-        .removeListener(_onFavoritesChanged);
+    CustomerApiService.favoriteChangeNotifier.removeListener(
+      _onFavoritesChanged,
+    );
     _searchController.dispose();
     super.dispose();
   }
 
-  void _applyLocalFavFlag(String title, bool favValue) {
-    for (final item in _allFoodItems) {
-      if (item['title'] == title) {
-        item['fav'] = favValue;
-      }
-    }
-    for (final item in _trendingFoods) {
-      if (item['title'] == title) {
-        item['fav'] = favValue;
-      }
-    }
-  }
-
-  Future<void> _toggleFavorite(String title) async {
-    String targetMenuId = '';
-    String targetStoreId = '';
-    bool? updatedFav;
-    setState(() {
-      for (final item in _allFoodItems) {
-        if (item['title'] == title) {
-          updatedFav = !(item['fav'] as bool? ?? false);
-          item['fav'] = updatedFav;
-          targetMenuId = (item['menuId'] ?? '').toString();
-          targetStoreId = (item['storeId'] ?? '').toString();
-        }
-      }
-      if (updatedFav != null) {
-        for (final item in _trendingFoods) {
-          if (item['title'] == title) {
-            item['fav'] = updatedFav;
-          }
-        }
-      }
-    });
-
-    if (updatedFav == null || CustomerApiService.enableLocalFallback) return;
+  Future<void> _toggleFavorite(Map<String, dynamic> item) async {
     final api = CustomerApiService();
-    final prevFav = !updatedFav!;
-    final prevFavId = _favoriteIdsByMenu[targetMenuId];
-
-    try {
-      if (updatedFav == true &&
-          (targetMenuId.isNotEmpty || targetStoreId.isNotEmpty)) {
-        final res = await api.addFavorite(
-          targetType: targetMenuId.isNotEmpty ? 'MENU' : 'STORE',
-          menuId: targetMenuId.isNotEmpty ? targetMenuId : null,
-          storeId: targetStoreId.isNotEmpty ? targetStoreId : null,
-        );
-        final favId = (res['id'] ?? '').toString();
-        if (favId.isNotEmpty && targetMenuId.isNotEmpty) {
-          _favoriteIdsByMenu[targetMenuId] = favId;
-        }
-      } else if (updatedFav == false && targetMenuId.isNotEmpty) {
-        final favId = _favoriteIdsByMenu.remove(targetMenuId);
-        if (favId != null && favId.isNotEmpty) {
-          await api.deleteFavorite(favId);
-        }
-      }
-    } catch (_) {
-      if (!mounted) return;
+    final account = api.sessionGeneration;
+    final demo = CustomerApiService.enableLocalFallback;
+    final menuId = (item['menuId'] ?? '').toString();
+    final storeId = (item['storeId'] ?? '').toString();
+    if (demo) {
+      final favorite = item['fav'] != true;
       setState(() {
-        _applyLocalFavFlag(title, prevFav);
-        if (prevFavId != null && targetMenuId.isNotEmpty) {
-          _favoriteIdsByMenu[targetMenuId] = prevFavId;
-        } else if (targetMenuId.isNotEmpty) {
-          _favoriteIdsByMenu.remove(targetMenuId);
+        for (final row in [..._allFoodItems, ..._trendingFoods]) {
+          if (row['title'] == item['title']) row['fav'] = favorite;
         }
       });
+      return;
+    }
+    if (menuId.isEmpty || !_pendingFavorites.add(menuId)) return;
+    try {
+      final old = _favoriteIdsByMenu[menuId];
+      String? saved;
+      if (old == null) {
+        final result = await api.addFavorite(
+          targetType: 'MENU',
+          storeId: storeId,
+          menuId: menuId,
+        );
+        saved = result['id'] as String?;
+        if (saved == null || saved.isEmpty) {
+          throw CustomerApiException('ID favorit tidak tersedia.');
+        }
+      } else {
+        await api.deleteFavorite(old);
+      }
+      if (!mounted || account != api.sessionGeneration) return;
+      setState(() {
+        if (saved == null) {
+          _favoriteIdsByMenu.remove(menuId);
+        } else {
+          _favoriteIdsByMenu[menuId] = saved;
+        }
+        for (final row in _allFoodItems) {
+          if (row['menuId'] == menuId) row['fav'] = saved != null;
+        }
+      });
+    } catch (_) {
+      if (!mounted || account != api.sessionGeneration) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Gagal memperbarui favorit, silakan coba lagi.'),
-          duration: Duration(seconds: 2),
         ),
       );
+    } finally {
+      _pendingFavorites.remove(menuId);
     }
   }
 
   List<Map<String, dynamic>> get _effectiveMenuCategories {
-    final base = List<Map<String, dynamic>>.from(FlexFoodCatalog.menuCategories);
-    final knownNames =
-        base.map((c) => (c['name'] as String).toLowerCase()).toSet();
+    final base = List<Map<String, dynamic>>.from(
+      FlexFoodCatalog.menuCategories.where(
+        (entry) =>
+            CustomerApiService.enableLocalFallback || entry['name'] != 'Promo',
+      ),
+    );
+    final knownNames = base
+        .map((c) => (c['name'] as String).toLowerCase())
+        .toSet();
     for (final item in _allFoodItems) {
       final raw = (item['category'] ?? '').toString().trim();
       if (raw.isNotEmpty && !knownNames.contains(raw.toLowerCase())) {
@@ -351,14 +374,26 @@ class _FoodGridViewState extends State<FoodGridView> {
     return cats[_selectedCategoryIndex]['name'] as String;
   }
 
+  List<Map<String, dynamic>> get _restoCategories => FlexFoodCatalog
+      .restoCategories
+      .where(
+        (entry) =>
+            CustomerApiService.enableLocalFallback ||
+            const {
+              'Semua Resto',
+              'Terdekat',
+              'Bintang 4.8+',
+            }.contains(entry['name']),
+      )
+      .toList();
+
   String get _activeRestoCategoryName {
     if (_selectedTabIndex != 2) return 'Semua Resto';
     if (_selectedCategoryIndex < 0 ||
-        _selectedCategoryIndex >= FlexFoodCatalog.restoCategories.length) {
+        _selectedCategoryIndex >= _restoCategories.length) {
       return 'Semua Resto';
     }
-    return FlexFoodCatalog.restoCategories[_selectedCategoryIndex]['name']
-        as String;
+    return _restoCategories[_selectedCategoryIndex]['name'] as String;
   }
 
   @override
@@ -383,13 +418,19 @@ class _FoodGridViewState extends State<FoodGridView> {
         _selectedTabIndex == 0 || _selectedTabIndex == 2;
     final bool hasAnyMatch =
         (showFoodsSection && filteredAllFoods.isNotEmpty) ||
-            (showRestoSection && filteredRestaurants.isNotEmpty);
+        (showRestoSection && filteredRestaurants.isNotEmpty);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF9F8FD),
       body: Column(
         children: [
           FlexFoodHeader(title: 'FlexFood', onBack: widget.onBack),
+          if (widget.onOpenCart != null)
+            TextButton.icon(
+              onPressed: widget.onOpenCart,
+              icon: const Icon(Icons.shopping_cart_outlined),
+              label: const Text('Lihat Keranjang'),
+            ),
           Expanded(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
@@ -420,7 +461,7 @@ class _FoodGridViewState extends State<FoodGridView> {
                   if (_selectedTabIndex != 0) ...[
                     FoodGridCategoryChips(
                       categories: _selectedTabIndex == 2
-                          ? FlexFoodCatalog.restoCategories
+                          ? _restoCategories
                           : _effectiveMenuCategories,
                       selectedCategoryIndex: _selectedCategoryIndex,
                       onSelectCategory: (index) {
@@ -439,6 +480,11 @@ class _FoodGridViewState extends State<FoodGridView> {
                         ),
                       ),
                     )
+                  else if (_loadFailed)
+                    CatalogLoadError(
+                      message: 'Katalog FlexFood gagal dimuat.',
+                      onRetry: _loadLiveCatalog,
+                    )
                   else if (!hasAnyMatch)
                     FoodGridEmptyState(
                       isSearching: isSearching,
@@ -447,6 +493,11 @@ class _FoodGridViewState extends State<FoodGridView> {
                         _searchController.clear();
                         setState(() => _selectedCategoryIndex = 0);
                       },
+                    ),
+                  if (_promosFailed && showRestoSection)
+                    CatalogLoadError(
+                      message: 'Promo toko gagal dimuat.',
+                      onRetry: _loadLiveCatalog,
                     ),
                   if (showFoodsSection && filteredAllFoods.isNotEmpty)
                     FoodGridMenuSection(
@@ -459,7 +510,7 @@ class _FoodGridViewState extends State<FoodGridView> {
                       onShowTop20: () {
                         showTop20LeaderboardSheet(
                           context: context,
-                          items: _allFoodItems,
+                          items: _trendingFoods,
                           onSelectFood: widget.onSelectFood,
                           onToggleFavorite: _toggleFavorite,
                         );
@@ -479,19 +530,12 @@ class _FoodGridViewState extends State<FoodGridView> {
                             isSearching
                                 ? 'Restoran Ditemukan (${filteredRestaurants.length})'
                                 : (_selectedTabIndex == 2
-                                    ? 'Semua Mitra Restoran Resmi'
-                                    : 'Restoran Pilihan di Sekitarmu'),
+                                      ? 'Daftar restoran'
+                                      : 'Restoran'),
                             style: GoogleFonts.poppins(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
                               color: const Color(0xFF17152B),
-                            ),
-                          ),
-                          Text(
-                            'Diskon ongkir & estimasi pengantaran tercepat',
-                            style: GoogleFonts.roboto(
-                              fontSize: 11,
-                              color: const Color(0xFF6B6680),
                             ),
                           ),
                         ],

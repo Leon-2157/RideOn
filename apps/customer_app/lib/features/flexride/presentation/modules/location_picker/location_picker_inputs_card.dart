@@ -66,7 +66,8 @@ class LocationPickerInputsCard extends StatelessWidget {
   final FocusNode pickupFocusNode;
   final FocusNode destinationFocusNode;
   final bool isLoadingGps;
-  final bool isSearchingDestination;
+  final ValueChanged<String> onQueryChanged;
+  final VoidCallback onPickPickupPin;
   final VoidCallback onFillPickupFromGps;
   final VoidCallback onPickViaMap;
 
@@ -77,7 +78,8 @@ class LocationPickerInputsCard extends StatelessWidget {
     required this.pickupFocusNode,
     required this.destinationFocusNode,
     required this.isLoadingGps,
-    required this.isSearchingDestination,
+    required this.onQueryChanged,
+    required this.onPickPickupPin,
     required this.onFillPickupFromGps,
     required this.onPickViaMap,
   });
@@ -110,8 +112,10 @@ class LocationPickerInputsCard extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(10),
@@ -130,6 +134,7 @@ class LocationPickerInputsCard extends StatelessWidget {
                       TextField(
                         controller: pickupController,
                         focusNode: pickupFocusNode,
+                        onChanged: onQueryChanged,
                         style: GoogleFonts.roboto(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -213,8 +218,10 @@ class LocationPickerInputsCard extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(10),
@@ -233,6 +240,7 @@ class LocationPickerInputsCard extends StatelessWidget {
                       TextField(
                         controller: destinationController,
                         focusNode: destinationFocusNode,
+                        onChanged: onQueryChanged,
                         style: GoogleFonts.roboto(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -256,63 +264,22 @@ class LocationPickerInputsCard extends StatelessWidget {
               ),
             ],
           ),
-          if (isSearchingDestination) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onPickViaMap,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Center(
-                        child: Text(
-                          '+ Pilih Lewat Peta Langsung',
-                          style: GoogleFonts.roboto(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF17152B),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {},
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Center(
-                        child: Text(
-                          '+ Tambah Tujuan',
-                          style: GoogleFonts.roboto(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF17152B),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            children: [
+              TextButton(
+                onPressed: onPickPickupPin,
+                child: const Text("Atur pin jemput"),
+              ),
+              TextButton(
+                onPressed: onPickViaMap,
+                child: const Text("Atur pin tujuan"),
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
 }
-

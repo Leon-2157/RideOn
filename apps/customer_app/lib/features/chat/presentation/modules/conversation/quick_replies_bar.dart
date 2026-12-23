@@ -3,12 +3,14 @@ import 'package:google_fonts/google_fonts.dart';
 
 class QuickRepliesBar extends StatelessWidget {
   final List<String> quickReplies;
-  final Function(String reply) onSelectReply;
+  final ValueChanged<String> onSelectReply;
+  final bool enabled;
 
   const QuickRepliesBar({
     super.key,
     required this.quickReplies,
     required this.onSelectReply,
+    this.enabled = true,
   });
 
   @override
@@ -37,7 +39,7 @@ class QuickRepliesBar extends StatelessWidget {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),
-            onPressed: () => onSelectReply(reply),
+            onPressed: enabled ? () => onSelectReply(reply) : null,
           );
         },
       ),

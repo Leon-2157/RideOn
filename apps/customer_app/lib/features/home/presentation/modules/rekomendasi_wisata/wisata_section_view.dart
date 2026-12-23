@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:rideon/core/widgets/catalog_load_error.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/home/presentation/pages/wisata_detail_screen.dart';
+
 import 'wisata_card_item.dart';
 import 'wisata_item_model.dart';
 import 'wisata_section_logic.dart';
@@ -16,11 +18,7 @@ class RekomendasiWisataSection extends StatefulWidget {
   final List<WisataItemModel>? items;
   final Function(WisataItemModel wisata)? onWisataTap;
 
-  const RekomendasiWisataSection({
-    super.key,
-    this.items,
-    this.onWisataTap,
-  });
+  const RekomendasiWisataSection({super.key, this.items, this.onWisataTap});
 
   @override
   State<RekomendasiWisataSection> createState() =>
@@ -30,6 +28,7 @@ class RekomendasiWisataSection extends StatefulWidget {
 class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
   late List<WisataItemModel> _items;
   bool _isLoading = false;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -47,6 +46,10 @@ class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
 
   Future<void> _loadLiveTourism() async {
     if (widget.items != null || CustomerApiService.enableLocalFallback) return;
+    setState(() {
+      _isLoading = true;
+      _loadFailed = false;
+    });
     try {
       final destinations = await CustomerApiService().getTourismDestinations();
       if (!mounted) return;
@@ -59,7 +62,10 @@ class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+        _loadFailed = true;
+      });
     }
   }
 
@@ -82,17 +88,26 @@ class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
                 errorBuilder: (_, _, _) => Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.place_rounded,
-                        size: 10, color: Color(0xFF17152B)),
+                    const Icon(
+                      Icons.place_rounded,
+                      size: 10,
+                      color: Color(0xFF17152B),
+                    ),
                     Transform.translate(
                       offset: const Offset(-3, 0),
-                      child: const Icon(Icons.place_rounded,
-                          size: 11, color: Color(0xFF17152B)),
+                      child: const Icon(
+                        Icons.place_rounded,
+                        size: 11,
+                        color: Color(0xFF17152B),
+                      ),
                     ),
                     Transform.translate(
                       offset: const Offset(-6, 0),
-                      child: const Icon(Icons.place_rounded,
-                          size: 10, color: Color(0xFF17152B)),
+                      child: const Icon(
+                        Icons.place_rounded,
+                        size: 10,
+                        color: Color(0xFF17152B),
+                      ),
                     ),
                   ],
                 ),
@@ -118,6 +133,11 @@ class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
                 color: Color(0xFF6B48FC),
               ),
             ),
+          )
+        else if (_loadFailed)
+          CatalogLoadError(
+            message: 'Rekomendasi wisata gagal dimuat.',
+            onRetry: _loadLiveTourism,
           )
         else if (displayItems.isEmpty)
           Padding(

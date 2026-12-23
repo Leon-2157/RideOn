@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 
 /// Logika & state management untuk Header Banner Beranda.
@@ -22,11 +21,7 @@ class HeaderBannerLogic {
       }
       return cachedAvatar;
     }
-    try {
-      return FirebaseAuth.instance.currentUser?.photoURL;
-    } catch (_) {
-      return null;
-    }
+    return null;
   }
 
   static String? resolveUserName({String? explicitName}) {
@@ -35,20 +30,12 @@ class HeaderBannerLogic {
     }
     final cachedName = (CustomerApiService().cachedUserName ?? '').trim();
     if (cachedName.isNotEmpty) return cachedName;
-    try {
-      return FirebaseAuth.instance.currentUser?.displayName;
-    } catch (_) {
-      return null;
-    }
+    return null;
   }
 
   static bool checkIsLoggedIn({bool? explicitStatus}) {
     if (explicitStatus != null) return explicitStatus;
     if (CustomerApiService().hasSession) return true;
-    try {
-      return FirebaseAuth.instance.currentUser != null;
-    } catch (_) {
-      return false;
-    }
+    return false;
   }
 }

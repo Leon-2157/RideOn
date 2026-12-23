@@ -1,5 +1,8 @@
+import '../../../../../core/services/customer_policy.dart';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../../../../core/constants/app_colors.dart';
 
 void showRegisterTermsSheet(
@@ -42,7 +45,7 @@ class _RegisterTermsSheet extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Syarat & Ketentuan RideOn',
+                            'Syarat & Privasi RideOn',
                             style: GoogleFonts.poppins(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -51,7 +54,7 @@ class _RegisterTermsSheet extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Ketentuan umum penggunaan layanan transportasi',
+                            CustomerPolicy.description,
                             style: GoogleFonts.roboto(
                               fontSize: 11,
                               color: AppColors.dark.withValues(alpha: 0.7),
@@ -62,7 +65,10 @@ class _RegisterTermsSheet extends StatelessWidget {
                     ),
                     IconButton(
                       key: const Key('close_terms_sheet'),
-                      icon: const Icon(Icons.close_rounded, color: AppColors.dark),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: AppColors.dark,
+                      ),
                       onPressed: () => Navigator.of(context).pop(),
                     ),
                   ],
@@ -72,41 +78,14 @@ class _RegisterTermsSheet extends StatelessWidget {
               Expanded(
                 child: ListView(
                   controller: scrollController,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 16,
+                  ),
                   children: [
-                    Text(
-                      'Selamat datang di RideOn. Dengan mendaftar dan menggunakan platform ini, Anda menyatakan tunduk dan terikat pada syarat dan ketentuan berikut sesuai hukum yang berlaku di Republik Indonesia.',
-                      style: GoogleFonts.roboto(fontSize: 12, height: 1.5, color: AppColors.dark),
-                    ),
-                    _buildTermsSection(
-                      '1. Ketentuan Umum & Definisi',
-                      [
-                        'RideOn adalah platform perantara yang mempertemukan pihak yang menyediakan layanan transportasi (Mitra Pengemudi) dengan pihak yang membutuhkan layanan perjalanan (Penumpang/Customer).',
-                        'RideOn tidak memiliki, menguasai, atau mengelola armada kendaraan yang digunakan oleh Mitra Pengemudi di dalam platform ini.',
-                        'Pengguna wajib berusia minimal 17 tahun dan/atau memiliki identitas resmi (KTP/SIM/Paspor) yang sah menurut hukum Republik Indonesia.',
-                      ],
-                    ),
-                    _buildTermsSection(
-                      '2. Tanggung Jawab Customer',
-                      [
-                        'Customer wajib memberikan informasi titik penjemputan dan titik tujuan yang asli dan valid saat melakukan transaksi pemesanan perjalanan.',
-                        'Customer dilarang keras membawa barang terlarang, ilegal, atau berbahaya selama perjalanan berlangsung.',
-                        'Customer wajib mematuhi peraturan lalu lintas, termasuk menggunakan helm pelindung (untuk layanan ojek motor).',
-                      ],
-                    ),
-                    _buildTermsSection(
-                      '3. Tanggung Jawab Mitra Driver',
-                      [
-                        'Mitra Pengemudi bertanggung jawab penuh atas keselamatan penumpang dan kelayakan jalan kendaraan.',
-                        'Mitra Pengemudi berhak menolak pesanan jika Customer dinilai mencurigakan atau membawa muatan berlebih.',
-                      ],
-                    ),
-                    _buildTermsSection(
-                      '4. Batasan Tanggung Jawab',
-                      [
-                        'RideOn terlepas dari segala tuntutan hukum atas kelalaian individu pengguna atau pengemudi di luar SOP resmi.',
-                      ],
-                    ),
+                    if (CustomerPolicy.available)
+                      for (final section in CustomerPolicy.sections.entries)
+                        _buildTermsSection(section.key, section.value),
                   ],
                 ),
               ),
@@ -121,10 +100,12 @@ class _RegisterTermsSheet extends StatelessWidget {
                   height: 44,
                   child: ElevatedButton(
                     key: const Key('btn_agree_terms'),
-                    onPressed: () {
-                      onAgree();
-                      Navigator.of(context).pop();
-                    },
+                    onPressed: !CustomerPolicy.available
+                        ? null
+                        : () {
+                            onAgree();
+                            Navigator.of(context).pop();
+                          },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.dark,
                       foregroundColor: Colors.white,
@@ -171,7 +152,10 @@ class _RegisterTermsSheet extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('• ', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const Text(
+                    '• ',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   Expanded(
                     child: Text(
                       point,
@@ -191,4 +175,3 @@ class _RegisterTermsSheet extends StatelessWidget {
     );
   }
 }
-

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/widgets/rideon_network_image.dart';
 import 'package:rideon/features/flexfood/presentation/pages/flexfood_screen.dart';
+
 import '../favorite_card/favorite_card_widget.dart';
 
 class FavoritEmptyState extends StatelessWidget {
@@ -68,8 +69,10 @@ class FavoritEmptyState extends StatelessWidget {
             GestureDetector(
               onTap: onCtaTap,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFF6B48FC),
                   borderRadius: BorderRadius.circular(10),
@@ -121,15 +124,21 @@ class FavoritFlexFoodSection extends StatelessWidget {
     required this.onRefreshLive,
   });
 
-  Future<void> _openFlexFood(BuildContext context,
-      {FlexFoodState initialState = FlexFoodState.grid,
-      Map<String, dynamic>? initialFood,
-      String? initialStoreId,
-      String? initialRestaurantName}) async {
+  Future<void> _openFlexFood(
+    BuildContext context, {
+    FlexFoodState initialState = FlexFoodState.grid,
+    Map<String, dynamic>? initialFood,
+    int initialCatalogTab = 0,
+    String? initialMenuCategory,
+    String? initialStoreId,
+    String? initialRestaurantName,
+  }) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => FlexFoodScreen(
           initialState: initialState,
+          initialCatalogTab: initialCatalogTab,
+          initialMenuCategory: initialMenuCategory,
           initialFood: initialFood,
           initialStoreId: initialStoreId,
           initialRestaurantName: initialRestaurantName,
@@ -192,8 +201,7 @@ class FavoritFlexFoodSection extends StatelessWidget {
           FavoritEmptyState(
             icon: Icons.lunch_dining_rounded,
             title: 'Belum ada makanan favorit',
-            subtitle:
-                'Tap ikon hati pada menu makanan di FlexFood atau Beranda untuk menyimpannya di sini.',
+            subtitle: 'Tap ikon hati pada menu makanan di FlexFood atau Beranda untuk menyimpannya di sini.',
             ctaLabel: 'Jelajahi FlexFood',
             onCtaTap: () => _openFlexFood(context),
           )
@@ -201,28 +209,33 @@ class FavoritFlexFoodSection extends StatelessWidget {
           FavoritEmptyState(
             icon: Icons.local_cafe_rounded,
             title: 'Belum ada minuman favorit',
-            subtitle:
-                'Simpan kopi atau minuman favoritmu dari katalog FlexFood agar mudah dipesan lagi.',
+            subtitle: 'Simpan kopi atau minuman favoritmu dari katalog FlexFood agar mudah dipesan lagi.',
             ctaLabel: 'Cari Minuman',
-            onCtaTap: () => _openFlexFood(context),
+            onCtaTap: () => _openFlexFood(
+              context,
+              initialCatalogTab: 1,
+              initialMenuCategory: 'Minuman',
+            ),
           )
         else if (selectedFoodSubFilter == 2 && favoriteSnackItems.isEmpty)
           FavoritEmptyState(
             icon: Icons.bakery_dining_rounded,
             title: 'Belum ada cemilan favorit',
-            subtitle:
-                'Tap ikon hati pada menu cemilan di FlexFood atau Beranda untuk menyimpannya di sini.',
+            subtitle: 'Tap ikon hati pada menu cemilan di FlexFood atau Beranda untuk menyimpannya di sini.',
             ctaLabel: 'Cari Cemilan',
-            onCtaTap: () => _openFlexFood(context),
+            onCtaTap: () => _openFlexFood(
+              context,
+              initialCatalogTab: 1,
+              initialMenuCategory: 'Cemilan',
+            ),
           )
         else if (selectedFoodSubFilter == 3 && favoriteRestaurants.isEmpty)
           FavoritEmptyState(
             icon: Icons.storefront_rounded,
             title: 'Belum ada restoran favorit',
-            subtitle:
-                'Tap ikon hati di halaman restoran FlexFood untuk menambahkan restoran langgananmu.',
+            subtitle: 'Tap ikon hati di halaman restoran FlexFood untuk menambahkan restoran langgananmu.',
             ctaLabel: 'Lihat Restoran',
-            onCtaTap: () => _openFlexFood(context),
+            onCtaTap: () => _openFlexFood(context, initialCatalogTab: 2),
           )
         else
           Column(
@@ -274,7 +287,19 @@ class FavoritFlexFoodSection extends StatelessWidget {
         return FavoriteCardWidget(
           item: item,
           onFavoriteTap: () => onToggleFavorite(index),
-          onTap: () => _openFlexFood(context, initialFood: item),
+          onTap: () {
+            if (item['missing'] == true) return;
+            if (item['unavailable'] == true) {
+              _openFlexFood(
+                context,
+                initialState: FlexFoodState.restaurant,
+                initialStoreId: item['storeId'] as String?,
+                initialRestaurantName: item['resto'] as String?,
+              );
+            } else {
+              _openFlexFood(context, initialFood: item);
+            }
+          },
         );
       },
     );
@@ -294,12 +319,14 @@ class FavoritFlexFoodSection extends StatelessWidget {
         final durText = (resto['duration'] ?? '').toString().trim();
 
         return GestureDetector(
-          onTap: () => _openFlexFood(
-            context,
-            initialState: FlexFoodState.restaurant,
-            initialStoreId: resto['storeId'] as String?,
-            initialRestaurantName: resto['name'] as String,
-          ),
+          onTap: resto['missing'] == true
+              ? null
+              : () => _openFlexFood(
+                  context,
+                  initialState: FlexFoodState.restaurant,
+                  initialStoreId: resto['storeId'] as String?,
+                  initialRestaurantName: resto['name'] as String,
+                ),
           child: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -486,4 +513,3 @@ class FavoritFlexFoodSection extends StatelessWidget {
     );
   }
 }
-

@@ -4,16 +4,15 @@ import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/widgets/adaptive_scroll_text.dart';
 import 'package:rideon/features/flexride/presentation/pages/flexride_screen.dart';
 import 'package:rideon/features/flexsend/presentation/pages/flexsend_screen.dart';
+
 import 'favorit_flexfood_section.dart';
 
 class FavoritFlexRideSection extends StatelessWidget {
   final List<Map<String, dynamic>> favoriteRideLocations;
-  final ValueChanged<int> onToggleRideFavorite;
 
   const FavoritFlexRideSection({
     super.key,
     required this.favoriteRideLocations,
-    required this.onToggleRideFavorite,
   });
 
   @override
@@ -32,7 +31,7 @@ class FavoritFlexRideSection extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                'Rute & Alamat Favoritmu',
+                'Alamat tersimpan untuk FlexRide',
                 style: GoogleFonts.poppins(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -46,13 +45,12 @@ class FavoritFlexRideSection extends StatelessWidget {
           FavoritEmptyState(
             icon: Icons.route_rounded,
             title: 'Belum ada alamat tersimpan untuk FlexRide',
-            subtitle:
-                'Tambahkan alamat Rumah, Kantor, atau tujuan favoritmu di menu Pengaturan -> Lokasi Anda.',
+            subtitle: 'Tambahkan alamat Rumah, Kantor, atau tujuan favoritmu di menu Pengaturan -> Lokasi Anda.',
             ctaLabel: 'Buka FlexRide',
             onCtaTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const FlexRideScreen()),
-              );
+              Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const FlexRideScreen()));
             },
           )
         else
@@ -65,14 +63,16 @@ class FavoritFlexRideSection extends StatelessWidget {
               separatorBuilder: (context, index) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
                 final loc = favoriteRideLocations[index];
-                final bool isFav = loc['isFav'] == true;
 
                 return Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE8E5F5), width: 1),
+                    border: Border.all(
+                      color: const Color(0xFFE8E5F5),
+                      width: 1,
+                    ),
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withValues(alpha: 0.04),
@@ -125,20 +125,6 @@ class FavoritFlexRideSection extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(),
-                            icon: Icon(
-                              isFav
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              color: isFav
-                                  ? const Color(0xFF6B48FC)
-                                  : const Color(0xFFA6A3B3),
-                              size: 20,
-                            ),
-                            onPressed: () => onToggleRideFavorite(index),
-                          ),
                         ],
                       ),
                       const SizedBox(height: 10),
@@ -240,24 +226,24 @@ class FavoritFlexRideSection extends StatelessWidget {
                                   builder: (context) => FlexRideScreen(
                                     initialState:
                                         CustomerApiService.enableLocalFallback
-                                            ? FlexRideState.vehicleSelect
-                                            : FlexRideState.inputLocation,
+                                        ? FlexRideState.vehicleSelect
+                                        : FlexRideState.inputLocation,
                                     initialPickup:
                                         CustomerApiService.enableLocalFallback
-                                            ? loc['pickup'] as String
-                                            : null,
+                                        ? loc['pickup'] as String
+                                        : null,
                                     initialDestination:
                                         loc['destination'] as String,
-                                    initialDropoffLat:
-                                        (loc['destLat'] as num?)?.toDouble(),
-                                    initialDropoffLng:
-                                        (loc['destLng'] as num?)?.toDouble(),
+                                    initialDropoffLat: (loc['destLat'] as num?)
+                                        ?.toDouble(),
+                                    initialDropoffLng: (loc['destLng'] as num?)
+                                        ?.toDouble(),
                                     initialNote: loc['notes'] as String,
                                     initialVehicle: 'Flex Motor',
                                     initialVehiclePrice:
                                         CustomerApiService.enableLocalFallback
-                                            ? 14000
-                                            : null,
+                                        ? 14000
+                                        : null,
                                   ),
                                 ),
                               );
@@ -307,12 +293,10 @@ class FavoritFlexRideSection extends StatelessWidget {
 
 class FavoritFlexSendSection extends StatelessWidget {
   final List<Map<String, dynamic>> favoriteSendLocations;
-  final ValueChanged<int> onToggleSendFavorite;
 
   const FavoritFlexSendSection({
     super.key,
     required this.favoriteSendLocations,
-    required this.onToggleSendFavorite,
   });
 
   @override
@@ -331,7 +315,7 @@ class FavoritFlexSendSection extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                'Toko Belanja Langganan FlexSend',
+                'Alamat pengantaran FlexSend',
                 style: GoogleFonts.poppins(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -344,14 +328,14 @@ class FavoritFlexSendSection extends StatelessWidget {
         if (favoriteSendLocations.isEmpty)
           FavoritEmptyState(
             icon: Icons.store_mall_directory_rounded,
-            title: 'Belum ada lokasi favorit untuk FlexSend',
+            title: 'Belum ada alamat tersimpan untuk FlexSend',
             subtitle:
-                'Simpan alamat toko atau tujuan titip belanja melalui menu Lokasi Anda agar muncul di sini.',
+                'Simpan alamat pengantaran di menu Pengaturan → Lokasi Anda.',
             ctaLabel: 'Buka FlexSend',
             onCtaTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const FlexSendScreen()),
-              );
+              Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const FlexSendScreen()));
             },
           )
         else
@@ -364,14 +348,16 @@ class FavoritFlexSendSection extends StatelessWidget {
               separatorBuilder: (context, index) => const SizedBox(height: 10),
               itemBuilder: (context, index) {
                 final store = favoriteSendLocations[index];
-                final bool isFav = store['isFav'] == true;
 
                 return Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE8E5F5), width: 1),
+                    border: Border.all(
+                      color: const Color(0xFFE8E5F5),
+                      width: 1,
+                    ),
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withValues(alpha: 0.04),
@@ -431,26 +417,23 @@ class FavoritFlexSendSection extends StatelessWidget {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(),
-                            icon: Icon(
-                              isFav
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              color: isFav
-                                  ? const Color(0xFF6B48FC)
-                                  : const Color(0xFFA6A3B3),
-                              size: 20,
-                            ),
-                            onPressed: () => onToggleSendFavorite(index),
-                          ),
                           const SizedBox(height: 8),
                           GestureDetector(
                             onTap: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
-                                  builder: (context) => const FlexSendScreen(),
+                                  builder: (context) => FlexSendScreen(
+                                    initialDropoffAddress:
+                                        store['address'] as String?,
+                                    initialDropoffLabel:
+                                        store['storeName'] as String?,
+                                    initialDropoffLat: (store['lat'] as num?)
+                                        ?.toDouble(),
+                                    initialDropoffLng: (store['lng'] as num?)
+                                        ?.toDouble(),
+                                    initialDropoffNotes:
+                                        store['notes'] as String?,
+                                  ),
                                 ),
                               );
                             },
@@ -464,7 +447,7 @@ class FavoritFlexSendSection extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                'Titip',
+                                'Gunakan alamat',
                                 style: GoogleFonts.roboto(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
@@ -485,4 +468,3 @@ class FavoritFlexSendSection extends StatelessWidget {
     );
   }
 }
-

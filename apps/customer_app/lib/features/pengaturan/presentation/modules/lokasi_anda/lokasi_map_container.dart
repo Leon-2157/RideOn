@@ -1,3 +1,4 @@
+import 'package:rideon/core/services/customer_environment.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -66,8 +67,8 @@ class LokasiMapContainer extends StatelessWidget {
                 },
               ),
               children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                if (CustomerEnvironment.tiles.isNotEmpty) TileLayer(
+                  urlTemplate: '${CustomerEnvironment.tiles}/{z}/{x}/{y}.png',
                   userAgentPackageName: 'com.rideon.customer',
                 ),
               ],

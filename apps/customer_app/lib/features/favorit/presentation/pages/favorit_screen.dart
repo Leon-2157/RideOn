@@ -1,9 +1,8 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:rideon/core/models/customer_models.dart';
+import 'package:rideon/core/widgets/catalog_load_error.dart';
 import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
-import 'package:rideon/core/services/osm_nominatim_service.dart';
 
 import '../../data/favorit_fallback_data.dart';
 import '../modules/dialogs/favorit_remove_dialog.dart';
@@ -35,6 +34,10 @@ class _FavoritScreenState extends State<FavoritScreen> {
   int _selectedServiceIndex = 0;
   int _selectedFoodSubFilter = 0;
   bool _isLoadingLive = false;
+  bool _foodLoadFailed = false;
+  bool _addressLoadFailed = false;
+  int _loadGeneration = 0;
+  final _pendingRemovals = <String>{};
 
   late final List<Map<String, dynamic>> _favoriteFoodItems;
   late final List<Map<String, dynamic>> _favoriteDrinkItems;
@@ -60,16 +63,20 @@ class _FavoritScreenState extends State<FavoritScreen> {
       _favoriteRestaurants = [];
       _favoriteRideLocations = [];
       _favoriteSendLocations = [];
-      CustomerApiService.favoriteChangeNotifier
-          .addListener(_onFavoritesChanged);
+      CustomerApiService.favoriteChangeNotifier.addListener(
+        _onFavoritesChanged,
+      );
+      CustomerApiService().sessionChanges.addListener(_onAccountChanged);
       _loadLiveFavorites();
     }
   }
 
   @override
   void dispose() {
-    CustomerApiService.favoriteChangeNotifier
-        .removeListener(_onFavoritesChanged);
+    CustomerApiService.favoriteChangeNotifier.removeListener(
+      _onFavoritesChanged,
+    );
+    CustomerApiService().sessionChanges.removeListener(_onAccountChanged);
     super.dispose();
   }
 
@@ -97,337 +104,228 @@ class _FavoritScreenState extends State<FavoritScreen> {
     return 'Rp $buf';
   }
 
-  static bool _isSnackCategory(String category) {
-    return category.toLowerCase().contains('cemilan');
-  }
-
-  static bool _isDrinkCategory(String category, String name) {
-    final combined = '${category.toLowerCase()} ${name.toLowerCase()}';
-    return category.toLowerCase().contains('minum') ||
-        category.toLowerCase().contains('drink') ||
-        combined.contains('kopi') ||
-        combined.contains('es teh') ||
-        combined.contains('jus ');
+  void _onAccountChanged() {
+    for (final list in [
+      _favoriteFoodItems,
+      _favoriteDrinkItems,
+      _favoriteSnackItems,
+      _favoriteRestaurants,
+      _favoriteRideLocations,
+      _favoriteSendLocations,
+    ]) {
+      list.clear();
+    }
+    _loadLiveFavorites();
   }
 
   Future<void> _loadLiveFavorites() async {
-    if (CustomerApiService.enableLocalFallback) return;
+    if (CustomerApiService.enableLocalFallback || !mounted) return;
     final api = CustomerApiService();
-    if (mounted) {
-      setState(() => _isLoadingLive = true);
-    }
+    final generation = ++_loadGeneration;
+    final account = api.sessionGeneration;
+    bool current() =>
+        mounted &&
+        generation == _loadGeneration &&
+        account == api.sessionGeneration;
+    setState(() {
+      _isLoadingLive = true;
+      _foodLoadFailed = false;
+      _addressLoadFailed = false;
+    });
 
-    try {
-      final savedAddrs = await OsmNominatimService.loadSavedAddresses();
-      final liveFoods = <Map<String, dynamic>>[];
-      final liveDrinks = <Map<String, dynamic>>[];
-      final liveSnacks = <Map<String, dynamic>>[];
-      final liveRestos = <Map<String, dynamic>>[];
-
-      final favs = await api.getFavorites();
-      if (favs.isNotEmpty) {
-        final menus = await api.getPublicMenus();
-        final stores = await api.getStores();
-        final menuById = {for (final m in menus) m.id: m};
-        final storeById = {for (final s in stores) s.id: s};
-
-        for (final f in favs) {
-          if (f.targetType == 'MENU' && menuById.containsKey(f.menuId)) {
-            final m = menuById[f.menuId]!;
+    Future<void> loadFood() async {
+      try {
+        final favs = await api.getFavorites();
+        if (!current()) return;
+        final menuIds = favs
+            .where((f) => f.targetType == 'MENU' && f.menuId.isNotEmpty)
+            .map((f) => f.menuId)
+            .toSet()
+            .toList();
+        final menus = <String, PublicMenuItem>{};
+        for (var start = 0; start < menuIds.length; start += 50) {
+          final batch = await api.getPublicMenus(
+            ids: menuIds.skip(start).take(50).toList(),
+          );
+          if (!current()) return;
+          for (final menu in batch) {
+            menus[menu.id] = menu;
+          }
+        }
+        final stores = favs.any((f) => f.targetType == 'STORE')
+            ? {for (final store in await api.getStores()) store.id: store}
+            : <String, PublicStore>{};
+        if (!current()) return;
+        final food = <Map<String, dynamic>>[];
+        final drinks = <Map<String, dynamic>>[];
+        final snacks = <Map<String, dynamic>>[];
+        final restaurants = <Map<String, dynamic>>[];
+        for (final fav in favs) {
+          if (fav.targetType == 'MENU') {
+            final m = menus[fav.menuId];
             final entry = <String, dynamic>{
-              'favoriteId': f.id,
-              'menuId': m.id,
-              'storeId': m.storeId,
-              'title': m.name,
-              'desc': m.description.isNotEmpty ? m.description : m.storeName,
-              'resto': m.storeName,
-              'price': _formatRupiah(m.price),
-              'priceInt': m.price,
-              'category': m.category,
-              'customizationJson': m.customizationJson,
-              'storeLat': m.storeLat,
-              'storeLng': m.storeLng,
-              'image': m.photoUrl.isNotEmpty ? m.photoUrl : '',
+              'favoriteId': fav.id,
+              'menuId': fav.menuId,
+              'storeId': m?.storeId ?? fav.storeId,
+              'title': m?.name ?? 'Menu tidak tersedia',
+              'desc': m?.storeName ?? '',
+              'resto': m?.storeName ?? '',
+              'price': m != null && m.price > 0
+                  ? _formatRupiah(m.price)
+                  : 'Harga tidak tersedia',
+              'priceInt': m?.price,
+              'category': m?.category ?? '',
+              'customizationJson': m?.customizationJson ?? '',
+              'stock': m?.stock,
+              'unavailable': m?.canOrder != true,
+              'missing': m == null,
+              'storeAddress': m?.storeAddress,
+              'storeLat': m?.storeLat,
+              'storeLng': m?.storeLng,
+              'image': m?.cardImageUrl ?? '',
+              'galleryImageUrls': m?.galleryImageUrls ?? const <String>[],
               'isFav': true,
             };
-            if (_isSnackCategory(m.category)) {
-              liveSnacks.add(entry);
-            } else if (_isDrinkCategory(m.category, m.name)) {
-              liveDrinks.add(entry);
-            } else {
-              liveFoods.add(entry);
+            switch (m?.category) {
+              case 'Minuman':
+                drinks.add(entry);
+              case 'Cemilan':
+                snacks.add(entry);
+              default:
+                food.add(entry);
             }
-          } else if (f.targetType == 'STORE' &&
-              storeById.containsKey(f.storeId)) {
-            final s = storeById[f.storeId]!;
-            liveRestos.add({
-              'favoriteId': f.id,
-              'storeId': s.id,
-              'name': s.storeName,
-              'category': s.category.isNotEmpty ? s.category : 'Kuliner',
-              'rating':
-                  s.ratingAvg > 0 ? s.ratingAvg.toStringAsFixed(1) : 'Baru',
-              'lat': s.lat,
-              'lng': s.lng,
+          } else if (fav.targetType == 'STORE') {
+            final s = stores[fav.storeId];
+            restaurants.add({
+              'favoriteId': fav.id,
+              'storeId': fav.storeId,
+              'name': s?.storeName ?? 'Restoran tidak tersedia',
+              'category': s?.category ?? '',
+              'rating': s?.ratingLabel ?? '',
               'distance': '',
               'duration': '',
-              'image': s.bannerUrl.isNotEmpty
-                  ? s.bannerUrl
-                  : (s.logoUrl.isNotEmpty ? s.logoUrl : ''),
-              'badge': s.isOpen ? 'Buka' : 'Tutup',
+              'image': s == null
+                  ? ''
+                  : (s.bannerUrl.isNotEmpty ? s.bannerUrl : s.logoUrl),
+              'badge': s?.statusLabel ?? '',
+              'missing': s == null,
               'isFav': true,
             });
           }
         }
-      }
-
-      final liveRideLocs = <Map<String, dynamic>>[];
-      final liveSendLocs = <Map<String, dynamic>>[];
-      for (final addr in savedAddrs) {
-        final id = (addr['id'] ?? '').toString();
-        final label = (addr['label'] ?? 'Alamat Tersimpan').toString().trim();
-        final addressText = (addr['address'] ?? '').toString().trim();
-        final note = (addr['note'] ?? '').toString().trim();
-        final lat = (addr['lat'] as num?)?.toDouble() ?? 0;
-        final lng = (addr['lng'] as num?)?.toDouble() ?? 0;
-        if (addressText.isEmpty) continue;
-
-        liveRideLocs.add({
-          'addressId': id,
-          'label': label.isNotEmpty ? label : 'Alamat Tersimpan',
-          'pickup': 'Lokasi Saat Ini',
-          'destination': addressText,
-          'destLat': lat,
-          'destLng': lng,
-          'notes': note.isNotEmpty ? note : 'Alamat tersimpan di akun Anda',
-          'estimate': 'FlexRide',
-          'distance': 'Tersimpan',
-          'isFav': true,
+        setState(() {
+          _favoriteFoodItems
+            ..clear()
+            ..addAll(food);
+          _favoriteDrinkItems
+            ..clear()
+            ..addAll(drinks);
+          _favoriteSnackItems
+            ..clear()
+            ..addAll(snacks);
+          _favoriteRestaurants
+            ..clear()
+            ..addAll(restaurants);
         });
+      } catch (_) {
+        if (current()) setState(() => _foodLoadFailed = true);
+      }
+    }
 
-        liveSendLocs.add({
-          'addressId': id,
-          'storeName': label.isNotEmpty ? label : 'Lokasi Tersimpan',
-          'category': note.isNotEmpty ? note : 'Alamat Tersimpan',
-          'address': addressText,
-          'lat': lat,
-          'lng': lng,
-          'itemsCount': 'Tersimpan',
-          'icon': Icons.location_on_rounded,
-          'isFav': true,
+    Future<void> loadAddresses() async {
+      try {
+        await api.getToken();
+        if (!current()) return;
+        final addresses = api.hasSession
+            ? await api.getSavedAddresses()
+            : <SavedAddress>[];
+        if (!current()) return;
+        final ride = <Map<String, dynamic>>[];
+        final send = <Map<String, dynamic>>[];
+        for (final addr in addresses) {
+          final entry = addr.toJson();
+          final address = (entry['address'] ?? '').toString().trim();
+          final label = (entry['label'] ?? '').toString().trim();
+          final note = (entry['note'] ?? '').toString().trim();
+          if (address.isEmpty) continue;
+          ride.add({
+            'label': label.isNotEmpty ? label : 'Alamat tersimpan',
+            'pickup': 'Pilih titik jemput',
+            'destination': address,
+            'destLat': entry['lat'],
+            'destLng': entry['lng'],
+            'notes': note,
+            'estimate': 'FlexRide',
+            'distance': '',
+          });
+          send.add({
+            'storeName': label.isNotEmpty ? label : 'Alamat tersimpan',
+            'category': 'Alamat pengantaran',
+            'address': address,
+            'lat': entry['lat'],
+            'lng': entry['lng'],
+            'notes': note,
+            'itemsCount': 'Tersimpan',
+            'icon': Icons.location_on_rounded,
+          });
+        }
+        setState(() {
+          _favoriteRideLocations
+            ..clear()
+            ..addAll(ride);
+          _favoriteSendLocations
+            ..clear()
+            ..addAll(send);
         });
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _favoriteFoodItems
-          ..clear()
-          ..addAll(liveFoods);
-        _favoriteDrinkItems
-          ..clear()
-          ..addAll(liveDrinks);
-        _favoriteSnackItems
-          ..clear()
-          ..addAll(liveSnacks);
-        _favoriteRestaurants
-          ..clear()
-          ..addAll(liveRestos);
-        _favoriteRideLocations
-          ..clear()
-          ..addAll(liveRideLocs);
-        _favoriteSendLocations
-          ..clear()
-          ..addAll(liveSendLocs);
-        _isLoadingLive = false;
-      });
-
-      if (liveRestos.isNotEmpty ||
-          liveRideLocs.isNotEmpty ||
-          liveSendLocs.isNotEmpty) {
-        unawaited(_enrichLiveDistancesFromGps());
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _isLoadingLive = false);
+      } catch (_) {
+        if (current()) setState(() => _addressLoadFailed = true);
       }
     }
+
+    await Future.wait([loadFood(), loadAddresses()]);
+    if (current()) setState(() => _isLoadingLive = false);
   }
 
-  Future<void> _enrichLiveDistancesFromGps() async {
-    final userPos = await OsmNominatimService.requestAndGetUserPosition();
-    if (userPos == null || !mounted) return;
-    const distCalc = Distance();
-    setState(() {
-      for (final resto in _favoriteRestaurants) {
-        final lat = (resto['lat'] as num?)?.toDouble() ?? 0;
-        final lng = (resto['lng'] as num?)?.toDouble() ?? 0;
-        if (lat != 0 || lng != 0) {
-          final km = distCalc.as(
-            LengthUnit.Kilometer,
-            userPos,
-            LatLng(lat, lng),
-          );
-          resto['distance'] = km < 1.0
-              ? '${(km * 1000).round()} m'
-              : '${km.toStringAsFixed(1)} km';
-          final minEst = (10 + km * 3).round().clamp(10, 45);
-          resto['duration'] = '$minEst-${minEst + 5} mnt';
-        }
-      }
-      for (final ride in _favoriteRideLocations) {
-        final lat = (ride['destLat'] as num?)?.toDouble() ?? 0;
-        final lng = (ride['destLng'] as num?)?.toDouble() ?? 0;
-        if (lat != 0 || lng != 0) {
-          final km = distCalc.as(
-            LengthUnit.Kilometer,
-            userPos,
-            LatLng(lat, lng),
-          );
-          ride['distance'] = km < 1.0
-              ? '${(km * 1000).round()} m'
-              : '${km.toStringAsFixed(1)} km';
-        }
-      }
-      for (final send in _favoriteSendLocations) {
-        final lat = (send['lat'] as num?)?.toDouble() ?? 0;
-        final lng = (send['lng'] as num?)?.toDouble() ?? 0;
-        if (lat != 0 || lng != 0) {
-          final km = distCalc.as(
-            LengthUnit.Kilometer,
-            userPos,
-            LatLng(lat, lng),
-          );
-          send['itemsCount'] = km < 1.0
-              ? '${(km * 1000).round()} m'
-              : '${km.toStringAsFixed(1)} km';
-        }
-      }
-    });
-  }
-
-  void _toggleMenuFavorite(List<Map<String, dynamic>> list, int index) {
-    final item = list[index];
-    if (item['isFav'] == true) {
-      showConfirmRemoveFavoriteDialog(
-        context,
-        itemName: item['title'] as String? ?? 'Item',
-        onConfirm: () {
-          final favId = item['favoriteId']?.toString();
-          if (favId != null &&
-              favId.isNotEmpty &&
-              !CustomerApiService.enableLocalFallback) {
-            unawaited(
-              CustomerApiService()
-                  .deleteFavorite(favId)
-                  .then<void>((_) {}, onError: (_) {}),
-            );
-          }
-          setState(() {
-            if (!CustomerApiService.enableLocalFallback) {
-              list.removeAt(index);
-            } else {
-              list[index]['isFav'] = false;
-            }
-          });
-        },
-      );
-    } else {
-      final menuId = item['menuId']?.toString();
-      final storeId = item['storeId']?.toString();
-      if (menuId != null &&
-          menuId.isNotEmpty &&
-          !CustomerApiService.enableLocalFallback) {
-        unawaited(
-          CustomerApiService()
-              .addFavorite(targetType: 'MENU', menuId: menuId, storeId: storeId)
-              .then<void>((_) {}, onError: (_) {}),
-        );
-      }
-      setState(() => list[index]['isFav'] = true);
-    }
-  }
-
-  void _toggleRestoFavorite(int index) {
-    final resto = _favoriteRestaurants[index];
-    if (resto['isFav'] == true) {
-      showConfirmRemoveFavoriteDialog(
-        context,
-        itemName: resto['name'] as String? ?? 'Restoran',
-        onConfirm: () {
-          final favId = resto['favoriteId']?.toString();
-          if (favId != null &&
-              favId.isNotEmpty &&
-              !CustomerApiService.enableLocalFallback) {
-            unawaited(
-              CustomerApiService()
-                  .deleteFavorite(favId)
-                  .then<void>((_) {}, onError: (_) {}),
-            );
-          }
-          setState(() {
-            if (!CustomerApiService.enableLocalFallback) {
-              _favoriteRestaurants.removeAt(index);
-            } else {
-              _favoriteRestaurants[index]['isFav'] = false;
-            }
-          });
-        },
-      );
-    } else {
-      final storeId = resto['storeId']?.toString();
-      if (storeId != null &&
-          storeId.isNotEmpty &&
-          !CustomerApiService.enableLocalFallback) {
-        unawaited(
-          CustomerApiService()
-              .addFavorite(targetType: 'STORE', storeId: storeId)
-              .then<void>((_) {}, onError: (_) {}),
-        );
-      }
-      setState(() => _favoriteRestaurants[index]['isFav'] = true);
-    }
-  }
-
-  void _toggleSavedAddressFavorite(
-    List<Map<String, dynamic>> primaryList,
-    List<Map<String, dynamic>> mirrorList,
+  void _toggleFavorite(
+    List<Map<String, dynamic>> list,
     int index,
-    String titleKey,
-    String fallbackTitle,
+    String labelKey,
   ) {
-    final item = primaryList[index];
-    if (item['isFav'] == true) {
-      showConfirmRemoveFavoriteDialog(
-        context,
-        itemName: item[titleKey] as String? ?? fallbackTitle,
-        onConfirm: () {
-          final addressId = item['addressId']?.toString() ?? '';
-          if (addressId.isNotEmpty &&
-              CustomerApiService().hasSession &&
-              !CustomerApiService.enableLocalFallback) {
-            unawaited(
-              CustomerApiService()
-                  .deleteAddress(addressId)
-                  .then<void>((_) {}, onError: (_) {}),
+    final item = list[index];
+    final api = CustomerApiService();
+    final account = api.sessionGeneration;
+    if (CustomerApiService.enableLocalFallback && item['isFav'] != true) {
+      setState(() => item['isFav'] = true);
+      return;
+    }
+    showConfirmRemoveFavoriteDialog(
+      context,
+      itemName: item[labelKey]?.toString() ?? 'Item',
+      onConfirm: () async {
+        if (!mounted || account != api.sessionGeneration) return;
+        if (CustomerApiService.enableLocalFallback) {
+          setState(() => item['isFav'] = false);
+          return;
+        }
+        final id = item['favoriteId']?.toString() ?? '';
+        if (id.isEmpty || !_pendingRemovals.add(id)) return;
+        try {
+          await api.deleteFavorite(id);
+          if (!mounted || account != api.sessionGeneration) return;
+          setState(() => list.removeWhere((row) => row['favoriteId'] == id));
+        } catch (_) {
+          if (mounted && account == api.sessionGeneration) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Favorit belum terhapus. Coba lagi.'),
+              ),
             );
           }
-          setState(() {
-            if (!CustomerApiService.enableLocalFallback) {
-              primaryList.removeAt(index);
-              if (addressId.isNotEmpty) {
-                mirrorList.removeWhere(
-                  (e) => e['addressId']?.toString() == addressId,
-                );
-              }
-            } else {
-              primaryList[index]['isFav'] = false;
-            }
-          });
-        },
-      );
-    } else {
-      setState(() => primaryList[index]['isFav'] = true);
-    }
+        } finally {
+          _pendingRemovals.remove(id);
+        }
+      },
+    );
   }
 
   @override
@@ -459,7 +357,8 @@ class _FavoritScreenState extends State<FavoritScreen> {
                       left: 16,
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: widget.onBack ??
+                        onTap:
+                            widget.onBack ??
                             () => Navigator.of(context).maybePop(),
                         child: Container(
                           width: 34,
@@ -499,7 +398,26 @@ class _FavoritScreenState extends State<FavoritScreen> {
                     setState(() => _selectedServiceIndex = index);
                   },
                 ),
-                _buildServiceContent(),
+                if (_selectedServiceIndex == 0
+                    ? _foodLoadFailed
+                    : _addressLoadFailed)
+                  CatalogLoadError(
+                    message: _selectedServiceIndex == 0
+                        ? 'Favorit gagal dimuat.'
+                        : 'Alamat tersimpan gagal dimuat.',
+                    onRetry: _loadLiveFavorites,
+                  ),
+                if ((_selectedServiceIndex == 0 || !_isLoadingLive) &&
+                    !(_selectedServiceIndex == 0
+                        ? _foodLoadFailed &&
+                              _favoriteFoodItems.isEmpty &&
+                              _favoriteDrinkItems.isEmpty &&
+                              _favoriteSnackItems.isEmpty &&
+                              _favoriteRestaurants.isEmpty
+                        : _addressLoadFailed && _favoriteRideLocations.isEmpty))
+                  _buildServiceContent()
+                else if (_isLoadingLive)
+                  const Center(child: CircularProgressIndicator()),
               ],
             ),
           ),
@@ -521,36 +439,23 @@ class _FavoritScreenState extends State<FavoritScreen> {
           onSelectSubFilter: (idx) =>
               setState(() => _selectedFoodSubFilter = idx),
           onToggleFoodFavorite: (i) =>
-              _toggleMenuFavorite(_favoriteFoodItems, i),
+              _toggleFavorite(_favoriteFoodItems, i, 'title'),
           onToggleDrinkFavorite: (i) =>
-              _toggleMenuFavorite(_favoriteDrinkItems, i),
+              _toggleFavorite(_favoriteDrinkItems, i, 'title'),
           onToggleSnackFavorite: (i) =>
-              _toggleMenuFavorite(_favoriteSnackItems, i),
-          onToggleRestoFavorite: _toggleRestoFavorite,
+              _toggleFavorite(_favoriteSnackItems, i, 'title'),
+          onToggleRestoFavorite: (i) =>
+              _toggleFavorite(_favoriteRestaurants, i, 'name'),
           onRefreshLive: _loadLiveFavorites,
         );
       case 1:
         return FavoritFlexRideSection(
           favoriteRideLocations: _favoriteRideLocations,
-          onToggleRideFavorite: (i) => _toggleSavedAddressFavorite(
-            _favoriteRideLocations,
-            _favoriteSendLocations,
-            i,
-            'label',
-            'Rute',
-          ),
         );
       case 2:
       default:
         return FavoritFlexSendSection(
           favoriteSendLocations: _favoriteSendLocations,
-          onToggleSendFavorite: (i) => _toggleSavedAddressFavorite(
-            _favoriteSendLocations,
-            _favoriteRideLocations,
-            i,
-            'storeName',
-            'Toko',
-          ),
         );
     }
   }

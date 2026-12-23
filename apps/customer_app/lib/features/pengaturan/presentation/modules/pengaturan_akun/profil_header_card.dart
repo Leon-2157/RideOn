@@ -14,7 +14,7 @@ class ProfilHeaderCard extends StatelessWidget {
     required this.userName,
     required this.phoneNumber,
     this.photoUrl,
-    this.isVerified = true,
+    this.isVerified = false,
   });
 
   @override

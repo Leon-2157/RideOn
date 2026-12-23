@@ -1,132 +1,83 @@
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:rideon/core/services/customer_api_service.dart';
-import 'package:rideon/features/auth/data/auth_service.dart';
+import 'package:rideon/core/models/customer_models.dart';
+import 'package:rideon/core/services/customer_policy.dart';
 import 'package:rideon/features/auth/data/wa_gateway_service.dart';
 
-/// Business logic for Nomor WhatsApp update flow
+import '../shared/settings_session.dart';
+
 class NomorWaLogic {
-  final AuthService authService;
-  final WaGatewayService waGatewayService;
+  NomorWaLogic(this._session, {WaGatewayService? gateway})
+    : _gateway = gateway ?? WaGatewayService();
 
-  NomorWaLogic({
-    AuthService? authService,
-    WaGatewayService? waGatewayService,
-  })  : authService = authService ?? AuthService(),
-        waGatewayService = waGatewayService ?? WaGatewayService();
+  final SettingsSession _session;
+  final WaGatewayService _gateway;
+  static const _purpose = 'UPDATE_CONTACT';
 
-  Future<String> validateAndSendOtp({
-    required String password,
-    required String rawOldPhone,
-    required String rawNewPhone,
+  String _digits(String value) => value.replaceAll(RegExp(r'\D'), '');
+
+  String _canonical(String value) {
+    final digits = _digits(value);
+    return digits.startsWith('0') ? '62${digits.substring(1)}' : digits;
+  }
+
+  String validate({
+    required String? password,
+    required String oldPhone,
+    required String newPhone,
     required String oldDialCode,
     required String newDialCode,
-    required String currentPhone,
-    required bool hasCurrentPhone,
-  }) async {
-    if (password.isEmpty) {
+    required String? currentPhone,
+  }) {
+    if (password != null && password.trim().isEmpty) {
       throw 'Masukkan kata sandi akun untuk konfirmasi keamanan.';
     }
-
-    if (hasCurrentPhone) {
-      if (rawOldPhone.isEmpty) {
+    final previous = currentPhone == null ? null : _canonical(currentPhone);
+    if (previous != null) {
+      if (oldPhone.trim().isEmpty) {
         throw 'Masukkan nomor WhatsApp lama akun Anda.';
       }
-
-      final cleanOldDigits = rawOldPhone.replaceAll(RegExp(r'\D'), '');
-      final fullOldPhone = authService.normalizePhoneNumber('$oldDialCode$cleanOldDigits');
-      final currentRegistered = authService.normalizePhoneNumber(currentPhone);
-
-      if (fullOldPhone != currentRegistered) {
+      if (_digits('$oldDialCode$oldPhone') != previous) {
         throw 'Nomor WhatsApp lama yang Anda masukkan tidak sesuai dengan nomor terdaftar di akun.';
       }
     }
-
-    if (rawNewPhone.isEmpty) {
-      throw 'Masukkan nomor WhatsApp baru Anda.';
+    if (newPhone.trim().isEmpty) throw 'Masukkan nomor WhatsApp baru Anda.';
+    final target = '$newDialCode${_digits(newPhone)}';
+    if (_digits(target) == previous) {
+      throw 'Nomor WhatsApp baru tidak boleh sama dengan nomor lama.';
     }
-
-    final cleanNewDigits = rawNewPhone.replaceAll(RegExp(r'\D'), '');
-    final fullNewPhone = authService.normalizePhoneNumber('$newDialCode$cleanNewDigits');
-
-    if (hasCurrentPhone) {
-      final cleanOldDigits = rawOldPhone.replaceAll(RegExp(r'\D'), '');
-      final fullOldPhone = authService.normalizePhoneNumber('$oldDialCode$cleanOldDigits');
-      if (fullNewPhone == fullOldPhone) {
-        throw 'Nomor WhatsApp baru tidak boleh sama dengan nomor lama.';
-      }
-    }
-
-    if (cleanNewDigits.length < 8) {
-      throw 'Nomor WhatsApp baru tidak valid (minimal 8 digit setelah kode negara).';
-    }
-
-    final api = CustomerApiService();
-    if (api.hasSession) {
-      final verified = await api.verifyPassword(password);
-      if (!verified) {
-        throw 'Kata sandi akun yang Anda masukkan salah.';
-      }
-    } else {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) {
-        throw 'Sesi login tidak aktif. Silakan masuk kembali.';
-      }
-
-      // Verifikasi kecocokan kata sandi akun ke Firebase Authentication
-      String authEmail = user.email ?? '';
-      if (authEmail.isEmpty) {
-        final registeredPhone = authService.normalizePhoneNumber(currentPhone);
-        final cleanDigits = registeredPhone.replaceAll('+', '');
-        authEmail = '$cleanDigits@rideon.id';
-      }
-
-      final credential = EmailAuthProvider.credential(
-        email: authEmail,
-        password: password,
-      );
-
-      try {
-        await user.reauthenticateWithCredential(credential);
-      } on FirebaseAuthException catch (e) {
-        if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-          throw 'Kata sandi akun yang Anda masukkan salah.';
-        } else if (e.code == 'too-many-requests') {
-          throw 'Terlalu banyak percobaan. Silakan coba lagi beberapa saat.';
-        } else {
-          throw e.message ?? 'Verifikasi kata sandi gagal.';
-        }
-      }
-    }
-
-    // Cek apakah nomor baru sudah terdaftar pada pengguna lain
-    final isUsed = await authService.isPhoneRegistered(fullNewPhone);
-    if (isUsed) {
-      throw 'Nomor WhatsApp $fullNewPhone sudah terdaftar pada akun lain.';
-    }
-
-    return fullNewPhone;
+    if (!isValidCustomerPhone(target)) throw 'Nomor WhatsApp baru tidak valid.';
+    return target;
   }
 
-  Future<WaOtpSendResult> sendOtp(String targetPhone) async {
-    return await waGatewayService.sendOtp(targetPhone);
+  Future<WaOtpSendResult> sendOtp(String target, {String? password}) async {
+    final api = _session.requireActive();
+    if (password != null && !await api.verifyPassword(password)) {
+      throw 'Kata sandi akun yang Anda masukkan salah.';
+    }
+    _session.requireActive();
+    final result = await _gateway.sendOtp(target, purpose: _purpose);
+    _session.requireActive();
+    return result;
   }
 
-  Future<void> verifyOtpAndSave({
-    required String targetPhone,
+  Future<CustomerUser?> verifyOtpAndSave({
+    required String target,
     required String code,
+    required String? password,
+    required bool Function() canSave,
   }) async {
-    if (code.length < 6) {
-      throw 'Masukkan 6 digit kode OTP verifikasi.';
+    _session.requireActive();
+    final verified = await _gateway.verifyOtp(target, code, purpose: _purpose);
+    if (!canSave()) return null;
+    final api = _session.requireActive();
+    if (!verified) throw 'Kode OTP salah atau telah kedaluwarsa.';
+    final user = await api.updateProfile(
+      phone: target,
+      currentPassword: password,
+    );
+    _session.requireActive();
+    if (!user.phoneVerified || _canonical(user.phone) != _digits(target)) {
+      throw 'Nomor WhatsApp belum terverifikasi. Silakan coba lagi.';
     }
-
-    final isValid = await waGatewayService.verifyOtp(targetPhone, code);
-    if (!isValid) {
-      throw 'Kode OTP WhatsApp salah atau telah kedaluwarsa.';
-    }
-
-    final api = CustomerApiService();
-    if (api.hasSession) {
-      await api.updateProfile(phone: targetPhone);
-    }
+    return user;
   }
 }

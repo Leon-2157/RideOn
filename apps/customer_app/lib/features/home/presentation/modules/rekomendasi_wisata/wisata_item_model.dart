@@ -1,3 +1,4 @@
+import 'package:rideon/core/models/order_location.dart';
 import 'package:rideon/core/models/customer_models.dart';
 
 /// Model data satu destinasi wisata di section Rekomendasi Wisata.
@@ -33,8 +34,8 @@ class WisataItemModel {
         description: d.description,
         imageAsset: d.imageUrl,
         isBestseller: d.isBestseller,
-        lat: d.lat != 0 ? d.lat : null,
-        lng: d.lng != 0 ? d.lng : null,
+        lat: OrderLocation.validPoint(d.lat, d.lng) ? d.lat : null,
+        lng: OrderLocation.validPoint(d.lat, d.lng) ? d.lng : null,
       );
 
   factory WisataItemModel.fromJson(Map<String, dynamic> json) =>

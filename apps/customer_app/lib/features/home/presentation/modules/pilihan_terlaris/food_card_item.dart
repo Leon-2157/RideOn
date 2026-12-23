@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/widgets/rideon_network_image.dart';
+
 import 'food_item_model.dart';
 
 /// Kartu makanan tunggal — proporsional, padat rapi tanpa ruang kosong:
@@ -61,7 +62,9 @@ class FoodCardItem extends StatelessWidget {
                       end: Alignment.bottomLeft,
                       colors: [
                         Colors.white,
-                        Colors.white.withValues(alpha: 0.0), // 0% opacity, gradasi memudar bersih ke ungu
+                        Colors.white.withValues(
+                          alpha: 0.0,
+                        ), // 0% opacity, gradasi memudar bersih ke ungu
                       ],
                       stops: const [0.0, 1.0],
                     ),
@@ -76,7 +79,9 @@ class FoodCardItem extends StatelessWidget {
                         height: 10,
                         child: Container(
                           decoration: BoxDecoration(
-                            borderRadius: const BorderRadius.all(Radius.elliptical(40, 6)),
+                            borderRadius: const BorderRadius.all(
+                              Radius.elliptical(40, 6),
+                            ),
                             boxShadow: [
                               BoxShadow(
                                 color: Colors.black.withValues(alpha: 0.20),
@@ -89,7 +94,10 @@ class FoodCardItem extends StatelessWidget {
                       ),
                       Center(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4.0,
+                            vertical: 2.0,
+                          ),
                           child: RideOnNetworkImage(
                             imageUrl: item.imageAsset,
                             fit: BoxFit.contain,
@@ -170,26 +178,34 @@ class FoodCardItem extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.star_rounded,
-                            size: 12.5,
-                            color: Color(0xFFFFD700),
+                      if (item.rating.isNotEmpty) ...[
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.star_rounded,
+                                size: 12.5,
+                                color: Color(0xFFFFD700),
+                              ),
+                              const SizedBox(width: 2),
+                              Flexible(
+                                child: Text(
+                                  item.rating,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.roboto(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 2),
-                          Text(
-                            item.rating,
-                            style: GoogleFonts.roboto(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(width: 4),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       Flexible(
                         child: Text(
                           item.price,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../../../../core/widgets/rideon_network_image.dart';
 import '../../../../home/presentation/modules/pilihan_terlaris/food_card_item.dart';
 import '../../../../home/presentation/modules/pilihan_terlaris/food_item_model.dart';
@@ -10,7 +11,7 @@ class FoodGridMenuSection extends StatelessWidget {
   final List<Map<String, dynamic>> filteredFoods;
   final List<Map<String, dynamic>> trendingFoods;
   final ValueChanged<Map<String, dynamic>> onSelectFood;
-  final ValueChanged<String> onToggleFavorite;
+  final ValueChanged<Map<String, dynamic>> onToggleFavorite;
   final VoidCallback onShowTop20;
 
   const FoodGridMenuSection({
@@ -29,11 +30,10 @@ class FoodGridMenuSection extends StatelessWidget {
       menuId: (food['menuId'] ?? '').toString(),
       storeId: (food['storeId'] ?? '').toString(),
       title: food['title'] as String,
-      description:
-          food['resto'] as String? ?? (food['desc'] as String? ?? ''),
+      description: food['resto'] as String? ?? (food['desc'] as String? ?? ''),
       price: food['price'] as String,
       imageAsset: food['image'] as String,
-      rating: (food['rating'] ?? '4.9').toString(),
+      rating: (food['rating'] ?? '').toString(),
       isFavorite: food['fav'] as bool? ?? false,
       storeLat: (food['storeLat'] as num?)?.toDouble() ?? 0,
       storeLng: (food['storeLng'] as num?)?.toDouble() ?? 0,
@@ -55,8 +55,10 @@ class FoodGridMenuSection extends StatelessWidget {
                   isSearching
                       ? 'Menu Ditemukan (${filteredFoods.length})'
                       : (selectedTabIndex == 1
-                          ? 'Daftar Menu Pilihan'
-                          : 'Paling Laris Minggu Ini'),
+                            ? 'Daftar Menu Pilihan'
+                            : (trendingFoods.isEmpty
+                                  ? 'Daftar menu'
+                                  : 'Terlaris minggu ini (WIB)')),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
@@ -66,7 +68,9 @@ class FoodGridMenuSection extends StatelessWidget {
                   ),
                 ),
               ),
-              if (selectedTabIndex == 0 && !isSearching)
+              if (selectedTabIndex == 0 &&
+                  !isSearching &&
+                  trendingFoods.isNotEmpty)
                 GestureDetector(
                   onTap: onShowTop20,
                   child: Container(
@@ -103,7 +107,7 @@ class FoodGridMenuSection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        if (selectedTabIndex == 1 || isSearching)
+        if (selectedTabIndex == 1 || isSearching || trendingFoods.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: GridView.builder(
@@ -122,8 +126,7 @@ class FoodGridMenuSection extends StatelessWidget {
                 return FoodCardItem(
                   item: _toFoodItemModel(food),
                   onTap: () => onSelectFood(food),
-                  onFavoriteTap: () =>
-                      onToggleFavorite(food['title'] as String),
+                  onFavoriteTap: () => onToggleFavorite(food),
                 );
               },
             ),
@@ -142,8 +145,7 @@ class FoodGridMenuSection extends StatelessWidget {
                 return FoodCardItem(
                   item: _toFoodItemModel(food),
                   onTap: () => onSelectFood(food),
-                  onFavoriteTap: () =>
-                      onToggleFavorite(food['title'] as String),
+                  onFavoriteTap: () => onToggleFavorite(food),
                 );
               },
             ),
@@ -392,4 +394,3 @@ class FoodGridRestaurantCard extends StatelessWidget {
     );
   }
 }
-

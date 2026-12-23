@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:latlong2/latlong.dart';
-import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/catalog_load_error.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
 import 'package:rideon/features/flexfood/data/flexfood_catalog.dart';
 import 'package:rideon/features/flexfood/presentation/pages/flexfood_screen.dart';
@@ -26,6 +24,8 @@ import 'package:rideon/features/home/presentation/pages/wisata_detail_screen.dar
 enum SearchFilterTab {
   semua('Semua'),
   makanan('Makanan'),
+  minuman('Minuman'),
+  cemilan('Cemilan'),
   restoran('Restoran'),
   tujuan('Tujuan'),
   layanan('Layanan'),
@@ -62,19 +62,49 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   SearchFilterTab _selectedTab = SearchFilterTab.semua;
   Timer? _debounceTimer;
   int _searchGeneration = 0;
+  int _menuGeneration = 0;
+  int _contextGeneration = 0;
+  Timer? _menuTimer;
+  final _loading = <String>{};
+  final _failed = <String>{};
+  static const _menusSource = 'menu';
+
+  String? get _menuCategory => switch (_selectedTab) {
+    SearchFilterTab.makanan ||
+    SearchFilterTab.minuman ||
+    SearchFilterTab.cemilan => _selectedTab.label,
+    _ => null,
+  };
+  bool get _showMenuSource =>
+      _selectedTab == SearchFilterTab.semua || _menuCategory != null;
+
+  Iterable<String> get _visibleSources => switch (_selectedTab) {
+    SearchFilterTab.semua => const [
+      'menu',
+      'restoran',
+      'alamat',
+      'wisata',
+      'promo',
+    ],
+    SearchFilterTab.makanan ||
+    SearchFilterTab.minuman ||
+    SearchFilterTab.cemilan => const ['menu'],
+    SearchFilterTab.restoran => const ['restoran'],
+    SearchFilterTab.tujuan => const ['alamat', 'wisata', 'tempat daring'],
+    SearchFilterTab.promo => const ['promo'],
+    SearchFilterTab.layanan => const [],
+  };
   bool _isLoadingOsm = false;
   List<OsmPlaceResult> _osmResults = const [];
   List<Map<String, dynamic>> _savedAddresses = const [];
-  LatLng? _userLatLng;
 
-  List<Map<String, dynamic>> _allFoods =
-      CustomerApiService.enableLocalFallback
-          ? FlexFoodCatalog.createAllFoodItems()
-          : [];
+  List<Map<String, dynamic>> _allFoods = CustomerApiService.enableLocalFallback
+      ? FlexFoodCatalog.createAllFoodItems()
+      : [];
   List<Map<String, dynamic>> _allRestaurants =
       CustomerApiService.enableLocalFallback
-          ? List<Map<String, dynamic>>.from(FlexFoodCatalog.popularRestaurants)
-          : [];
+      ? List<Map<String, dynamic>>.from(FlexFoodCatalog.popularRestaurants)
+      : [];
   List<PromoItemModel> _allPromos = CustomerApiService.enableLocalFallback
       ? List<PromoItemModel>.from(PromoLogic.defaultPromos)
       : [];
@@ -132,139 +162,166 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   @override
   void initState() {
     super.initState();
+    CustomerApiService().sessionChanges.addListener(_onSessionChanged);
     _loadContextData();
-    if (widget.initialQuery.trim().length >= 2) {
-      _scheduleOsmSearch(widget.initialQuery.trim());
-    }
+    _scheduleMenuSearch(_searchController.text.trim());
   }
 
-  String _formatDistanceKm(double? lat, double? lng) {
-    if (_userLatLng == null ||
-        lat == null ||
-        lng == null ||
-        (lat == 0 && lng == 0)) {
-      return '';
-    }
-    const r = 6371.0;
-    final dLat = (lat - _userLatLng!.latitude) * math.pi / 180;
-    final dLng = (lng - _userLatLng!.longitude) * math.pi / 180;
-    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
-        math.cos(_userLatLng!.latitude * math.pi / 180) *
-            math.cos(lat * math.pi / 180) *
-            math.sin(dLng / 2) *
-            math.sin(dLng / 2);
-    final km = r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
-    return '${km.toStringAsFixed(1)} km';
+  void _onSessionChanged() {
+    _savedAddresses = const [];
+    _searchController.clear();
+    _onQueryChanged('');
+    _loadContextData();
   }
 
   Future<void> _loadContextData() async {
-    final pos = await OsmNominatimService.requestAndGetUserPosition();
-    final saved = await OsmNominatimService.loadSavedAddresses();
-    if (!mounted) return;
-    setState(() {
-      if (pos != null) _userLatLng = pos;
-      _savedAddresses = saved;
-    });
-
-    if (!CustomerApiService.enableLocalFallback) {
-      final api = CustomerApiService();
+    final api = CustomerApiService();
+    final generation = ++_contextGeneration;
+    final demo = CustomerApiService.enableLocalFallback;
+    Future<void> load(
+      String source,
+      Future<VoidCallback> Function() fetch,
+    ) async {
+      setState(() {
+        _loading.add(source);
+        _failed.remove(source);
+      });
       try {
-        final menus = await api.getPublicMenus();
-        if (mounted) {
-          setState(() {
-            _allFoods = List.generate(menus.length, (i) {
-              final m = menus[i];
-              final formatted = m.price.toString().replaceAllMapped(
-                  RegExp(r'(\d)(?=(\d{3})+$)'), (x) => '${x[1]}.');
-              return {
-                'menuId': m.id,
-                'storeId': m.storeId,
-                'title': m.name,
-                'desc': m.description,
-                'price': 'Rp $formatted',
-                'priceInt': m.price,
-                'rating': m.ratingAvg.toStringAsFixed(1),
-                'image': m.photoUrl,
-                'resto': m.storeName,
-                'distance': _formatDistanceKm(m.storeLat, m.storeLng),
-                'fav': false,
-                'category': m.category,
-                'customizationJson': m.customizationJson,
-                'storeLat': m.storeLat,
-                'storeLng': m.storeLng,
-                'isTrending': i < 4,
-                'isPromo': false,
-              };
-            });
-          });
+        final publish = await fetch();
+        if (!mounted || generation != _contextGeneration) return;
+        setState(publish);
+      } catch (_) {
+        if (mounted && generation == _contextGeneration) {
+          setState(() => _failed.add(source));
         }
-      } catch (_) {}
-
-      try {
-        final stores = await api.getStores();
-        if (mounted) {
-          setState(() {
-            _allRestaurants = stores.map((st) {
-              final dist = _formatDistanceKm(st.lat, st.lng);
-              return {
-                'storeId': st.id,
-                'name': st.storeName,
-                'category': st.category,
-                'rating': st.ratingAvg.toStringAsFixed(1),
-                'distance': dist,
-                'image': st.logoUrl.isNotEmpty ? st.logoUrl : st.bannerUrl,
-                'tag': st.isOpen ? 'Buka' : 'Tutup',
-                'badge': 'Mitra',
-              };
-            }).toList();
-          });
+      } finally {
+        if (mounted && generation == _contextGeneration) {
+          setState(() => _loading.remove(source));
         }
-      } catch (_) {}
-
-      try {
-        final promos = await api.getPromotions();
-        const banners = [AppAssets.promo1, AppAssets.promo2, AppAssets.promo3];
-        if (mounted) {
-          final active = promos.where((p) => p.isActive).toList();
-          setState(() {
-            _allPromos = List.generate(
-              active.length,
-              (i) => PromoItemModel.fromPromotion(
-                active[i],
-                fallbackBanner: banners[i % banners.length],
-              ),
-            );
-          });
-        }
-      } catch (_) {}
-
-      try {
-        final tourism = await api.getTourismDestinations();
-        if (mounted) {
-          setState(() {
-            _allWisata = tourism
-                .where((d) => d.isActive)
-                .map(WisataItemModel.fromDestination)
-                .toList();
-          });
-        }
-      } catch (_) {}
+      }
     }
+
+    await Future.wait([
+      load('alamat', () async {
+        await api.getToken();
+        final saved = api.hasSession
+            ? (await api.getSavedAddresses()).map((a) => a.toJson()).toList()
+            : <Map<String, dynamic>>[];
+        return () => _savedAddresses = saved;
+      }),
+      if (!demo) ...[
+        load('restoran', () async {
+          final stores = await api.getStores();
+          return () => _allRestaurants = stores
+              .map(
+                (st) => <String, dynamic>{
+                  'storeId': st.id,
+                  'name': st.storeName,
+                  'category': st.category,
+                  'rating': st.ratingLabel,
+                  'image': st.logoUrl.isNotEmpty ? st.logoUrl : st.bannerUrl,
+                  'tag': st.statusLabel,
+                  'badge': st.statusLabel,
+                },
+              )
+              .toList();
+        }),
+        load('promo', () async {
+          final promos = await api.getPromotions();
+          return () => _allPromos = promos
+              .where((p) => p.isActive)
+              .map(PromoItemModel.fromPromotion)
+              .toList();
+        }),
+        load('wisata', () async {
+          final tourism = await api.getTourismDestinations();
+          return () => _allWisata = tourism
+              .where((d) => d.isActive)
+              .map(WisataItemModel.fromDestination)
+              .toList();
+        }),
+      ],
+    ]);
+  }
+
+  void _scheduleMenuSearch(String query) {
+    if (CustomerApiService.enableLocalFallback) return;
+    _menuTimer?.cancel();
+    final generation = ++_menuGeneration;
+    final category = _menuCategory;
+    final search = query.isNotEmpty && _showMenuSource;
+    setState(() {
+      _allFoods = [];
+      _failed.remove(_menusSource);
+      if (search) {
+        _loading.add(_menusSource);
+      } else {
+        _loading.remove(_menusSource);
+      }
+    });
+    if (!search) return;
+    _menuTimer = Timer(const Duration(milliseconds: 250), () async {
+      try {
+        final menus = await CustomerApiService().getPublicMenus(
+          query: query,
+          category: category,
+        );
+        if (!mounted || generation != _menuGeneration) return;
+        setState(
+          () => _allFoods = menus.map((m) {
+            final formatted = m.price.toString().replaceAllMapped(
+              RegExp(r'(\d)(?=(\d{3})+$)'),
+              (x) => '${x[1]}.',
+            );
+            return <String, dynamic>{
+              'menuId': m.id,
+              'storeId': m.storeId,
+              'title': m.name,
+              'desc': m.description,
+              'price': m.price > 0 ? 'Rp $formatted' : 'Harga tidak tersedia',
+              'priceInt': m.price,
+              'image': m.cardImageUrl,
+              'galleryImageUrls': m.galleryImageUrls,
+              'resto': m.storeName,
+              'category': m.category,
+              'customizationJson': m.customizationJson,
+              'stock': m.stock,
+              'storeAddress': m.storeAddress,
+              'storeLat': m.storeLat,
+              'storeLng': m.storeLng,
+              'unavailable': !m.canOrder,
+            };
+          }).toList(),
+        );
+      } catch (_) {
+        if (mounted && generation == _menuGeneration) {
+          setState(() => _failed.add(_menusSource));
+        }
+      } finally {
+        if (mounted && generation == _menuGeneration) {
+          setState(() => _loading.remove(_menusSource));
+        }
+      }
+    });
   }
 
   @override
   void dispose() {
+    CustomerApiService().sessionChanges.removeListener(_onSessionChanged);
+    _menuTimer?.cancel();
     _debounceTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
   void _onQueryChanged(String raw) {
-    setState(() {});
+    if (raw.trim().isEmpty) _selectedTab = SearchFilterTab.semua;
     _scheduleOsmSearch(raw.trim());
+    _scheduleMenuSearch(raw.trim());
   }
 
   void _applyKeyword(String keyword) {
+    _selectedTab = SearchFilterTab.semua;
     _searchController.text = keyword;
     _searchController.selection = TextSelection.fromPosition(
       TextPosition(offset: keyword.length),
@@ -275,8 +332,11 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   void _scheduleOsmSearch(String query) {
     _debounceTimer?.cancel();
     final gen = ++_searchGeneration;
+    _failed.remove('tempat daring');
 
-    if (query.length < 2) {
+    if (_selectedTab != SearchFilterTab.tujuan ||
+        query.length < 2 ||
+        !_nominatim.available) {
       setState(() {
         _isLoadingOsm = false;
         _osmResults = const [];
@@ -284,20 +344,25 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
       return;
     }
 
-    setState(() => _isLoadingOsm = true);
+    setState(() {
+      _isLoadingOsm = true;
+      _osmResults = const [];
+    });
 
     _debounceTimer = Timer(const Duration(milliseconds: 450), () async {
-      final results = await _nominatim.searchPlaces(
-        query,
-        nearLat: _userLatLng?.latitude,
-        nearLng: _userLatLng?.longitude,
-        limit: 8,
-      );
-      if (!mounted || gen != _searchGeneration) return;
-      setState(() {
-        _isLoadingOsm = false;
-        _osmResults = results;
-      });
+      try {
+        final results = await _nominatim.searchPlaces(query, limit: 8);
+        if (!mounted || gen != _searchGeneration) return;
+        setState(() => _osmResults = results);
+      } catch (_) {
+        if (mounted && gen == _searchGeneration) {
+          setState(() => _failed.add('tempat daring'));
+        }
+      } finally {
+        if (mounted && gen == _searchGeneration) {
+          setState(() => _isLoadingOsm = false);
+        }
+      }
     });
   }
 
@@ -327,7 +392,13 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   }
 
   List<Map<String, dynamic>> _searchFoods(String q) {
-    final items = FlexFoodCatalog.filterFoods(_allFoods, query: q);
+    final items = CustomerApiService.enableLocalFallback
+        ? FlexFoodCatalog.filterFoods(
+            _allFoods,
+            query: q,
+            category: _menuCategory ?? 'Semua',
+          )
+        : List<Map<String, dynamic>>.of(_allFoods);
     items.sort((a, b) {
       final aPref = _isPrefixMatch(a['title'] as String? ?? '', q) ? 0 : 1;
       final bPref = _isPrefixMatch(b['title'] as String? ?? '', q) ? 0 : 1;
@@ -388,7 +459,11 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => target));
   }
 
-  void _openDestinationInFlexRide(String destination, {double? lat, double? lng}) {
+  void _openDestinationInFlexRide(
+    String destination, {
+    double? lat,
+    double? lng,
+  }) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => FlexRideScreen(
@@ -412,41 +487,63 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
     final matchedWisata = _searchWisata(query);
     final matchedPromos = _searchPromos(query);
 
-    final bool showServices = !isEmptyQuery &&
+    final bool showServices =
+        !isEmptyQuery &&
         (_selectedTab == SearchFilterTab.semua ||
             _selectedTab == SearchFilterTab.layanan) &&
         matchedServices.isNotEmpty;
-    final bool showFoods = !isEmptyQuery &&
-        (_selectedTab == SearchFilterTab.semua ||
-            _selectedTab == SearchFilterTab.makanan) &&
-        matchedFoods.isNotEmpty;
-    final bool showRestos = !isEmptyQuery &&
+    final bool showFoods =
+        !isEmptyQuery && _showMenuSource && matchedFoods.isNotEmpty;
+    final bool showRestos =
+        !isEmptyQuery &&
         (_selectedTab == SearchFilterTab.semua ||
             _selectedTab == SearchFilterTab.restoran) &&
         matchedRestaurants.isNotEmpty;
-    final bool showDestinationSection = !isEmptyQuery &&
+    final bool showDestinationSection =
+        !isEmptyQuery &&
         (_selectedTab == SearchFilterTab.semua ||
             _selectedTab == SearchFilterTab.tujuan) &&
         (matchedSaved.isNotEmpty ||
             matchedWisata.isNotEmpty ||
             _osmResults.isNotEmpty ||
             (_isLoadingOsm && query.length >= 2));
-    final bool showPromos = !isEmptyQuery &&
+    final bool showPromos =
+        !isEmptyQuery &&
         (_selectedTab == SearchFilterTab.semua ||
             _selectedTab == SearchFilterTab.promo) &&
         matchedPromos.isNotEmpty;
 
-    final bool hasAnyResult = showServices ||
+    final bool hasAnyResult =
+        showServices ||
         showFoods ||
         showRestos ||
         showDestinationSection ||
         showPromos;
 
+    final failed = _visibleSources.where(_failed.contains).toList();
+    final loading = !isEmptyQuery && _visibleSources.any(_loading.contains);
     return Scaffold(
       backgroundColor: const Color(0xFFF9F8FD),
       body: Column(
         children: [
           _buildHeader(isEmptyQuery),
+          if (loading) const LinearProgressIndicator(),
+          if (failed.isNotEmpty)
+            CatalogLoadError(
+              message: 'Gagal memuat ${failed.join(', ')}.',
+              onRetry: () {
+                _loadContextData();
+                _onQueryChanged(_searchController.text);
+              },
+            ),
+          if (_selectedTab == SearchFilterTab.tujuan && !_nominatim.available)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: Text(
+                'Pencarian tempat daring belum tersedia. Alamat tersimpan dan wisata tetap bisa dicari.',
+                textAlign: TextAlign.center,
+              ),
+            ),
           Expanded(
             child: isEmptyQuery
                 ? GlobalSearchEmptyDiscovery(
@@ -465,137 +562,154 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                       );
                     },
                   )
-                : (!hasAnyResult
-                    ? GlobalSearchNoResults(
-                        query: query,
-                        rawText: _searchController.text.trim(),
-                        onOpenFlexRide: () => _openDestinationInFlexRide(
-                          _searchController.text.trim(),
-                        ),
-                      )
-                    : ListView(
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-                        children: [
-                          if (showServices) ...[
-                            GlobalSearchTiles.buildSectionTitle(
-                              'Layanan RideOn',
-                              Icons.apps_rounded,
-                            ),
-                            const SizedBox(height: 8),
-                            ...matchedServices.map(
-                              (s) => GlobalSearchTiles.buildServiceTile(
-                                s,
-                                onTap: () => _openServiceByKey(s.routeKey),
+                : (!hasAnyResult && (loading || failed.isNotEmpty)
+                      ? const SizedBox.shrink()
+                      : !hasAnyResult
+                      ? GlobalSearchNoResults(
+                          query: query,
+                          rawText: _searchController.text.trim(),
+                          onOpenFlexRide: _selectedTab != SearchFilterTab.tujuan
+                              ? null
+                              : () => _openDestinationInFlexRide(
+                                  _searchController.text.trim(),
+                                ),
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                          children: [
+                            if (showServices) ...[
+                              GlobalSearchTiles.buildSectionTitle(
+                                'Layanan RideOn',
+                                Icons.apps_rounded,
                               ),
-                            ),
-                            const SizedBox(height: 16),
-                          ],
-                          if (showFoods) ...[
-                            GlobalSearchTiles.buildSectionTitle(
-                              'Menu Makanan & Minuman',
-                              Icons.lunch_dining_rounded,
-                            ),
-                            const SizedBox(height: 8),
-                            ...matchedFoods.map(
-                              (food) => GlobalSearchTiles.buildFoodTile(
-                                food,
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => FlexFoodScreen(
-                                      initialState: FlexFoodState.grid,
-                                      initialFood: food,
+                              const SizedBox(height: 8),
+                              ...matchedServices.map(
+                                (s) => GlobalSearchTiles.buildServiceTile(
+                                  s,
+                                  onTap: () => _openServiceByKey(s.routeKey),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                            if (showFoods) ...[
+                              GlobalSearchTiles.buildSectionTitle(
+                                'Menu FlexFood',
+                                Icons.lunch_dining_rounded,
+                              ),
+                              const SizedBox(height: 8),
+                              ...matchedFoods.map(
+                                (food) => GlobalSearchTiles.buildFoodTile(
+                                  food,
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => FlexFoodScreen(
+                                        initialState:
+                                            food['unavailable'] == true
+                                            ? FlexFoodState.restaurant
+                                            : FlexFoodState.grid,
+                                        initialStoreId:
+                                            food['storeId'] as String?,
+                                        initialRestaurantName:
+                                            food['resto'] as String?,
+                                        initialFood: food['unavailable'] == true
+                                            ? null
+                                            : food,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 16),
-                          ],
-                          if (showRestos) ...[
-                            GlobalSearchTiles.buildSectionTitle(
-                              'Restoran Mitra',
-                              Icons.storefront_rounded,
-                            ),
-                            const SizedBox(height: 8),
-                            ...matchedRestaurants.map(
-                              (resto) => GlobalSearchTiles.buildRestaurantTile(
-                                resto,
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => FlexFoodScreen(
-                                      initialState: FlexFoodState.restaurant,
-                                      initialStoreId:
-                                          resto['storeId'] as String?,
-                                      initialRestaurantName:
-                                          resto['name'] as String?,
+                              const SizedBox(height: 16),
+                            ],
+                            if (showRestos) ...[
+                              GlobalSearchTiles.buildSectionTitle(
+                                'Restoran Mitra',
+                                Icons.storefront_rounded,
+                              ),
+                              const SizedBox(height: 8),
+                              ...matchedRestaurants.map(
+                                (resto) =>
+                                    GlobalSearchTiles.buildRestaurantTile(
+                                      resto,
+                                      onTap: () => Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => FlexFoodScreen(
+                                            initialState:
+                                                FlexFoodState.restaurant,
+                                            initialStoreId:
+                                                resto['storeId'] as String?,
+                                            initialRestaurantName:
+                                                resto['name'] as String?,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                            if (showDestinationSection) ...[
+                              GlobalSearchTiles.buildDestinationHeader(
+                                isLoadingOsm: _isLoadingOsm,
+                              ),
+                              const SizedBox(height: 8),
+                              ...matchedSaved.map((addr) {
+                                final label =
+                                    addr['label'] as String? ??
+                                    'Alamat Tersimpan';
+                                final address =
+                                    addr['address'] as String? ?? '';
+                                return GlobalSearchTiles.buildSavedAddressTile(
+                                  addr,
+                                  onTap: () => _openDestinationInFlexRide(
+                                    address.isNotEmpty ? address : label,
+                                    lat: (addr['lat'] as num?)?.toDouble(),
+                                    lng: (addr['lng'] as num?)?.toDouble(),
+                                  ),
+                                );
+                              }),
+                              ...matchedWisata.map(
+                                (w) => GlobalSearchTiles.buildWisataTile(
+                                  w,
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          WisataDetailScreen(wisata: w),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 16),
-                          ],
-                          if (showDestinationSection) ...[
-                            GlobalSearchTiles.buildDestinationHeader(
-                              isLoadingOsm: _isLoadingOsm,
-                            ),
-                            const SizedBox(height: 8),
-                            ...matchedSaved.map((addr) {
-                              final label = addr['label'] as String? ??
-                                  'Alamat Tersimpan';
-                              final address = addr['address'] as String? ?? '';
-                              return GlobalSearchTiles.buildSavedAddressTile(
-                                addr,
-                                onTap: () => _openDestinationInFlexRide(
-                                  address.isNotEmpty ? address : label,
-                                  lat: (addr['lat'] as num?)?.toDouble(),
-                                  lng: (addr['lng'] as num?)?.toDouble(),
-                                ),
-                              );
-                            }),
-                            ...matchedWisata.map(
-                              (w) => GlobalSearchTiles.buildWisataTile(
-                                w,
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        WisataDetailScreen(wisata: w),
+                              ..._osmResults.map(
+                                (place) => GlobalSearchTiles.buildOsmTile(
+                                  place,
+                                  onTap: () => _openDestinationInFlexRide(
+                                    place.formattedAddress,
+                                    lat: place.lat,
+                                    lng: place.lng,
                                   ),
                                 ),
                               ),
-                            ),
-                            ..._osmResults.map(
-                              (place) => GlobalSearchTiles.buildOsmTile(
-                                place,
-                                onTap: () => _openDestinationInFlexRide(
-                                  place.formattedAddress,
-                                  lat: place.lat,
-                                  lng: place.lng,
-                                ),
+                              const SizedBox(height: 16),
+                            ],
+                            if (showPromos) ...[
+                              GlobalSearchTiles.buildSectionTitle(
+                                'Promo & Voucher',
+                                Icons.local_offer_rounded,
                               ),
-                            ),
-                            const SizedBox(height: 16),
-                          ],
-                          if (showPromos) ...[
-                            GlobalSearchTiles.buildSectionTitle(
-                              'Promo & Voucher',
-                              Icons.local_offer_rounded,
-                            ),
-                            const SizedBox(height: 8),
-                            ...matchedPromos.map(
-                              (promo) => GlobalSearchTiles.buildPromoTile(
-                                promo,
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        PromoDetailScreen(promo: promo),
+                              const SizedBox(height: 8),
+                              ...matchedPromos.map(
+                                (promo) => GlobalSearchTiles.buildPromoTile(
+                                  promo,
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          PromoDetailScreen(promo: promo),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
+                            ],
                           ],
-                        ],
-                      )),
+                        )),
           ),
         ],
       ),
@@ -724,46 +838,60 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                 const SizedBox(height: 12),
                 SizedBox(
                   height: 32,
-                  child: ListView.separated(
+                  child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    itemCount: SearchFilterTab.values.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (context, index) {
-                      final tab = SearchFilterTab.values[index];
-                      final selected = _selectedTab == tab;
-                      return GestureDetector(
-                        onTap: () => setState(() => _selectedTab = tab),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
+                    child: Row(
+                      children: [
+                        for (final tab in SearchFilterTab.values)
+                          Builder(
+                            builder: (context) {
+                              final selected = _selectedTab == tab;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: GestureDetector(
+                                  key: ValueKey('global_filter_${tab.name}'),
+                                  onTap: () {
+                                    if (_selectedTab == tab) return;
+                                    _selectedTab = tab;
+                                    _onQueryChanged(_searchController.text);
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: selected
+                                          ? const Color(0xFF17152B)
+                                          : Colors.white.withValues(
+                                              alpha: 0.85,
+                                            ),
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: selected
+                                            ? const Color(0xFF17152B)
+                                            : const Color(0xFFDAD2FE),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      tab.label,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 11,
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                        color: selected
+                                            ? Colors.white
+                                            : const Color(0xFF17152B),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? const Color(0xFF17152B)
-                                : Colors.white.withValues(alpha: 0.85),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: selected
-                                  ? const Color(0xFF17152B)
-                                  : const Color(0xFFDAD2FE),
-                            ),
-                          ),
-                          child: Text(
-                            tab.label,
-                            style: GoogleFonts.poppins(
-                              fontSize: 11,
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                              color: selected
-                                  ? Colors.white
-                                  : const Color(0xFF17152B),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+                      ],
+                    ),
                   ),
                 ),
               ],

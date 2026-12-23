@@ -41,7 +41,7 @@ void main() {
 
     // Verify sections and food card details
     expect(find.text('Cek promo sekarang'), findsOneWidget);
-    expect(find.text('Pilihan Terlaris'), findsOneWidget);
+    expect(find.text('Pilihan menu'), findsOneWidget);
     expect(find.text('Rekomendasi wisata'), findsOneWidget);
     expect(find.byType(FoodCardItem), findsWidgets);
     expect(find.text('Bakso Urat'), findsOneWidget);

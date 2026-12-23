@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+
 import '../form/shopping_form_view.dart';
 import '../models/flexsend_item_model.dart';
 import '../receipt/shopping_receipt_view.dart';
@@ -35,6 +36,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
   final int totalOngkir;
   final int totalTalangan;
   final int totalBayar;
+  final bool quoteReady;
   final String dropoffAddress;
   final String? activeOrderId;
   final String orderCode;
@@ -53,15 +55,17 @@ class FlexSendStateViewBuilder extends StatelessWidget {
   final double? dropoffLng;
   final double? driverLat;
   final double? driverLng;
+  final int durationMin;
+  final String receiptPhotoUrl;
+  final String parkingPhotoUrl;
   final VoidCallback onAddLocation;
   final ValueChanged<int> onDeleteLocation;
   final ValueChanged<int> onAddItem;
   final VoidCallback onStartSearching;
-  final ValueChanged<String> onApplyPromo;
-  final VoidCallback onRemovePromo;
+  final VoidCallback onRetryQuote;
   final VoidCallback onEditDropoffAddress;
   final VoidCallback onCancelSearching;
-  final VoidCallback onStopAndBackToForm;
+  final VoidCallback onLeaveTracking;
   final ValueChanged<FlexSendState> onTransitionState;
 
   const FlexSendStateViewBuilder({
@@ -80,6 +84,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
     required this.totalOngkir,
     required this.totalTalangan,
     required this.totalBayar,
+    this.quoteReady = true,
     required this.dropoffAddress,
     required this.activeOrderId,
     required this.orderCode,
@@ -98,15 +103,17 @@ class FlexSendStateViewBuilder extends StatelessWidget {
     this.dropoffLng,
     this.driverLat,
     this.driverLng,
+    this.durationMin = 0,
+    this.receiptPhotoUrl = '',
+    this.parkingPhotoUrl = '',
     required this.onAddLocation,
     required this.onDeleteLocation,
     required this.onAddItem,
     required this.onStartSearching,
-    required this.onApplyPromo,
-    required this.onRemovePromo,
+    required this.onRetryQuote,
     required this.onEditDropoffAddress,
     required this.onCancelSearching,
-    required this.onStopAndBackToForm,
+    required this.onLeaveTracking,
     required this.onTransitionState,
   });
 
@@ -117,20 +124,23 @@ class FlexSendStateViewBuilder extends StatelessWidget {
     final dPlate = driverPlate.isNotEmpty ? driverPlate : null;
     final dBrand = driverVehicleBrand.isNotEmpty ? driverVehicleBrand : null;
     final dAvatar = driverAvatarUrl.isNotEmpty ? driverAvatarUrl : null;
-    final mapBg = FlexSendTrackingMap(
-      pickupLat: pickupLat,
-      pickupLng: pickupLng,
-      dropoffLat: dropoffLat,
-      dropoffLng: dropoffLng,
-      driverLat: driverLat,
-      driverLng: driverLng,
-      driverLabel: dName,
-      isArrived: currentState == FlexSendState.arrived,
-    );
+    final mapBg = CustomerApiService.enableLocalFallback
+        ? null
+        : FlexSendTrackingMap(
+            pickupLat: pickupLat,
+            pickupLng: pickupLng,
+            dropoffLat: dropoffLat,
+            dropoffLng: dropoffLng,
+            driverLat: driverLat,
+            driverLng: driverLng,
+            driverLabel: dName,
+            isArrived: currentState == FlexSendState.arrived,
+          );
 
     switch (currentState) {
       case FlexSendState.form:
         return ShoppingFormView(
+          quoteReady: quoteReady,
           onBack: () => Navigator.of(context).maybePop(),
           locations: locations,
           onAddLocation: onAddLocation,
@@ -145,13 +155,13 @@ class FlexSendStateViewBuilder extends StatelessWidget {
           promoCode: appliedPromoCode,
           promoFeedbackMessage: promoFeedbackMessage,
           isEstimatingPromo: isEstimatingPromo,
-          onApplyPromo: onApplyPromo,
-          onRemovePromo: onRemovePromo,
+          onRetryQuote: onRetryQuote,
           totalOngkir: totalOngkir,
           totalTalangan: totalTalangan,
           totalBayar: totalBayar,
-          dropoffAddress:
-              CustomerApiService.enableLocalFallback ? null : dropoffAddress,
+          dropoffAddress: CustomerApiService.enableLocalFallback
+              ? null
+              : dropoffAddress,
           onEditDropoffAddress: CustomerApiService.enableLocalFallback
               ? null
               : onEditDropoffAddress,
@@ -181,7 +191,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
           driverAvatarUrl: dAvatar,
           orderStatus: orderStatus,
           mapBackground: mapBg,
-          onBack: onStopAndBackToForm,
+          onBack: onLeaveTracking,
           onProceed: () {
             if (!CustomerApiService.enableLocalFallback) return;
             onTransitionState(FlexSendState.shopping);
@@ -200,7 +210,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
           driverAvatarUrl: dAvatar,
           orderStatus: orderStatus,
           mapBackground: mapBg,
-          onBack: onStopAndBackToForm,
+          onBack: onLeaveTracking,
           onAdvanceToDelivering: () =>
               onTransitionState(FlexSendState.delivering),
         );
@@ -217,7 +227,8 @@ class FlexSendStateViewBuilder extends StatelessWidget {
           driverAvatarUrl: dAvatar,
           orderStatus: orderStatus,
           mapBackground: mapBg,
-          onBack: onStopAndBackToForm,
+          onBack: onLeaveTracking,
+          durationMin: durationMin,
           onAdvanceToArrived: () => onTransitionState(FlexSendState.arrived),
         );
 
@@ -233,7 +244,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
           driverAvatarUrl: dAvatar,
           orderStatus: orderStatus,
           mapBackground: mapBg,
-          onBack: () => onTransitionState(FlexSendState.delivering),
+          onBack: onLeaveTracking,
           onSeeReceipt: () => onTransitionState(FlexSendState.receipt),
         );
 
@@ -260,9 +271,10 @@ class FlexSendStateViewBuilder extends StatelessWidget {
           orderStatus: orderStatus,
           talanganActualOverride: talanganActualAmount,
           parkingFeeOverride: parkingFee,
+          receiptPhotoUrl: receiptPhotoUrl,
+          parkingPhotoUrl: parkingPhotoUrl,
           onFinish: () => Navigator.of(context).maybePop(),
         );
     }
   }
 }
-

@@ -1,23 +1,21 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../../../../core/services/customer_api_service.dart';
 import '../../../../core/widgets/user_avatar.dart';
 import '../modules/shared/sub_header_widget.dart';
+import '../modules/pengaturan_akun/profile_draft.dart';
 import 'atur_posisi_foto_screen.dart';
 
 class UbahProfilScreen extends StatefulWidget {
   final String currentName;
+  final ValueChanged<String>? onNameSaved;
   final String? currentPhotoUrl;
 
   const UbahProfilScreen({
     super.key,
     required this.currentName,
+    this.onNameSaved,
     this.currentPhotoUrl,
   });
 
@@ -28,14 +26,14 @@ class UbahProfilScreen extends StatefulWidget {
 class _UbahProfilScreenState extends State<UbahProfilScreen> {
   late TextEditingController _nameController;
   File? _pickedImageFile;
-  String? _currentPhotoUrl;
+  late final ProfileDraft _draft;
   bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
+    _draft = ProfileDraft(widget.currentName.trim(), widget.currentPhotoUrl);
     _nameController = TextEditingController(text: widget.currentName);
-    _currentPhotoUrl = widget.currentPhotoUrl;
   }
 
   @override
@@ -54,7 +52,7 @@ class _UbahProfilScreenState extends State<UbahProfilScreen> {
         maxHeight: 1200,
         imageQuality: 90,
       );
-      if (picked != null && mounted) {
+      if (picked != null && mounted && _draft.session.unchanged) {
         // Buka Layar Atur Posisi Foto (Figma node [1:8904] edit pp)
         final croppedFile = await Navigator.of(context).push<File>(
           MaterialPageRoute(
@@ -64,7 +62,7 @@ class _UbahProfilScreenState extends State<UbahProfilScreen> {
           ),
         );
 
-        if (croppedFile != null && mounted) {
+        if (croppedFile != null && croppedFile.path != picked.path && mounted && _draft.session.unchanged) {
           setState(() {
             _pickedImageFile = croppedFile;
           });
@@ -98,67 +96,23 @@ class _UbahProfilScreenState extends State<UbahProfilScreen> {
       _isSaving = true;
     });
 
-    String? updatedPhotoUrl = _currentPhotoUrl;
-
     try {
-      final api = CustomerApiService();
-      if (api.hasSession) {
-        String? uploadedUrl;
-        if (_pickedImageFile != null && _pickedImageFile!.existsSync()) {
-          uploadedUrl = await api.uploadFile(
-            _pickedImageFile!.path,
-            category: 'profil',
-          );
-          updatedPhotoUrl = api.resolveUrl(uploadedUrl);
-        }
-        await api.updateProfile(name: newName, avatarUrl: uploadedUrl);
-        if (!mounted) return;
-        Navigator.of(context).pop({
-          'name': newName,
-          'photoUrl': updatedPhotoUrl,
-        });
-        return;
-      }
-
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        if (_pickedImageFile != null) {
-          final imageBytes = await _pickedImageFile!.readAsBytes();
-          updatedPhotoUrl = 'data:image/jpeg;base64,${base64Encode(imageBytes)}';
-          try {
-            final appDir = await getApplicationDocumentsDirectory();
-            await _pickedImageFile!.copy('${appDir.path}/profile_${user.uid}.jpg');
-          } catch (_) {}
-        }
-        if (newName != user.displayName) {
-          await user.updateDisplayName(newName);
-        }
-      }
-
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('customer_user_name', newName);
-        if (updatedPhotoUrl != null) {
-          await prefs.setString('customer_avatar_url', updatedPhotoUrl);
-        }
-      } catch (_) {}
-
-      if (!mounted) return;
-
-      Navigator.of(context).pop({
-        'name': newName,
-        'photoUrl': updatedPhotoUrl,
-      });
+      await _draft.save(
+        name: newName,
+        croppedPhoto: _pickedImageFile,
+        isActive: () => mounted && ModalRoute.of(context)?.isCurrent == true,
+        onNameSaved: widget.onNameSaved,
+      );
+      if (!mounted || !_draft.session.unchanged || ModalRoute.of(context)?.isCurrent != true) return;
+      Navigator.of(context).pop({'name': _draft.savedName, 'photoUrl': _draft.photoUrl});
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _isSaving = false;
-      });
+      setState(() => _isSaving = false);
+      final message = !_draft.session.unchanged
+          ? 'Sesi berubah. Silakan masuk kembali.'
+          : e is ProfilePhotoFailure ? e.toString() : 'Gagal menyimpan profil: $e';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal menyimpan profil: $e'),
-          backgroundColor: Colors.red,
-        ),
+        SnackBar(content: Text(message), backgroundColor: Colors.red),
       );
     }
   }
@@ -331,7 +285,7 @@ class _UbahProfilScreenState extends State<UbahProfilScreen> {
                       child: Stack(
                         children: [
                           UserAvatar(
-                            photoUrl: _currentPhotoUrl,
+                            photoUrl: _draft.photoUrl,
                             localImageFile: _pickedImageFile,
                             name: _nameController.text.isNotEmpty
                                 ? _nameController.text
@@ -396,6 +350,7 @@ class _UbahProfilScreenState extends State<UbahProfilScreen> {
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: TextField(
+                        enabled: !_isSaving,
                         controller: _nameController,
                         style: GoogleFonts.poppins(
                           fontSize: 14,

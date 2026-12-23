@@ -1,8 +1,13 @@
+import 'rideon_network_image.dart';
+
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+
+import 'private_media_image.dart';
 
 /// Reusable User Avatar Component for RideOn
 /// Strictly adheres to Figma circular styling with white border.
@@ -90,10 +95,24 @@ class UserAvatar extends StatelessWidget {
       );
     } else if (photoUrl != null && photoUrl!.trim().isNotEmpty) {
       final trimmed = photoUrl!.trim();
-      if (trimmed.startsWith('data:image') ||
-          (trimmed.length > 200 && !trimmed.startsWith('http') && !trimmed.startsWith('/'))) {
+      final path = Uri.tryParse(trimmed)?.path ?? '';
+      if (path == '/v1/media/private' ||
+          path.startsWith('/v1/media/private/')) {
+        imageContent = PrivateMediaImage(
+          reference: trimmed,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          fallback: _buildPlaceholder(),
+        );
+      } else if (trimmed.startsWith('data:image') ||
+          (trimmed.length > 200 &&
+              !trimmed.startsWith('http') &&
+              !trimmed.startsWith('/'))) {
         try {
-          final cleanBase64 = trimmed.contains(',') ? trimmed.split(',').last : trimmed;
+          final cleanBase64 = trimmed.contains(',')
+              ? trimmed.split(',').last
+              : trimmed;
           final bytes = base64Decode(cleanBase64);
           imageContent = Image.memory(
             bytes,
@@ -105,26 +124,21 @@ class UserAvatar extends StatelessWidget {
         } catch (_) {
           imageContent = _buildPlaceholder();
         }
-      } else if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-        imageContent = Image.network(
-          trimmed,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => _buildPlaceholder(),
-        );
-      } else if (trimmed.startsWith('/uploads/') ||
+      } else if (trimmed.startsWith('http://') ||
+          trimmed.startsWith('https://') ||
+          trimmed.startsWith('/uploads/') ||
           trimmed.startsWith('uploads/')) {
-        final resolvedUrl = CustomerApiService().resolveUrl(
-          trimmed.startsWith('/') ? trimmed : '/$trimmed',
-        );
-        imageContent = Image.network(
-          resolvedUrl,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => _buildPlaceholder(),
-        );
+        final url = CustomerApiService().resolveUrl(trimmed);
+        imageContent = url.isEmpty
+            ? _buildPlaceholder()
+            : Image(
+                image: CustomerMediaImage(url),
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) =>
+                    _buildPlaceholder(),
+              );
       } else if (trimmed.startsWith('/') || trimmed.contains('user_profile_')) {
         final file = File(trimmed);
         if (file.existsSync()) {
@@ -163,9 +177,7 @@ class UserAvatar extends StatelessWidget {
             : null,
         boxShadow: boxShadow,
       ),
-      child: ClipOval(
-        child: imageContent,
-      ),
+      child: ClipOval(child: imageContent),
     );
   }
 }

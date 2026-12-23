@@ -1,12 +1,15 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:rideon/core/constants/app_assets.dart';
+import 'package:rideon/features/flexride/presentation/modules/shared/order_flow.dart';
 import 'package:rideon/core/models/customer_models.dart';
+import 'package:rideon/core/models/order_location.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
 import 'package:rideon/core/widgets/rideon_network_image.dart';
+
 import '../header/flexfood_header.dart';
 import 'restaurant_fallback_content.dart';
 import 'restaurant_menu_card.dart';
@@ -16,6 +19,7 @@ class RestaurantView extends StatefulWidget {
   final VoidCallback onOpenCustomization;
   final ValueChanged<Map<String, dynamic>>? onSelectMenuItem;
   final VoidCallback onGoToCheckout;
+  final ValueChanged<PublicStore>? onStoreLoaded;
   final String restaurantName;
   final String? storeId;
   final String? activePromoCode;
@@ -28,7 +32,8 @@ class RestaurantView extends StatefulWidget {
     required this.onOpenCustomization,
     this.onSelectMenuItem,
     required this.onGoToCheckout,
-    this.restaurantName = 'Banku City Resto & Cafe',
+    this.restaurantName = '',
+    this.onStoreLoaded,
     this.storeId,
     this.activePromoCode,
     required this.cartQuantity,
@@ -40,7 +45,9 @@ class RestaurantView extends StatefulWidget {
 }
 
 class _RestaurantViewState extends State<RestaurantView> {
+  final _session = OrderSession();
   bool _isLoadingLive = false;
+  String? _error;
   PublicStore? _store;
   List<PublicMenuItem> _menus = [];
   String? _resolvedStoreId;
@@ -54,16 +61,18 @@ class _RestaurantViewState extends State<RestaurantView> {
     super.initState();
     _resolvedStoreId = widget.storeId;
     if (!CustomerApiService.enableLocalFallback) {
-      CustomerApiService.favoriteChangeNotifier
-          .addListener(_onFavoritesChanged);
+      CustomerApiService.favoriteChangeNotifier.addListener(
+        _onFavoritesChanged,
+      );
       _loadLiveStoreDetail();
     }
   }
 
   @override
   void dispose() {
-    CustomerApiService.favoriteChangeNotifier
-        .removeListener(_onFavoritesChanged);
+    CustomerApiService.favoriteChangeNotifier.removeListener(
+      _onFavoritesChanged,
+    );
     super.dispose();
   }
 
@@ -98,68 +107,50 @@ class _RestaurantViewState extends State<RestaurantView> {
 
   static String _formatRupiah(int amount) {
     final formatted = amount.toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (m) => '${m[1]}.',
-        );
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]}.',
+    );
     return 'Rp $formatted';
   }
 
   Future<void> _loadLiveStoreDetail() async {
     final api = CustomerApiService();
-    if (mounted) setState(() => _isLoadingLive = true);
+    if (!_session.current || _isLoadingLive) return;
+    setState(() => _isLoadingLive = true);
     try {
-      String targetId = (_resolvedStoreId ?? '').trim();
-      if (targetId.isEmpty) {
-        final stores = await api.getStores();
-        final wanted = widget.restaurantName.trim().toLowerCase();
-        for (final s in stores) {
-          if (s.storeName.trim().toLowerCase() == wanted ||
-              s.storeName.trim().toLowerCase().contains(wanted)) {
-            targetId = s.id;
-            break;
-          }
-        }
+      final targetId = widget.storeId;
+      if (!OrderSession.validId(targetId)) {
+        throw CustomerApiException('ID restoran tidak valid.');
       }
-
-      PublicStore? loadedStore;
-      if (targetId.isNotEmpty) {
-        loadedStore = await api.getStoreDetail(targetId);
+      final loadedStore = await api.getStoreDetail(targetId!);
+      if (!mounted || !_session.current) return;
+      if (loadedStore.id != targetId || loadedStore.storeName.trim().isEmpty) {
+        throw CustomerApiException('Detail restoran tidak sesuai.');
       }
-
-      String? favId;
-      if (targetId.isNotEmpty) {
-        try {
-          final favs = await api.getFavorites();
-          for (final f in favs) {
-            if (f.targetType == 'STORE' && f.storeId == targetId) {
-              favId = f.id;
-              break;
-            }
-          }
-        } catch (_) {}
-      }
-
-      if (!mounted) return;
       setState(() {
-        _resolvedStoreId = loadedStore?.id ?? targetId;
         _store = loadedStore;
-        _menus = loadedStore?.menus ?? [];
-        _storeFavoriteId = favId;
-        _isStoreFavorite = favId != null && favId.isNotEmpty;
+        _menus = loadedStore.menus.where((m) => m.storeId == targetId).toList();
         _isLoadingLive = false;
+        _error = null;
       });
-
-      if (loadedStore != null &&
-          (loadedStore.lat != 0 || loadedStore.lng != 0)) {
+      widget.onStoreLoaded?.call(loadedStore);
+      unawaited(_syncStoreFavoriteState());
+      if (OrderLocation.validPoint(loadedStore.lat, loadedStore.lng)) {
         unawaited(_resolveStoreDistance(loadedStore.lat, loadedStore.lng));
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoadingLive = false);
+    } catch (error) {
+      if (!mounted || !_session.current) return;
+      setState(() {
+        _error = error is CustomerApiException
+            ? error.message
+            : 'Periksa koneksi Anda.';
+        _isLoadingLive = false;
+      });
     }
   }
 
   Future<void> _resolveStoreDistance(double lat, double lng) async {
-    final userPos = await OsmNominatimService.requestAndGetUserPosition();
+    final userPos = await OsmNominatimService.tryGetKnownUserPosition();
     if (userPos == null || !mounted) return;
     final km = const Distance().as(
       LengthUnit.Kilometer,
@@ -168,8 +159,8 @@ class _RestaurantViewState extends State<RestaurantView> {
     );
     setState(() {
       _distanceLabel = km < 1.0
-          ? '${(km * 1000).round()} m'
-          : '${km.toStringAsFixed(1)} km';
+          ? '${(km * 1000).round()} m garis lurus'
+          : '${km.toStringAsFixed(1)} km garis lurus';
     });
   }
 
@@ -234,7 +225,7 @@ class _RestaurantViewState extends State<RestaurantView> {
                   : _buildLiveContent(displayTitle),
             ),
           ),
-          if (isFallback || widget.cartQuantity > 0)
+          if (widget.cartQuantity > 0)
             Container(
               key: const Key('restaurant_cart_bar'),
               margin: const EdgeInsets.only(left: 16, right: 16, bottom: 24),
@@ -269,7 +260,9 @@ class _RestaurantViewState extends State<RestaurantView> {
                     ),
                   ),
                   GestureDetector(
-                    onTap: widget.onGoToCheckout,
+                    onTap: isFallback || _store != null
+                        ? widget.onGoToCheckout
+                        : null,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 18,
@@ -299,11 +292,19 @@ class _RestaurantViewState extends State<RestaurantView> {
 
   Widget _buildLiveContent(String displayTitle) {
     final store = _store;
-    final bannerPath = (store?.bannerUrl.isNotEmpty ?? false)
-        ? store!.bannerUrl
-        : ((store?.logoUrl.isNotEmpty ?? false)
-            ? store!.logoUrl
-            : AppAssets.bankuBanner);
+    if (_isLoadingLive) return const Center(child: CircularProgressIndicator());
+    if (store == null) {
+      return Column(
+        children: [
+          Text('Gagal memuat restoran. ${_error ?? ''}'),
+          TextButton(
+            onPressed: _loadLiveStoreDetail,
+            child: const Text('Coba lagi'),
+          ),
+        ],
+      );
+    }
+    final bannerPath = store.bannerUrl;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -315,10 +316,10 @@ class _RestaurantViewState extends State<RestaurantView> {
             width: double.infinity,
             child: RideOnNetworkImage(
               imageUrl: bannerPath,
+              fallbackIcon: Icons.storefront_outlined,
               width: double.infinity,
               height: 168,
               fit: BoxFit.cover,
-              fallbackAsset: AppAssets.bankuBanner,
             ),
           ),
         ),
@@ -332,14 +333,7 @@ class _RestaurantViewState extends State<RestaurantView> {
           onToggleStoreFavorite: _toggleStoreFavorite,
         ),
         const SizedBox(height: 16),
-        if (_isLoadingLive)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 36),
-            child: Center(
-              child: CircularProgressIndicator(color: Color(0xFF6B48FC)),
-            ),
-          )
-        else if (_menus.isEmpty)
+        if (_menus.isEmpty)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
             decoration: BoxDecoration(
@@ -379,23 +373,26 @@ class _RestaurantViewState extends State<RestaurantView> {
           for (final menu in _menus) ...[
             RestaurantLiveMenuItemCard(
               menu: menu,
-              formattedPrice: _formatRupiah(menu.price),
+              storeOpen: store.isOpen,
+              formattedPrice: menu.price > 0
+                  ? _formatRupiah(menu.price)
+                  : 'Harga tidak tersedia',
               onAddTap: () {
                 final menuMap = <String, dynamic>{
                   'menuId': menu.id,
-                  'storeId': menu.storeId.isNotEmpty
-                      ? menu.storeId
-                      : (_resolvedStoreId ?? ''),
+                  'storeId': store.id,
+                  'store': store,
                   'title': menu.name,
                   'desc': menu.description,
                   'price': _formatRupiah(menu.price),
                   'priceInt': menu.price,
-                  'image': menu.photoUrl,
+                  'image': menu.coverImageUrl,
+                  'galleryImageUrls': menu.galleryImageUrls,
                   'resto': displayTitle,
                   'category': menu.category,
                   'customizationJson': menu.customizationJson,
-                  'storeLat': _store?.lat ?? 0.0,
-                  'storeLng': _store?.lng ?? 0.0,
+                  'storeLat': store.lat,
+                  'storeLng': store.lng,
                 };
                 if (widget.onSelectMenuItem != null) {
                   widget.onSelectMenuItem!(menuMap);

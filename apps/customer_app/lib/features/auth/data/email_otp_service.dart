@@ -1,17 +1,21 @@
 import 'dart:convert';
 import 'dart:io';
 
-import '../../../core/services/customer_api_service.dart';
+import 'package:flutter/foundation.dart';
+
+import 'otp_delivery.dart';
 
 class EmailOtpSendResult {
   final bool success;
   final String? message;
   final String? error;
+  final String? devOtp;
 
   const EmailOtpSendResult({
     required this.success,
     this.message,
     this.error,
+    this.devOtp,
   });
 }
 
@@ -20,11 +24,7 @@ class EmailOtpVerifyResult {
   final String? message;
   final String? error;
 
-  const EmailOtpVerifyResult({
-    required this.success,
-    this.message,
-    this.error,
-  });
+  const EmailOtpVerifyResult({required this.success, this.message, this.error});
 }
 
 /// Service komunikasi pengiriman & verifikasi kode OTP Email via RideOn Gateway
@@ -32,32 +32,12 @@ class EmailOtpService {
   final String? customBaseUrl;
   final HttpClient Function()? clientFactory;
 
-  static const List<String> defaultCandidateUrls = [
-    String.fromEnvironment('API_BASE_URL'),
-    String.fromEnvironment('WA_GATEWAY_URL'),
-    'http://10.0.2.2:8088',
-    'http://127.0.0.1:8088',
-    'http://localhost:8088',
-    'https://api.rideons.app',
+  EmailOtpService({this.customBaseUrl, this.clientFactory});
+
+  List<String> get _candidates => [
+    if (kDebugMode && clientFactory != null && customBaseUrl != null)
+      customBaseUrl!,
   ];
-
-  String? _resolvedBaseUrl;
-
-  EmailOtpService({
-    this.customBaseUrl,
-    this.clientFactory,
-  });
-
-  List<String> get _candidates {
-    if (customBaseUrl != null) return [customBaseUrl!];
-    const apiBaseUrl = String.fromEnvironment('API_BASE_URL');
-    if (apiBaseUrl.isNotEmpty) return [apiBaseUrl];
-    final activeList = defaultCandidateUrls.where((u) => u.isNotEmpty).toList();
-    if (_resolvedBaseUrl != null) {
-      return [_resolvedBaseUrl!, ...activeList.where((u) => u != _resolvedBaseUrl)];
-    }
-    return activeList;
-  }
 
   HttpClient _createClient() {
     final client = clientFactory != null ? clientFactory!() : HttpClient();
@@ -65,21 +45,30 @@ class EmailOtpService {
     return client;
   }
 
-  /// Kirim kode verifikasi OTP ke alamat email via rideon-api (Resend/Gmail)
-  Future<EmailOtpSendResult> sendOtp(String email, {String purpose = 'REGISTER'}) async {
+  /// Kirim kode verifikasi OTP ke alamat email via rideon-api.
+  Future<EmailOtpSendResult> sendOtp(
+    String email, {
+    String purpose = 'REGISTER',
+  }) async {
     if (customBaseUrl == null && clientFactory == null) {
       try {
-        final res = await CustomerApiService().sendOtp(
-          target: email.trim().toLowerCase(),
-          channel: 'EMAIL',
-          purpose: purpose.toUpperCase(),
-        );
+        final simulation = await OtpDelivery(
+          email.trim().toLowerCase(),
+          'EMAIL',
+          purpose,
+        ).send();
         return EmailOtpSendResult(
-          success: res['success'] != false,
-          message: (res['message'] ?? 'Kode verifikasi telah dikirimkan ke email Anda.').toString(),
+          success: true,
+          message: simulation == null
+              ? 'Kode verifikasi telah dikirimkan ke email Anda.'
+              : 'OTP simulasi QA.',
+          devOtp: simulation,
         );
-      } catch (e) {
-        return EmailOtpSendResult(success: false, error: e.toString());
+      } catch (_) {
+        return const EmailOtpSendResult(
+          success: false,
+          error: 'Gagal mengirim kode verifikasi email.',
+        );
       }
     }
 
@@ -90,22 +79,31 @@ class EmailOtpService {
       try {
         client = _createClient();
         final uri = Uri.parse('$candidate/api/email/otp/send');
-        final req = await client.postUrl(uri).timeout(const Duration(seconds: 4));
+        final req = await client
+            .postUrl(uri)
+            .timeout(const Duration(seconds: 4));
         req.headers.contentType = ContentType.json;
-        req.write(jsonEncode({
-          'email': email.trim().toLowerCase(),
-          'purpose': purpose,
-        }));
+        req.write(
+          jsonEncode({
+            'email': email.trim().toLowerCase(),
+            'purpose': purpose.toUpperCase(),
+          }),
+        );
+        req.followRedirects = false;
         final res = await req.close().timeout(const Duration(seconds: 5));
 
         final body = await res.transform(utf8.decoder).join();
         final data = jsonDecode(body) as Map<String, dynamic>;
 
         if (res.statusCode == 200 && data['success'] == true) {
-          _resolvedBaseUrl = candidate;
+          final simulation = checkedOtpDelivery(data, legacyEmail: true);
           return EmailOtpSendResult(
             success: true,
-            message: data['message'] ?? 'Kode verifikasi telah dikirimkan ke email Anda.',
+            message: simulation != null
+                ? 'OTP simulasi QA.'
+                : data['message'] ??
+                      'Kode verifikasi telah dikirimkan ke email Anda.',
+            devOtp: simulation,
           );
         } else {
           return EmailOtpSendResult(
@@ -128,14 +126,18 @@ class EmailOtpService {
   }
 
   /// Verifikasi kode OTP 6 digit email via rideon-api
-  Future<EmailOtpVerifyResult> verifyOtp(String email, String code) async {
+  Future<EmailOtpVerifyResult> verifyOtp(
+    String email,
+    String code, {
+    String purpose = 'REGISTER',
+  }) async {
     if (customBaseUrl == null && clientFactory == null) {
       try {
-        final ok = await CustomerApiService().verifyOtp(
-          target: email.trim().toLowerCase(),
-          channel: 'EMAIL',
-          code: code.trim(),
-        );
+        final ok = await OtpDelivery(
+          email.trim().toLowerCase(),
+          'EMAIL',
+          purpose,
+        ).verify(code.trim());
         return EmailOtpVerifyResult(
           success: ok,
           message: ok ? 'Alamat email berhasil diverifikasi.' : null,
@@ -153,19 +155,27 @@ class EmailOtpService {
       try {
         client = _createClient();
         final uri = Uri.parse('$candidate/api/email/otp/verify');
-        final req = await client.postUrl(uri).timeout(const Duration(seconds: 4));
+        final req = await client
+            .postUrl(uri)
+            .timeout(const Duration(seconds: 4));
         req.headers.contentType = ContentType.json;
-        req.write(jsonEncode({
-          'email': email.trim().toLowerCase(),
-          'code': code.trim(),
-        }));
+        req.write(
+          jsonEncode({
+            'email': email.trim().toLowerCase(),
+            'purpose': purpose.toUpperCase(),
+            'code': code.trim(),
+          }),
+        );
+        req.followRedirects = false;
         final res = await req.close().timeout(const Duration(seconds: 5));
 
         final body = await res.transform(utf8.decoder).join();
         final data = jsonDecode(body) as Map<String, dynamic>;
 
-        if (res.statusCode == 200 && data['success'] == true) {
-          _resolvedBaseUrl = candidate;
+        if (res.statusCode == 200 &&
+            data['success'] == true &&
+            data['error'] == null &&
+            (!data.containsKey('verified') || data['verified'] == true)) {
           return EmailOtpVerifyResult(
             success: true,
             message: data['message'] ?? 'Alamat email berhasil diverifikasi.',
@@ -190,4 +200,3 @@ class EmailOtpService {
     );
   }
 }
-

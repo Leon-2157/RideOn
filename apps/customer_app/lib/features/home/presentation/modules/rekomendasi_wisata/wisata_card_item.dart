@@ -1,8 +1,10 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_colors.dart';
 import 'package:rideon/core/widgets/rideon_network_image.dart';
+
 import 'wisata_item_model.dart';
 
 /// Kartu wisata tunggal — vertikal, hero image full-width + badge Bestseller.
@@ -13,11 +15,7 @@ class WisataCardItem extends StatelessWidget {
   final WisataItemModel item;
   final VoidCallback? onTap;
 
-  const WisataCardItem({
-    super.key,
-    required this.item,
-    this.onTap,
-  });
+  const WisataCardItem({super.key, required this.item, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -90,7 +88,7 @@ class WisataCardItem extends StatelessWidget {
                             ],
                           ),
                           child: Text(
-                            'Bestseller',
+                            'Pilihan admin',
                             style: GoogleFonts.roboto(
                               fontSize: 8.5,
                               fontWeight: FontWeight.w600,

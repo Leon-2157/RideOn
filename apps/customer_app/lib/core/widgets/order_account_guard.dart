@@ -14,12 +14,19 @@ Future<bool> ensureAccountReadyForOrder(BuildContext context) async {
       await api.restoreSession();
     } catch (_) {}
   }
-  if (!api.hasSession) return true;
+  if (!api.hasSession) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Masuk sebelum membuat pesanan.')),
+      );
+    }
+    return false;
+  }
 
   String phone = (api.cachedUserPhone ?? '').trim();
   bool hasPassword = api.cachedHasPassword;
 
-  if (phone.isEmpty || !hasPassword) {
+  if (phone.isEmpty || !api.cachedPhoneVerified || !hasPassword) {
     try {
       final me = await api.getMe();
       phone = me.phone.trim();
@@ -29,7 +36,7 @@ Future<bool> ensureAccountReadyForOrder(BuildContext context) async {
     }
   }
 
-  final missingPhone = phone.isEmpty;
+  final missingPhone = phone.isEmpty || !api.cachedPhoneVerified;
   final missingPassword = !hasPassword;
   if (!missingPhone && !missingPassword) return true;
   if (!context.mounted) return false;
@@ -147,4 +154,3 @@ Future<bool> ensureAccountReadyForOrder(BuildContext context) async {
   );
   return false;
 }
-

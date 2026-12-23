@@ -28,19 +28,21 @@ class ConversationHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String displayTitle = customTitle ??
+    final String displayTitle =
+        customTitle ??
         (isCustomerService
             ? 'Customer Service RideOn'
             : (CustomerApiService.enableLocalFallback
-                ? 'Fikri haykal (Driver)'
-                : 'Mitra Driver RideOn'));
-    final String displaySubtitle = customSubtitle ??
+                  ? 'Fikri haykal (Driver)'
+                  : 'Mitra Driver RideOn'));
+    final String displaySubtitle =
+        customSubtitle ??
         (isCustomerService
-            ? 'Online ( Siap Membantu 24/7 )'
+            ? 'Asisten AI dan tiket bantuan'
             : (CustomerApiService.enableLocalFallback
-                ? 'Online ( Sedang di Toko )'
-                : (isOnline ? 'Online' : 'Offline')));
-    final bool effectiveOnline = isCustomerService || isOnline;
+                  ? 'Online ( Sedang di Toko )'
+                  : (isOnline ? 'Online' : 'Offline')));
+    final bool effectiveOnline = !isCustomerService && isOnline;
 
     return Container(
       width: double.infinity,
@@ -56,9 +58,7 @@ class ConversationHeader extends StatelessWidget {
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,
         ),
-        borderRadius: BorderRadius.vertical(
-          bottom: Radius.circular(28),
-        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
         boxShadow: [
           BoxShadow(
             color: Color(0x18000000),
@@ -70,8 +70,7 @@ class ConversationHeader extends StatelessWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding:
-              const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
           child: Row(
             children: [
               GestureDetector(
@@ -117,26 +116,27 @@ class ConversationHeader extends StatelessWidget {
                       photoUrl: (avatarUrl ?? '').isNotEmpty
                           ? avatarUrl
                           : (CustomerApiService.enableLocalFallback
-                              ? AppAssets.driverPikri
-                              : null),
+                                ? AppAssets.driverPikri
+                                : null),
                       name: displayTitle,
                       size: 44,
                     ),
-                  Positioned(
-                    bottom: 0,
-                    right: 0,
-                    child: Container(
-                      width: 13,
-                      height: 13,
-                      decoration: BoxDecoration(
-                        color: effectiveOnline
-                            ? const Color(0xFF22C55E)
-                            : const Color(0xFF94A3B8),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
+                  if (!isCustomerService)
+                    Positioned(
+                      bottom: 0,
+                      right: 0,
+                      child: Container(
+                        width: 13,
+                        height: 13,
+                        decoration: BoxDecoration(
+                          color: effectiveOnline
+                              ? const Color(0xFF22C55E)
+                              : const Color(0xFF94A3B8),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
               const SizedBox(width: 12),

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:rideon/core/widgets/catalog_load_error.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/home/presentation/pages/promo_detail_screen.dart';
+
 import 'promo_card_item.dart';
 import 'promo_item_model.dart';
 import 'promo_logic.dart';
@@ -16,11 +18,7 @@ class CekPromoSection extends StatefulWidget {
   final List<PromoItemModel>? items;
   final Function(PromoItemModel promo)? onPromoTap;
 
-  const CekPromoSection({
-    super.key,
-    this.items,
-    this.onPromoTap,
-  });
+  const CekPromoSection({super.key, this.items, this.onPromoTap});
 
   @override
   State<CekPromoSection> createState() => _CekPromoSectionState();
@@ -29,6 +27,7 @@ class CekPromoSection extends StatefulWidget {
 class _CekPromoSectionState extends State<CekPromoSection> {
   late List<PromoItemModel> _items;
   bool _isLoading = false;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -46,27 +45,26 @@ class _CekPromoSectionState extends State<CekPromoSection> {
 
   Future<void> _loadLivePromotions() async {
     if (widget.items != null || CustomerApiService.enableLocalFallback) return;
+    setState(() {
+      _isLoading = true;
+      _loadFailed = false;
+    });
     try {
       final promos = await CustomerApiService().getPromotions();
       if (!mounted) return;
-      final activePromos = promos.where((p) => p.isActive).toList();
-      const bannerCycle = [
-        AppAssets.promo1,
-        AppAssets.promo2,
-        AppAssets.promo3,
-      ];
       setState(() {
         _isLoading = false;
-        _items = List.generate(activePromos.length, (i) {
-          return PromoItemModel.fromPromotion(
-            activePromos[i],
-            fallbackBanner: bannerCycle[i % bannerCycle.length],
-          );
-        });
+        _items = promos
+            .where((p) => p.isActive)
+            .map(PromoItemModel.fromPromotion)
+            .toList();
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+        _loadFailed = true;
+      });
     }
   }
 
@@ -113,6 +111,11 @@ class _CekPromoSectionState extends State<CekPromoSection> {
                 color: Color(0xFF6B48FC),
               ),
             ),
+          )
+        else if (_loadFailed)
+          CatalogLoadError(
+            message: 'Promo gagal dimuat.',
+            onRetry: _loadLivePromotions,
           )
         else if (displayItems.isEmpty)
           Padding(

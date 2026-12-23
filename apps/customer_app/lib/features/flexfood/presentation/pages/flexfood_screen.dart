@@ -1,21 +1,27 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:rideon/core/models/customer_models.dart';
+import 'package:rideon/core/models/order_location.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
+import 'package:rideon/features/flexride/presentation/modules/shared/order_flow.dart';
+
+import '../../data/food_cart.dart';
+import '../modules/checkout/checkout_view.dart';
 import '../modules/customization/food_customization_sheet.dart';
 import '../modules/food_grid/food_grid_view.dart';
 import '../modules/restaurant/restaurant_view.dart';
-import '../modules/checkout/checkout_view.dart';
 import '../modules/tracking/food_tracking_view.dart';
 
-/// Halaman FlexFood matching Figma designs in figma/HalamanFlexFood.
 class FlexFoodScreen extends StatefulWidget {
   final FlexFoodState initialState;
   final Map<String, dynamic>? initialFood;
   final String? initialRestaurantName;
   final String? initialStoreId;
   final String? initialPromoCode;
+  final int initialCatalogTab;
+  final String? initialMenuCategory;
 
   const FlexFoodScreen({
     super.key,
@@ -24,338 +30,347 @@ class FlexFoodScreen extends StatefulWidget {
     this.initialRestaurantName,
     this.initialStoreId,
     this.initialPromoCode,
+    this.initialCatalogTab = 0,
+    this.initialMenuCategory,
   });
 
   @override
   State<FlexFoodScreen> createState() => _FlexFoodScreenState();
 }
 
-enum FlexFoodState {
-  grid,
-  restaurant,
-  checkout,
-  tracking,
-}
+enum FlexFoodState { grid, restaurant, checkout, tracking }
 
 class _FlexFoodScreenState extends State<FlexFoodScreen> {
+  final _session = OrderSession();
+  final _demo = CustomerApiService.enableLocalFallback;
   late FlexFoodState _currentState;
   FlexFoodState _previousState = FlexFoodState.grid;
+  String? _browsingId;
+  String _browsingName = '';
+  PublicStore? _detail;
+  FoodCart? _cart;
+  CustomerOrder? _order;
+  String? _orderAddress;
+  OrderLocation? _location;
+  OrderEstimate? _estimate;
+  int _quoteGeneration = 0;
 
-  // Customization & Cart state
-  int _cartQuantity = 1;
-  int? _spicyLevel;
-  bool _extraEgg = false;
-  bool _extraCrackers = false;
-  int _unitExtraPrice = 0;
-  String _customizationSummary = '';
-  MenuCustomization? _currentCustomization;
-  final TextEditingController _kitchenNotesController =
-      TextEditingController();
+  String? _feedback;
+  String? _conflict;
+  int? _rejectedTotal;
+  bool _loading = false;
 
-  String _currentFoodTitle = 'Nasi Goreng Spesial';
-  String _currentFoodDesc = 'Nasi goreng + telur mata sapi';
-  String _currentFoodImage = '';
-  String _currentRestaurantName = 'Banku City Resto & Cafe';
-  String? _selectedStoreId;
-  String? _selectedMenuId;
-  String? _activeOrderId;
-  int _itemPrice = 10000;
-
-  // Delivery Address & Estimate State
-  late String _deliveryLabel;
-  late String _deliveryAddress;
-  late String _deliveryNotes;
-  double _storeLat = 0;
-  double _storeLng = 0;
-  double _dropoffLat = 0;
-  double _dropoffLng = 0;
-
-  int _estimatedDeliveryFee = 8000;
-  int _estimatedServiceFee = 2000;
-  int _discountAmount = 0;
-  double _estimatedDistanceKm = 0;
-  String _appliedPromoCode = '';
-  String? _promoFeedbackMessage;
-  bool _isEstimating = false;
+  bool get _editable => mounted && _session.current && _order == null;
+  String get _address =>
+      _location?.address ??
+      (_demo
+          ? 'Jl. Brawl No. 77'
+          : 'Belum diatur (tap Ubah untuk pilih lokasi)');
+  String get _label => _location?.label ?? (_demo ? 'Rumah' : 'Alamat Anda');
+  int get _deliveryFee => _estimate?.deliveryFee ?? (_demo ? 8000 : 0);
+  int get _serviceFee => _estimate?.appServiceFee ?? (_demo ? 2000 : 0);
+  int get _total =>
+      (_cart?.subtotal ?? 0) +
+      _deliveryFee +
+      _serviceFee -
+      (_estimate?.discountAmount ?? 0);
 
   @override
   void initState() {
     super.initState();
-    _currentState = widget.initialState;
-    if (!CustomerApiService.enableLocalFallback) {
-      // Prevent dummy pre-filled items in live mode before the user selects a menu item.
-      _cartQuantity = 0;
-      _itemPrice = 0;
-      _currentFoodTitle = '';
-      _currentFoodDesc = '';
-      _currentRestaurantName = '';
-      _estimatedDeliveryFee = 0;
-    }
-    if (widget.initialStoreId != null && widget.initialStoreId!.isNotEmpty) {
-      _selectedStoreId = widget.initialStoreId;
-    }
-    if (widget.initialRestaurantName != null &&
-        widget.initialRestaurantName!.isNotEmpty) {
-      _currentRestaurantName = widget.initialRestaurantName!;
-    }
-    if (widget.initialPromoCode != null &&
-        widget.initialPromoCode!.trim().isNotEmpty) {
-      _appliedPromoCode = widget.initialPromoCode!.trim().toUpperCase();
-    }
+    _currentState = widget.initialState == FlexFoodState.restaurant
+        ? FlexFoodState.restaurant
+        : FlexFoodState.grid;
+    _browsingId = widget.initialStoreId;
+    _browsingName = widget.initialRestaurantName ?? '';
 
-    if (CustomerApiService.enableLocalFallback) {
-      _deliveryLabel = 'Rumah';
-      _deliveryAddress = 'Jl. Brawl No. 77';
-      _deliveryNotes = 'Pagar hitam depan pos satpam';
-    } else {
-      _deliveryLabel = 'Alamat Anda';
-      _deliveryAddress = 'Belum diatur (tap Ubah untuk pilih lokasi)';
-      _deliveryNotes = '-';
-      _loadUserDeliveryAddress();
-    }
-
-    if (widget.initialFood != null) {
-      final food = widget.initialFood!;
-      _applyFoodSelection(food);
-      if (_cartQuantity <= 0) _cartQuantity = 1;
-
+    if (!_demo) _loadUserDeliveryAddress();
+    final food = widget.initialFood;
+    if (food != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _currentState == FlexFoodState.grid) {
-          _openCustomizationSheet(food: food);
-        }
+        if (_editable) _openCustomizationSheet(food);
       });
     }
   }
 
-  void _applyFoodSelection(Map<String, dynamic> food) {
-    _selectedStoreId = food['storeId']?.toString() ?? _selectedStoreId;
-    _selectedMenuId = food['menuId']?.toString() ?? _selectedMenuId;
-    _currentFoodTitle = food['title'] as String? ?? _currentFoodTitle;
-    _currentFoodDesc = food['desc'] as String? ?? _currentFoodDesc;
-    _currentFoodImage = food['image'] as String? ?? _currentFoodImage;
-    _currentRestaurantName =
-        food['resto'] as String? ?? _currentRestaurantName;
-    _itemPrice = food['priceInt'] as int? ??
-        (int.tryParse((food['price'] as String? ?? '')
-                .replaceAll(RegExp(r'[^0-9]'), '')) ??
-            10000);
-    _storeLat = (food['storeLat'] as num?)?.toDouble() ?? _storeLat;
-    _storeLng = (food['storeLng'] as num?)?.toDouble() ?? _storeLng;
-    _currentCustomization =
-        MenuCustomization.tryParse(food['customizationJson']);
+  void _selectLocation(OrderLocation choice) {
+    if (!_editable) return;
+    setState(() => _location = choice);
+    _refreshLiveEstimate();
   }
 
   Future<void> _loadUserDeliveryAddress() async {
     try {
       final addrs = await OsmNominatimService.loadSavedAddresses();
-      if (!mounted) return;
-      if (addrs.isNotEmpty) {
-        final chosen = addrs.firstWhere(
-          (a) => a['is_default'] == true,
-          orElse: () => addrs.first,
-        );
-        final addrText = (chosen['address'] ?? '').toString().trim();
-        if (addrText.isNotEmpty) {
-          setState(() {
-            _deliveryLabel =
-                (chosen['label'] ?? 'Rumah').toString().trim().isNotEmpty
-                    ? (chosen['label'] ?? 'Rumah').toString().trim()
-                    : 'Rumah';
-            _deliveryAddress = addrText;
-            final n = (chosen['note'] ?? '').toString().trim();
-            _deliveryNotes = n.isNotEmpty ? n : '-';
-            _dropoffLat = (chosen['lat'] as num?)?.toDouble() ?? 0;
-            _dropoffLng = (chosen['lng'] as num?)?.toDouble() ?? 0;
-          });
-          if (_currentState == FlexFoodState.checkout || _cartQuantity > 0) {
-            unawaited(_refreshLiveEstimate());
-          }
-          return;
-        }
-      }
-      final pos = await OsmNominatimService.requestAndGetUserPosition();
-      if (!mounted || pos == null) return;
-      setState(() {
-        _dropoffLat = pos.latitude;
-        _dropoffLng = pos.longitude;
-        if (_deliveryAddress.trim().isEmpty ||
-            _deliveryAddress.toLowerCase().contains('belum diatur')) {
-          _deliveryLabel = 'Lokasi Saat Ini';
-          _deliveryAddress =
-              'GPS (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
-        }
-      });
-      if (_currentState == FlexFoodState.checkout || _cartQuantity > 0) {
-        unawaited(_refreshLiveEstimate());
-      }
-    } catch (_) {}
-  }
-
-  @override
-  void dispose() {
-    _kitchenNotesController.dispose();
-    super.dispose();
-  }
-
-  int get _subtotalPrice =>
-      CustomerApiService.enableLocalFallback && _unitExtraPrice == 0
-          ? (_itemPrice * _cartQuantity) +
-              (_extraEgg ? 4000 : 0) +
-              (_extraCrackers ? 2000 : 0)
-          : (_itemPrice + _unitExtraPrice) * _cartQuantity;
-
-  int get _deliveryFee => _estimatedDeliveryFee;
-  int get _serviceFee => _estimatedServiceFee;
-  int get _totalPrice {
-    final gross = _subtotalPrice + _deliveryFee + _serviceFee - _discountAmount;
-    return gross < 0 ? 0 : gross;
-  }
-
-  Future<void> _refreshLiveEstimate({String? overridePromoCode}) async {
-    if (CustomerApiService.enableLocalFallback) return;
-    final api = CustomerApiService();
-    final promoToUse = overridePromoCode ?? _appliedPromoCode;
-    if (mounted) {
-      setState(() {
-        _isEstimating = true;
-        _promoFeedbackMessage = null;
-      });
+      if (!_editable || addrs.isEmpty || _location != null) return;
+      final chosen = addrs.firstWhere(
+        (a) => a['is_default'] == true,
+        orElse: () => addrs.first,
+      );
+      final choice = OrderLocation.select(
+        label: (chosen['label'] ?? '').toString(),
+        address: (chosen['address'] ?? '').toString(),
+        lat: (chosen['lat'] as num?)?.toDouble(),
+        lng: (chosen['lng'] as num?)?.toDouble(),
+        notes: (chosen['note'] ?? '').toString(),
+        source: PinSource.saved,
+      );
+      if (choice != null) _selectLocation(choice);
+    } catch (_) {
+      // The address picker remains available if saved addresses cannot load.
     }
+  }
+
+  Future<void> _refreshLiveEstimate({bool reloadCatalog = false}) async {
+    if (_demo ||
+        !_editable ||
+        _cart == null ||
+        _currentState != FlexFoodState.checkout) {
+      return;
+    }
+    final generation = ++_quoteGeneration;
+    bool current() =>
+        _editable &&
+        generation == _quoteGeneration &&
+        _currentState == FlexFoodState.checkout;
+    final api = CustomerApiService();
+    setState(() {
+      _estimate = null;
+      _loading = true;
+      _feedback = null;
+    });
     try {
+      if (reloadCatalog) {
+        final store = await api.getStoreDetail(_cart!.store.id);
+        if (!current()) return;
+        if (store.id != _cart!.store.id || store.storeName.trim().isEmpty) {
+          throw CustomerApiException('Detail restoran tidak sesuai.');
+        }
+        _cart = _cart!.refreshed(store);
+        _conflict = null;
+      }
+      final cart = _cart!;
+      if (_conflict != null || cart.problem != null) return;
+      final store = cart.store;
+      if (!OrderLocation.validPoint(store.lat, store.lng)) {
+        _conflict = 'Pin restoran belum tersedia.';
+        return;
+      }
+      final destination = _location;
+      if (destination == null || !destination.matches(_address)) return;
       final est = await api.estimateOrder(
         serviceType: 'FLEX_FOOD',
         vehicleType: 'MOTOR',
-        storeId: (_selectedStoreId ?? '').isNotEmpty ? _selectedStoreId : null,
-        pickupLat: _storeLat,
-        pickupLng: _storeLng,
-        dropoffLat: _dropoffLat,
-        dropoffLng: _dropoffLng,
-        itemsSubtotal: _subtotalPrice,
-        promoCode: promoToUse.trim().isNotEmpty ? promoToUse.trim() : null,
+        storeId: store.id,
+        pickupLat: store.lat,
+        pickupLng: store.lng,
+        dropoffLat: destination.pin.latitude,
+        dropoffLng: destination.pin.longitude,
+        itemsSubtotal: cart.subtotal,
+        paymentMethod: 'QRIS',
       );
-      if (!mounted) return;
-      setState(() {
-        _estimatedDeliveryFee = est.deliveryFee;
-        _estimatedServiceFee = est.appServiceFee;
-        _estimatedDistanceKm = est.distanceKm;
-        if (promoToUse.trim().isNotEmpty) {
-          if (est.promoApplied || est.discountAmount > 0) {
-            _appliedPromoCode = est.promoCode.isNotEmpty
-                ? est.promoCode
-                : promoToUse.trim().toUpperCase();
-            _discountAmount = est.discountAmount;
-            _promoFeedbackMessage = null;
-          } else {
-            _appliedPromoCode = promoToUse.trim().toUpperCase();
-            _discountAmount = 0;
-            _promoFeedbackMessage = est.promoMessage.isNotEmpty
-                ? est.promoMessage
-                : 'Kode promo tidak berlaku untuk pesanan ini.';
-          }
-        } else {
-          _appliedPromoCode = '';
-          _discountAmount = 0;
-          _promoFeedbackMessage = null;
-        }
-        _isEstimating = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isEstimating = false;
-        if (promoToUse.trim().isNotEmpty) {
-          _discountAmount = 0;
-          _promoFeedbackMessage =
-              'Gagal memvalidasi kode promo. Periksa koneksi server.';
-        }
-      });
+      if (!current()) return;
+      if (!est.matches('FLEX_FOOD', 'MOTOR') ||
+          est.itemsSubtotal != cart.subtotal ||
+          est.totalCustomerPay !=
+              cart.subtotal +
+                  est.deliveryFee +
+                  est.appServiceFee -
+                  est.discountAmount) {
+        throw CustomerApiException(
+          'Tarif tidak tersedia. Periksa pin dan coba lagi.',
+        );
+      }
+      _estimate = est;
+    } catch (error) {
+      if (!current()) return;
+      final reason = error is CustomerApiException
+          ? error.message
+          : 'Periksa koneksi dan coba lagi.';
+      if (reloadCatalog ||
+          error is CustomerApiException && error.statusCode == 409) {
+        _conflict = reason;
+      } else {
+        _feedback = reason;
+      }
+    } finally {
+      if (current()) setState(() => _loading = false);
     }
   }
 
-  void _openCustomizationSheet({Map<String, dynamic>? food}) {
-    if (food != null) {
-      _applyFoodSelection(food);
-      _cartQuantity = 1;
-      _spicyLevel = null;
-      _extraEgg = false;
-      _extraCrackers = false;
-      _unitExtraPrice = 0;
-      _customizationSummary = '';
-      _kitchenNotesController.clear();
-    }
+  void _showMessage(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
 
+  void _openCustomizationSheet(Map<String, dynamic> food) {
+    if (!_editable) return;
+    final storeId = _demo
+        ? food['resto'].toString()
+        : (food['storeId'] ?? '').toString();
+    final menuId = _demo
+        ? food['title'].toString()
+        : (food['menuId'] ?? '').toString();
+    if (!_demo &&
+        (!OrderSession.validId(storeId) || !OrderSession.validId(menuId))) {
+      _showMessage('Identitas restoran atau menu tidak valid.');
+      return;
+    }
+    final detail = food['store'] as PublicStore?;
+    final previous = _cart;
+    final sameStore = previous?.store.id == storeId;
+    final menu = detail == null
+        ? PublicMenuItem.fromJson({
+            'id': menuId,
+            'store_id': storeId,
+            'name': food['title'],
+            'price': food['priceInt'] is int ? food['priceInt'] : 0,
+            'is_available': food['isAvailable'] ?? true,
+            'store_is_open': food['storeIsOpen'] ?? true,
+            'stock': _demo ? 99 : food['stock'],
+            'customization_json': food['customizationJson'],
+          })
+        : FoodCart(detail).menu(menuId);
+    if (menu == null ||
+        !menu.canOrder ||
+        detail?.isOpen == false ||
+        detail != null && detail.id != storeId) {
+      _showMessage('Restoran tutup atau menu tidak tersedia.');
+      return;
+    }
+    final remaining = menu.stock - (sameStore ? previous!.count(menuId) : 0);
+    if (remaining <= 0) {
+      _showMessage('Stok ${menu.name} hanya ${menu.stock}.');
+      return;
+    }
+    final store =
+        detail ??
+        PublicStore(
+          id: storeId,
+          storeName: (food['resto'] ?? '').toString(),
+          address: (food['storeAddress'] ?? '').toString(),
+          lat: (food['storeLat'] as num?)?.toDouble() ?? 0,
+          lng: (food['storeLng'] as num?)?.toDouble() ?? 0,
+          menus: [
+            if (sameStore)
+              ...previous!.store.menus.where((m) => m.id != menuId),
+            menu,
+          ],
+        );
     showFoodCustomizationSheet(
       context: context,
-      initialCartQuantity: _cartQuantity > 0 ? _cartQuantity : 1,
-      initialSpicyLevel: _spicyLevel,
-      initialExtraEgg: _extraEgg,
-      initialExtraCrackers: _extraCrackers,
-      kitchenNotesController: _kitchenNotesController,
-      foodTitle: _currentFoodTitle,
-      foodDesc: _currentFoodDesc,
-      foodImage: _currentFoodImage,
-      foodPrice: _itemPrice,
-      customization: _currentCustomization,
-      onConfirmDynamic: (selection) {
-        setState(() {
-          _previousState = _currentState;
-          _cartQuantity = selection.quantity;
-          _unitExtraPrice = selection.unitExtraPrice;
-          _spicyLevel = (selection.variantIndex ?? 0) + 1;
-          _extraEgg = selection.selectedAddons
-              .any((e) => e.toLowerCase().contains('telur'));
-          _extraCrackers = selection.selectedAddons
-              .any((e) => e.toLowerCase().contains('kerupuk'));
-          _customizationSummary = selection.composedNotes;
-          _currentState = FlexFoodState.checkout;
-        });
-        _refreshLiveEstimate();
+      initialCartQuantity: 1,
+      maxQuantity: remaining,
+      foodTitle: menu.name,
+      foodDesc: (food['desc'] ?? '').toString(),
+      foodImage: (food['image'] ?? '').toString(),
+      galleryImageUrls:
+          (food['galleryImageUrls'] as List?)?.whereType<String>().toList() ??
+          const [],
+      foodPrice: menu.price,
+      customization: menu.customization,
+      onConfirmDynamic: (selection) async {
+        if (!_editable || previous != _cart) return;
+        if (previous != null && !sameStore) {
+          final replace = await showDialog<bool>(
+            context: context,
+            builder: (dialog) => AlertDialog(
+              title: const Text('Ganti restoran?'),
+              content: Text(
+                'Keranjang ${previous.store.storeName} akan diganti dengan pesanan dari ${store.storeName}.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog, false),
+                  child: const Text('Batal'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog, true),
+                  child: const Text('Ganti restoran'),
+                ),
+              ],
+            ),
+          );
+          if (replace != true || !_editable || previous != _cart) return;
+          _conflict = null;
+          _rejectedTotal = null;
+        }
+        final base = sameStore ? previous!.refreshed(store) : FoodCart(store);
+        _checkout(
+          base.add(
+            CustomerOrderItem(
+              menuId: menu.id,
+              itemName: menu.name,
+              qty: selection.quantity,
+              unitPrice: menu.price + selection.unitExtraPrice,
+              variant: selection.selectedVariantLabel ?? '',
+              addons: List.unmodifiable(selection.selectedAddons),
+              notes: selection.kitchenNotes,
+            ),
+          ),
+        );
       },
     );
   }
 
+  void _checkout(FoodCart cart) {
+    if (!_editable) return;
+    setState(() {
+      _previousState = _currentState;
+      _cart = cart;
+      _currentState = FlexFoodState.checkout;
+    });
+    _refreshLiveEstimate();
+  }
+
+  void _quantity(int index, int qty) {
+    if (!_editable) return;
+    final cart = _cart!;
+    final row = cart.items[index];
+    final next = cart.setQuantity(index, qty);
+    if (qty > row.qty &&
+        next.count(row.menuId) > (cart.menu(row.menuId)?.stock ?? 0)) {
+      _showMessage('Stok ${row.itemName} tidak cukup.');
+      return;
+    }
+    if (next.items.isEmpty) {
+      _cart = null;
+      _conflict = null;
+      _rejectedTotal = null;
+      _browse(cart.store.id, cart.store.storeName);
+      return;
+    }
+    setState(() => _cart = next);
+    _refreshLiveEstimate();
+  }
+
+  void _browse(String id, String name) {
+    if (!_editable) return;
+    setState(() {
+      _detail = null;
+      _browsingId = _demo ? name : id;
+      _browsingName = name;
+      _currentState = FlexFoodState.restaurant;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final cart = _cart;
     switch (_currentState) {
       case FlexFoodState.grid:
         return FoodGridView(
+          initialTabIndex: widget.initialCatalogTab,
+          initialMenuCategory: widget.initialMenuCategory,
           onBack: () => Navigator.of(context).maybePop(),
-          onSelectFood: (food) {
-            _openCustomizationSheet(food: food);
-          },
-          onSelectResto: () {
-            setState(() {
-              _currentState = FlexFoodState.restaurant;
-            });
-          },
-          onSelectRestaurantName: (name) {
-            setState(() {
-              _currentRestaurantName = name;
-              _currentState = FlexFoodState.restaurant;
-            });
-          },
-          onSelectRestaurant: (storeId, name) {
-            setState(() {
-              if (!CustomerApiService.enableLocalFallback &&
-                  storeId.isNotEmpty &&
-                  _selectedStoreId != null &&
-                  _selectedStoreId != storeId) {
-                _cartQuantity = 0;
-                _itemPrice = 0;
-                _currentFoodTitle = '';
-                _selectedMenuId = null;
-              }
-              if (storeId.isNotEmpty) _selectedStoreId = storeId;
-              _currentRestaurantName = name;
-              _currentState = FlexFoodState.restaurant;
-            });
-          },
+          onSelectFood: _openCustomizationSheet,
+          onSelectRestaurant: _browse,
+          onOpenCart: cart == null ? null : () => _checkout(cart),
         );
-
       case FlexFoodState.restaurant:
+        final here = cart?.store.id == _browsingId ? cart : null;
         return RestaurantView(
-          storeId: _selectedStoreId,
-          activePromoCode: _appliedPromoCode,
+          storeId: _browsingId,
+
           onBack: () {
             if (widget.initialState == FlexFoodState.restaurant) {
               Navigator.of(context).maybePop();
@@ -363,90 +378,107 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
               setState(() => _currentState = FlexFoodState.grid);
             }
           },
-          onOpenCustomization: _openCustomizationSheet,
-          onSelectMenuItem: (menuMap) {
-            _openCustomizationSheet(food: menuMap);
-          },
+          onOpenCustomization: () => _openCustomizationSheet({
+            'storeId': _browsingId,
+            'resto': _browsingName,
+            'menuId': 'demo',
+            'title': 'Nasi Goreng Spesial',
+            'priceInt': 10000,
+          }),
+          onSelectMenuItem: _openCustomizationSheet,
+          onStoreLoaded: (store) => _detail = store,
           onGoToCheckout: () {
-            setState(() {
-              _previousState = FlexFoodState.restaurant;
-              _currentState = FlexFoodState.checkout;
-            });
-            _refreshLiveEstimate();
+            if (here != null) {
+              _checkout(_detail == null ? here : here.refreshed(_detail!));
+            }
           },
-          restaurantName: _currentRestaurantName,
-          cartQuantity: _cartQuantity,
-          subtotalPrice: _subtotalPrice,
+          restaurantName: _browsingName,
+          cartQuantity: here?.quantity ?? 0,
+          subtotalPrice: here?.subtotal ?? 0,
         );
-
       case FlexFoodState.checkout:
+        final store = cart!.store;
         return CheckoutView(
-          storeId: _selectedStoreId,
-          menuId: _selectedMenuId,
-          onOrderCreated: (id) {
-            _activeOrderId = id;
+          cart: cart,
+          cartQuantity: cart.quantity,
+          storeId: store.id,
+          restaurantName: store.storeName,
+          onOrderSnapshot: (order) {
+            if (_session.accepts(order) &&
+                (_order == null || _order!.id == order.id)) {
+              _order = order;
+              _rejectedTotal = null;
+              if (order.dropoffAddress.trim().isNotEmpty) {
+                _orderAddress = order.dropoffAddress;
+              }
+            }
+          },
+          onOrderCancelled: () {
+            _order = null;
+            _orderAddress = null;
+            _refreshLiveEstimate(reloadCatalog: true);
           },
           onBack: () => setState(() => _currentState = _previousState),
-          onAddMoreItems: () =>
-              setState(() => _currentState = FlexFoodState.restaurant),
+          onAddMoreItems: () => _browse(store.id, store.storeName),
+          onQuantity: _quantity,
+          conflict: _conflict,
+          rejectedTotal: _rejectedTotal,
+          onConflict: (reason) {
+            if (!_editable) return;
+            setState(() {
+              _quoteGeneration++;
+              _rejectedTotal = _total;
+              _estimate = null;
+              _conflict = reason;
+            });
+          },
+          onReload: () => _refreshLiveEstimate(reloadCatalog: true),
           onPlaceOrder: () {
-            setState(() {
-              _currentState = FlexFoodState.tracking;
-            });
+            if (!_demo &&
+                (!_session.signedIn || !OrderSession.validId(_order?.id))) {
+              return;
+            }
+            setState(() => _currentState = FlexFoodState.tracking);
           },
-          restaurantName: _currentRestaurantName,
-          foodTitle: _currentFoodTitle,
-          deliveryLabel: _deliveryLabel,
-          deliveryAddress: _deliveryAddress,
-          deliveryNotes: _deliveryNotes,
-          onAddressCoordinatesChanged: (lat, lng) {
-            setState(() {
-              _dropoffLat = lat;
-              _dropoffLng = lng;
-            });
-          },
-          onChangeAddress: (label, address, notes) {
-            setState(() {
-              _deliveryLabel = label;
-              _deliveryAddress = address;
-              _deliveryNotes = notes;
-            });
-            _refreshLiveEstimate();
-          },
-          cartQuantity: _cartQuantity,
-          subtotalPrice: _subtotalPrice,
-          spicyLevel: _spicyLevel ?? 1,
-          extraEgg: _extraEgg,
-          kitchenNotes: _kitchenNotesController.text,
-          customizationSummary: _customizationSummary,
+          deliveryLabel: _label,
+          deliveryAddress: _address,
+          deliveryNotes:
+              _location?.notes ??
+              (_demo ? 'Pagar hitam depan pos satpam' : '-'),
+          location: _location,
+          onLocation: _selectLocation,
+          estimate: _estimate,
+          subtotalPrice: cart.subtotal,
           deliveryFee: _deliveryFee,
           serviceFee: _serviceFee,
-          discountAmount: _discountAmount,
-          promoCode: _appliedPromoCode,
-          promoFeedbackMessage: _promoFeedbackMessage,
-          isEstimatingPromo: _isEstimating,
-          distanceKm: _estimatedDistanceKm,
-          pickupLat: _storeLat,
-          pickupLng: _storeLng,
-          dropoffLat: _dropoffLat,
-          dropoffLng: _dropoffLng,
-          onApplyPromo: (code) => _refreshLiveEstimate(overridePromoCode: code),
-          onRemovePromo: () => _refreshLiveEstimate(overridePromoCode: ''),
-          totalPrice: _totalPrice,
+          discountAmount: _estimate?.discountAmount ?? 0,
+          promoFeedbackMessage: _feedback,
+          isEstimatingPromo: _loading,
+          distanceKm: _estimate?.distanceKm ?? 0,
+          pickupLat: store.lat,
+          pickupLng: store.lng,
+          dropoffLat: _location?.pin.latitude ?? 0,
+          dropoffLng: _location?.pin.longitude ?? 0,
+          totalPrice: _total,
         );
-
       case FlexFoodState.tracking:
+        final order = _order;
         return FoodTrackingView(
-          orderId: _activeOrderId,
-          onBack: () => setState(() => _currentState = FlexFoodState.checkout),
-          restaurantName: _currentRestaurantName,
-          foodTitle: _currentFoodTitle,
-          cartQuantity: _cartQuantity,
-          totalPrice: _totalPrice,
-          deliveryLabel: _deliveryLabel,
-          deliveryAddress: _deliveryAddress,
+          orderId: order?.id,
+          onBack: () => Navigator.of(context).maybePop(),
+          restaurantName: cart!.store.storeName,
+          items: order != null && order.items.isNotEmpty
+              ? order.items
+              : cart.items,
+          cartQuantity: cart.quantity,
+          totalPrice: order?.totalCustomerPay ?? _total,
+          deliveryLabel: _label,
+          deliveryAddress: _orderAddress ?? _address,
           onFinish: () {
             setState(() {
+              _order = null;
+              _orderAddress = null;
+              _cart = null;
               _currentState = FlexFoodState.grid;
             });
           },

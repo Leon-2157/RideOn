@@ -1,11 +1,13 @@
 import 'dart:async';
+
+import '../../../../core/services/customer_environment.dart';
+import '../modules/shared/settings_session.dart';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../../../core/services/customer_api_service.dart';
-import '../../../auth/data/auth_service.dart';
-import '../../../auth/data/wa_gateway_service.dart';
+import '../modules/nomor_wa/nomor_wa_logic.dart';
 import '../modules/nomor_wa/nomor_wa_country_picker_sheet.dart';
 import '../modules/nomor_wa/nomor_wa_otp_section.dart';
 import '../modules/shared/country_code_selector.dart';
@@ -13,11 +15,13 @@ import '../modules/shared/sub_header_widget.dart';
 
 class NomorWaScreen extends StatefulWidget {
   final String currentPhone;
+  final bool isPhoneVerified;
   final bool? hasPasswordOverride;
 
   const NomorWaScreen({
     super.key,
     this.currentPhone = '',
+    this.isPhoneVerified = false,
     this.hasPasswordOverride,
   });
 
@@ -26,17 +30,18 @@ class NomorWaScreen extends StatefulWidget {
 }
 
 class _NomorWaScreenState extends State<NomorWaScreen> {
+  final _session = SettingsSession();
   final _passwordController = TextEditingController();
   final _oldPhoneController = TextEditingController();
   final _newPhoneController = TextEditingController();
 
-  final List<TextEditingController> _otpControllers =
-      List.generate(6, (_) => TextEditingController());
-  final List<FocusNode> _otpFocusNodes =
-      List.generate(6, (_) => FocusNode());
+  final List<TextEditingController> _otpControllers = List.generate(
+    6,
+    (_) => TextEditingController(),
+  );
+  final List<FocusNode> _otpFocusNodes = List.generate(6, (_) => FocusNode());
 
-  final AuthService _authService = AuthService();
-  final WaGatewayService _waGatewayService = WaGatewayService();
+  late final _logic = NomorWaLogic(_session);
 
   CountryCode _selectedOldCountry = supportedCountries[0];
   CountryCode _selectedNewCountry = supportedCountries[0];
@@ -48,18 +53,9 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
   bool _hasError = false;
   String? _errorMessage;
 
-  String get _effectiveCurrentPhone {
-    final p = widget.currentPhone.trim();
-    if (p.isNotEmpty) return p;
-    return (CustomerApiService().cachedUserPhone ?? '').trim();
-  }
-
+  String get _effectiveCurrentPhone => widget.currentPhone.trim();
   bool get _hasCurrentPhone =>
-      _effectiveCurrentPhone.isNotEmpty &&
-      _effectiveCurrentPhone != 'Belum ditambahkan' &&
-      _effectiveCurrentPhone != '0812-3456-7890';
-
-  bool get _requiresPassword => _hasPassword && _hasCurrentPhone;
+      _effectiveCurrentPhone.isNotEmpty && widget.isPhoneVerified;
 
   int _countdownSeconds = 60;
   Timer? _countdownTimer;
@@ -72,12 +68,15 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
         widget.hasPasswordOverride ?? CustomerApiService().cachedHasPassword;
     if (widget.hasPasswordOverride == null) {
       final api = CustomerApiService();
-      if (api.hasSession && !CustomerApiService.enableLocalFallback) {
-        api.getMe().then((me) {
-          if (mounted) {
-            setState(() => _hasPassword = me.hasPassword);
-          }
-        }).catchError((_) {});
+      if (api.hasSession) {
+        api
+            .getMe()
+            .then((me) {
+              if (mounted && _session.unchanged) {
+                setState(() => _hasPassword = me.hasPassword);
+              }
+            })
+            .catchError((_) {});
       }
     }
   }
@@ -133,197 +132,94 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
   }
 
   Future<void> _handleSendOtp() async {
-    final password = _passwordController.text.trim();
-    final rawOldPhone = _oldPhoneController.text.trim();
-    final rawNewPhone = _newPhoneController.text.trim();
-
-    if (_requiresPassword && password.isEmpty) {
-      setState(() {
-        _hasError = true;
-        _errorMessage = 'Masukkan kata sandi akun untuk konfirmasi keamanan.';
-      });
-      return;
-    }
-
-    if (_hasCurrentPhone) {
-      if (rawOldPhone.isEmpty) {
-        setState(() {
-          _hasError = true;
-          _errorMessage = 'Masukkan nomor WhatsApp lama akun Anda.';
-        });
-        return;
-      }
-
-      final cleanOldDigits = rawOldPhone.replaceAll(RegExp(r'\D'), '');
-      final fullOldPhone = _authService.normalizePhoneNumber(
-          '${_selectedOldCountry.dialCode}$cleanOldDigits');
-      final currentRegistered =
-          _authService.normalizePhoneNumber(_effectiveCurrentPhone);
-
-      if (fullOldPhone != currentRegistered) {
-        setState(() {
-          _hasError = true;
-          _errorMessage =
-              'Nomor WhatsApp lama yang Anda masukkan tidak sesuai dengan nomor terdaftar di akun.';
-        });
-        return;
-      }
-    }
-
-    if (rawNewPhone.isEmpty) {
-      setState(() {
-        _hasError = true;
-        _errorMessage = 'Masukkan nomor WhatsApp baru Anda.';
-      });
-      return;
-    }
-
-    final cleanNewDigits = rawNewPhone.replaceAll(RegExp(r'\D'), '');
-    final fullNewPhone = _authService.normalizePhoneNumber(
-        '${_selectedNewCountry.dialCode}$cleanNewDigits');
-
-    if (_hasCurrentPhone) {
-      final cleanOldDigits = rawOldPhone.replaceAll(RegExp(r'\D'), '');
-      final fullOldPhone = _authService.normalizePhoneNumber(
-          '${_selectedOldCountry.dialCode}$cleanOldDigits');
-      if (fullNewPhone == fullOldPhone) {
-        setState(() {
-          _hasError = true;
-          _errorMessage =
-              'Nomor WhatsApp baru tidak boleh sama dengan nomor lama.';
-        });
-        return;
-      }
-    }
-
-    if (cleanNewDigits.length < 8) {
-      setState(() {
-        _hasError = true;
-        _errorMessage =
-            'Nomor WhatsApp baru tidak valid (minimal 8 digit setelah kode negara).';
-      });
-      return;
-    }
-
-    setState(() {
-      _isLoading = true;
-      _hasError = false;
-      _errorMessage = null;
-    });
-
+    if (_isLoading) return;
+    final password = _hasPassword ? _passwordController.text : null;
+    final String target;
     try {
-      final api = CustomerApiService();
-      if (_requiresPassword &&
-          api.hasSession &&
-          !CustomerApiService.enableLocalFallback) {
-        final verified = await api.verifyPassword(password);
-        if (!verified) {
-          throw 'Kata sandi akun yang Anda masukkan salah.';
-        }
-      } else if (_requiresPassword && !api.hasSession) {
-        final user = FirebaseAuth.instance.currentUser;
-        if (user == null) {
-          throw 'Sesi login tidak aktif. Silakan masuk kembali.';
-        }
-
-        String authEmail = user.email ?? api.cachedUserEmail ?? '';
-        if (authEmail.isEmpty) {
-          final registeredPhone =
-              _authService.normalizePhoneNumber(_effectiveCurrentPhone);
-          final cleanDigits = registeredPhone.replaceAll('+', '');
-          authEmail = '$cleanDigits@rideon.id';
-        }
-
-        final credential = EmailAuthProvider.credential(
-          email: authEmail,
-          password: password,
-        );
-
-        try {
-          await user.reauthenticateWithCredential(credential);
-        } on FirebaseAuthException catch (e) {
-          if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-            throw 'Kata sandi akun yang Anda masukkan salah.';
-          } else if (e.code == 'too-many-requests') {
-            throw 'Terlalu banyak percobaan. Silakan coba lagi beberapa saat.';
-          } else {
-            throw e.message ?? 'Verifikasi kata sandi gagal.';
-          }
-        }
-      }
-
-      final isUsed = await _authService.isPhoneRegistered(fullNewPhone);
-      if (isUsed) {
-        throw 'Nomor WhatsApp $fullNewPhone sudah terdaftar pada akun lain.';
-      }
-
-      _targetNormalizedPhone = fullNewPhone;
-      final waResult = await _waGatewayService.sendOtp(_targetNormalizedPhone);
-
-      if (!waResult.success) {
-        throw waResult.error ?? 'Gagal mengirimkan kode OTP ke WhatsApp.';
-      }
-
-      if (!mounted) return;
+      target = _logic.validate(
+        password: password,
+        oldPhone: _oldPhoneController.text,
+        newPhone: _newPhoneController.text,
+        oldDialCode: _selectedOldCountry.dialCode,
+        newDialCode: _selectedNewCountry.dialCode,
+        currentPhone: _hasCurrentPhone ? _effectiveCurrentPhone : null,
+      );
+    } on String catch (message) {
       setState(() {
-        _isLoading = false;
-        _isOtpSent = true;
-      });
-      _startCountdown();
-
-      Future.delayed(const Duration(milliseconds: 150), () {
-        if (mounted && _otpFocusNodes[0].canRequestFocus) {
-          _otpFocusNodes[0].requestFocus();
-        }
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
         _hasError = true;
-        _errorMessage = e.toString().replaceAll('Exception: ', '');
+        _errorMessage = message;
       });
+      return;
     }
+    await _sendContactOtp(target, password: password, isResend: false);
   }
 
   Future<void> _handleResendOtp() async {
-    if (_countdownSeconds > 0 || _isLoading) return;
+    if (_countdownSeconds > 0 || _isLoading || _targetNormalizedPhone.isEmpty) {
+      return;
+    }
+    await _sendContactOtp(_targetNormalizedPhone, isResend: true);
+  }
 
+  Future<void> _sendContactOtp(
+    String target, {
+    String? password,
+    required bool isResend,
+  }) async {
     setState(() {
       _isLoading = true;
       _hasError = false;
       _errorMessage = null;
     });
-
     try {
-      final waResult = await _waGatewayService.sendOtp(_targetNormalizedPhone);
-      if (!waResult.success) {
-        throw waResult.error ?? 'Gagal mengirim ulang kode OTP.';
-      }
-
+      final res = await _logic.sendOtp(target, password: password);
       if (!mounted) return;
+      final simulatedCode = res.simulatedCode;
+      if (!CustomerEnvironment.qa && (res.simulated || simulatedCode != null)) {
+        throw 'Layanan OTP belum tersedia. Coba lagi nanti.';
+      }
+      if (!res.success) {
+        throw 'Gagal mengirim kode OTP. Silakan coba lagi.';
+      }
+      for (final controller in _otpControllers) {
+        controller.clear();
+      }
       setState(() {
+        _targetNormalizedPhone = target;
+        _isOtpSent = true;
         _isLoading = false;
       });
       _startCountdown();
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Kode OTP baru telah dikirimkan via WhatsApp!'),
-          backgroundColor: Color(0xFF6B48FC),
-        ),
-      );
+      _otpFocusNodes.first.requestFocus();
+      final showCode = CustomerEnvironment.qa && simulatedCode != null;
+      if (showCode || isResend) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              showCode
+                  ? 'Kode OTP Simulasi: [$simulatedCode]'
+                  : 'Kode OTP baru telah dikirimkan ke $target',
+            ),
+            backgroundColor: const Color(0xFF6B48FC),
+          ),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
         _hasError = true;
-        _errorMessage = e.toString().replaceAll('Exception: ', '');
+        _errorMessage = !_session.unchanged
+            ? 'Sesi login tidak aktif. Silakan masuk kembali.'
+            : e is CustomerApiException
+            ? e.message
+            : e.toString();
       });
     }
   }
 
   Future<void> _handleVerifyAndSave() async {
+    if (_isLoading || !_isOtpSent) return;
     final code = _otpControllers.map((c) => c.text.trim()).join();
     if (code.length < 6) {
       setState(() {
@@ -340,40 +236,35 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
     });
 
     try {
-      final isValid =
-          await _waGatewayService.verifyOtp(_targetNormalizedPhone, code);
-      if (!isValid) {
-        throw 'Kode OTP WhatsApp salah atau telah kedaluwarsa.';
-      }
-
-      final api = CustomerApiService();
-      if (api.hasSession && !CustomerApiService.enableLocalFallback) {
-        await api.updateProfile(
-          phone: _targetNormalizedPhone,
-          currentPassword: _requiresPassword ? _passwordController.text : null,
-        );
-      }
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('customer_user_phone', _targetNormalizedPhone);
-      } catch (_) {}
-
+      final user = await _logic.verifyOtpAndSave(
+        target: _targetNormalizedPhone,
+        code: code,
+        password: _hasPassword ? _passwordController.text : null,
+        canSave: () => mounted && ModalRoute.of(context)?.isCurrent == true,
+      );
       if (!mounted) return;
+      if (user == null || ModalRoute.of(context)?.isCurrent != true) {
+        setState(() => _isLoading = false);
+        return;
+      }
+      _session.requireActive();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-              'Nomor WhatsApp berhasil diperbarui ke $_targetNormalizedPhone!'),
+          content: Text('Nomor WhatsApp berhasil diperbarui ke ${user.phone}!'),
           backgroundColor: const Color(0xFF6B48FC),
         ),
       );
-
-      Navigator.of(context).pop(_targetNormalizedPhone);
+      Navigator.of(context).pop(user.phone);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
         _hasError = true;
-        _errorMessage = e.toString().replaceAll('Exception: ', '');
+        _errorMessage = !_session.unchanged
+            ? 'Sesi login tidak aktif. Silakan masuk kembali.'
+            : e is CustomerApiException
+            ? e.message
+            : e.toString();
       });
     }
   }
@@ -400,13 +291,13 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
                       _isOtpSent
                           ? 'Kode OTP telah dikirimkan ke nomor WhatsApp $_targetNormalizedPhone. Silakan masukkan 6 digit kode untuk verifikasi.'
                           : _hasCurrentPhone
-                              ? _requiresPassword
-                                  ? 'Nomor WhatsApp terdaftar saat ini: $_effectiveCurrentPhone\n'
+                          ? _hasPassword
+                                ? 'Nomor WhatsApp terdaftar saat ini: $_effectiveCurrentPhone\n'
                                       'Untuk menggantinya, konfirmasi kata sandi akun, nomor lama, dan masukkan nomor baru Anda.'
-                                  : 'Nomor WhatsApp terdaftar saat ini: $_effectiveCurrentPhone\n'
+                                : 'Nomor WhatsApp terdaftar saat ini: $_effectiveCurrentPhone\n'
                                       'Masukkan nomor lama dan nomor baru Anda untuk verifikasi kode OTP WhatsApp 6 digit.'
-                              : 'Nomor WhatsApp belum terdaftar.\n'
-                                  'Masukkan nomor WhatsApp aktif Anda untuk langsung menerima kode OTP verifikasi 6 digit.',
+                          : 'Nomor WhatsApp belum terdaftar.\n'
+                                'Masukkan nomor WhatsApp aktif Anda untuk langsung menerima kode OTP verifikasi 6 digit.',
                       style: GoogleFonts.roboto(
                         fontSize: 11.5,
                         color: const Color(0xFF17152B),
@@ -418,7 +309,9 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
                   if (_hasError && _errorMessage != null) ...[
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       margin: const EdgeInsets.only(bottom: 14),
                       decoration: BoxDecoration(
                         color: Colors.red.shade50,
@@ -427,8 +320,11 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.error_outline_rounded,
-                              size: 18, color: Colors.red.shade700),
+                          Icon(
+                            Icons.error_outline_rounded,
+                            size: 18,
+                            color: Colors.red.shade700,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -453,7 +349,7 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (_requiresPassword) ...[
+                          if (_hasPassword) ...[
                             Text(
                               'Konfirmasi Kata Sandi Akun',
                               style: GoogleFonts.roboto(
@@ -472,8 +368,9 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
                                   width: 1.2,
                                 ),
                               ),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 14),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
                               child: Row(
                                 children: [
                                   const Icon(
@@ -501,7 +398,8 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
                                         isDense: true,
                                         contentPadding:
                                             const EdgeInsets.symmetric(
-                                                vertical: 14),
+                                              vertical: 14,
+                                            ),
                                       ),
                                     ),
                                   ),
@@ -608,6 +506,7 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
                       onResendOtp: _handleResendOtp,
                       onVerifyAndSave: _handleVerifyAndSave,
                       onBackToForm: () {
+                        if (_isLoading) return;
                         setState(() {
                           _isOtpSent = false;
                           _hasError = false;

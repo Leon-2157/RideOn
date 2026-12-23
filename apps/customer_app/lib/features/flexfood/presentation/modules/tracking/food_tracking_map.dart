@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/models/order_location.dart';
 import 'package:rideon/features/flexride/presentation/modules/map/simulated_map_view.dart';
 
 class FoodTrackingMap extends StatelessWidget {
@@ -13,6 +14,7 @@ class FoodTrackingMap extends StatelessWidget {
   final double? dropoffLng;
   final double? driverLat;
   final double? driverLng;
+  final bool allowSimulation;
 
   const FoodTrackingMap({
     super.key,
@@ -26,20 +28,19 @@ class FoodTrackingMap extends StatelessWidget {
     this.dropoffLng,
     this.driverLat,
     this.driverLng,
+    this.allowSimulation = true,
   });
-
-  bool _hasValidCoord(double? lat, double? lng) =>
-      lat != null && lng != null && (lat != 0.0 || lng != 0.0);
 
   @override
   Widget build(BuildContext context) {
-    final hasPickup = _hasValidCoord(pickupLat, pickupLng);
-    final hasDropoff = _hasValidCoord(dropoffLat, dropoffLng);
-    final hasDriver = _hasValidCoord(driverLat, driverLng);
+    final hasPickup = OrderLocation.validPoint(pickupLat, pickupLng);
+    final hasDropoff = OrderLocation.validPoint(dropoffLat, dropoffLng);
+    final hasDriver = OrderLocation.validPoint(driverLat, driverLng);
 
     if (hasPickup || hasDropoff || hasDriver) {
       return SimulatedMapView(
         useLiveOsm: true,
+        showMapTiles: false,
         showRoute: hasPickup && hasDropoff,
         showDriver: hasDriver,
         isArrived: trackingStep >= 3,
@@ -52,6 +53,10 @@ class FoodTrackingMap extends StatelessWidget {
         driverLabel: driverMarkerLabel,
       );
     }
+    if (!allowSimulation) {
+      return const ColoredBox(color: Color(0xFFE5EDEB));
+    }
+
     double driverLeftRatio = 0.32;
     double driverTopRatio = 0.50;
 
@@ -75,10 +80,7 @@ class FoodTrackingMap extends StatelessWidget {
           color: const Color(0xFFE5EDEB),
           child: Stack(
             children: [
-              CustomPaint(
-                size: Size(w, h),
-                painter: _FoodMapPainter(),
-              ),
+              CustomPaint(size: Size(w, h), painter: _FoodMapPainter()),
               Positioned(
                 left: w * 0.14,
                 top: h * 0.60,
@@ -97,18 +99,23 @@ class FoodTrackingMap extends StatelessWidget {
                           ),
                         ],
                       ),
-                      child: const Icon(Icons.storefront_rounded,
-                          color: Colors.white, size: 16),
+                      child: const Icon(
+                        Icons.storefront_rounded,
+                        color: Colors.white,
+                        size: 16,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(6),
                         boxShadow: const [
-                          BoxShadow(color: Colors.black12, blurRadius: 4)
+                          BoxShadow(color: Colors.black12, blurRadius: 4),
                         ],
                       ),
                       child: Text(
@@ -143,18 +150,23 @@ class FoodTrackingMap extends StatelessWidget {
                           ),
                         ],
                       ),
-                      child: const Icon(Icons.home_rounded,
-                          color: Colors.white, size: 16),
+                      child: const Icon(
+                        Icons.home_rounded,
+                        color: Colors.white,
+                        size: 16,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(6),
                         boxShadow: const [
-                          BoxShadow(color: Colors.black12, blurRadius: 4)
+                          BoxShadow(color: Colors.black12, blurRadius: 4),
                         ],
                       ),
                       child: Text(
@@ -177,8 +189,10 @@ class FoodTrackingMap extends StatelessWidget {
                 left: w * driverLeftRatio,
                 top: h * driverTopRatio,
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFF17152B),
                     borderRadius: BorderRadius.circular(8),
@@ -193,8 +207,11 @@ class FoodTrackingMap extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.delivery_dining_rounded,
-                          color: Color(0xFFFFD700), size: 15),
+                      const Icon(
+                        Icons.delivery_dining_rounded,
+                        color: Color(0xFFFFD700),
+                        size: 15,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         driverMarkerLabel,
@@ -283,4 +300,3 @@ class _FoodMapPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
-

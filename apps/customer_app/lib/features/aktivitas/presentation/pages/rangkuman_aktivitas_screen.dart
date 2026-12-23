@@ -1,27 +1,34 @@
+import 'package:rideon/core/widgets/order_payment_panel.dart';
+import 'package:rideon/core/widgets/order_rating_section.dart';
+import 'package:rideon/features/flexfood/presentation/modules/tracking/food_tracking_view.dart';
+import 'package:rideon/features/flexride/presentation/pages/flexride_screen.dart';
+import 'package:rideon/features/flexsend/presentation/pages/flexsend_screen.dart';
+import 'package:rideon/features/flexsend/presentation/modules/receipt/send_bill.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../modules/receipt/activity_delivery_details.dart';
 import '../modules/receipt/activity_loyalty_card.dart';
 import '../modules/receipt/activity_payment_details.dart';
-import '../modules/receipt/activity_rating_card.dart';
 
 export '../modules/receipt/activity_delivery_details.dart';
 export '../modules/receipt/activity_loyalty_card.dart';
 export '../modules/receipt/activity_payment_details.dart';
-export '../modules/receipt/activity_rating_card.dart';
 
 class RangkumanAktivitasScreen extends StatefulWidget {
   final Map<String, dynamic> activity;
   final CustomerOrder? order;
+  final int? sessionGeneration;
 
   const RangkumanAktivitasScreen({
     super.key,
     required this.activity,
     this.order,
+    this.sessionGeneration,
   });
 
   @override
@@ -30,11 +37,12 @@ class RangkumanAktivitasScreen extends StatefulWidget {
 }
 
 class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
-  late int _foodRating;
-  late int _driverRating;
-  bool _isSubmittingRating = false;
-  bool _ratingSent = false;
   CustomerOrder? _order;
+  late final int _generation;
+  bool _checking = false;
+  String? _orderError;
+
+  bool get _current => _generation == CustomerApiService().sessionGeneration;
   bool _isStoreFavorite = false;
   String? _storeFavoriteId;
   String? _favoriteLoadedForStoreId;
@@ -56,16 +64,11 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
   @override
   void initState() {
     super.initState();
+    _generation =
+        widget.sessionGeneration ?? CustomerApiService().sessionGeneration;
+    CustomerApiService().sessionChanges.addListener(_sessionChanged);
     _order = widget.order ?? widget.activity['order'] as CustomerOrder?;
-    final existingDriverRating = _order?.ratingDriverScore ?? 0;
-    final existingStoreRating = _order?.ratingStoreScore ?? 0;
-    _foodRating = existingStoreRating > 0
-        ? existingStoreRating
-        : (widget.activity['foodRating'] as int? ?? 5);
-    _driverRating = existingDriverRating > 0
-        ? existingDriverRating
-        : (widget.activity['driverRating'] as int? ?? 5);
-    _ratingSent = existingDriverRating > 0;
+    if (!_current) return;
     if (CustomerApiService.enableLocalFallback) {
       _isStoreFavorite = widget.activity['isFav'] == true;
     } else if (_storeId.isNotEmpty) {
@@ -74,10 +77,29 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
     _refreshOrderDetailIfNeeded();
   }
 
+  void _sessionChanged() {
+    if (!_current) setState(() => _favoriteRequestSeq++);
+  }
+
+  @override
+  void dispose() {
+    CustomerApiService().sessionChanges.removeListener(_sessionChanged);
+    super.dispose();
+  }
+
   @override
   void didUpdateWidget(covariant RangkumanAktivitasScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!_current) return;
     if (oldWidget.order != widget.order) {
+      final incoming = widget.order;
+      if (incoming != null &&
+          _order?.id == incoming.id &&
+          !incoming.supersedes(_order!)) {
+        return;
+      }
+      _checking = false;
+      _orderError = null;
       final prevStoreId = _storeId;
       _order = widget.order ?? widget.activity['order'] as CustomerOrder?;
       if (!CustomerApiService.enableLocalFallback && _storeId != prevStoreId) {
@@ -182,7 +204,8 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
       } else {
         final res = await api.addFavorite(targetType: 'STORE', storeId: sid);
         if (!mounted || seq != _favoriteRequestSeq) return;
-        final rawId = res['id'] ??
+        final rawId =
+            res['id'] ??
             (res['favorite'] is Map ? (res['favorite'] as Map)['id'] : null);
         setState(() {
           _isStoreFavorite = true;
@@ -199,24 +222,64 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
     }
   }
 
-  Future<void> _refreshOrderDetailIfNeeded() async {
-    if (CustomerApiService.enableLocalFallback) return;
+  Future<void> _confirmCancel() async {
+    if (_checking || !_current || _order?.isActive != true) return;
     final id = _orderId;
-    if (id.isEmpty || !CustomerApiService().hasSession) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Batalkan pesanan ini?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Kembali'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Ya, batalkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true &&
+        mounted &&
+        _current &&
+        id == _orderId &&
+        _order?.isActive == true) {
+      await _refreshOrderDetailIfNeeded(cancel: true);
+    }
+  }
+
+  Future<void> _refreshOrderDetailIfNeeded({bool cancel = false}) async {
+    if (CustomerApiService.enableLocalFallback || !_current || _checking) {
+      return;
+    }
+    final id = _orderId;
+    final api = CustomerApiService();
+    if (id.isEmpty || !api.hasSession) return;
+    setState(() {
+      _checking = true;
+      _orderError = null;
+    });
     try {
-      final detailed = await CustomerApiService().getOrder(id);
-      if (!mounted) return;
+      final CustomerOrder detailed;
+      if (cancel) {
+        await api.cancelOrder(id);
+        if (!mounted || !_current || id != _orderId) return;
+        detailed = api.latestOrder(id) ?? await api.getOrder(id);
+      } else {
+        detailed = await api.getOrder(id);
+      }
+      if (!mounted || !_current || id != _orderId) return;
+      if (detailed.customerId.isNotEmpty &&
+          detailed.customerId != api.cachedUserId) {
+        return;
+      }
+      if (_order != null && !detailed.supersedes(_order!)) return;
       final prevStoreId = _storeId;
       final nextStoreId = detailed.storeId.trim();
       setState(() {
         _order = detailed;
-        if (detailed.ratingDriverScore > 0) {
-          _driverRating = detailed.ratingDriverScore;
-          _ratingSent = true;
-        }
-        if (detailed.ratingStoreScore > 0) {
-          _foodRating = detailed.ratingStoreScore;
-        }
         if (nextStoreId != prevStoreId) {
           _isStoreFavorite = false;
           _storeFavoriteId = null;
@@ -228,14 +291,75 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
       if (nextStoreId.isNotEmpty) {
         _loadStoreFavoriteState(nextStoreId);
       }
-    } catch (_) {}
+    } catch (_) {
+      if (!mounted || !_current || id != _orderId) return;
+      final latest = api.latestOrder(id);
+      setState(() {
+        if (latest != null && (_order == null || latest.supersedes(_order!))) {
+          _order = latest;
+        }
+        _orderError = cancel
+            ? 'Pembatalan belum dikonfirmasi. Periksa status pesanan.'
+            : 'Gagal memperbarui status pesanan.';
+      });
+    } finally {
+      if (mounted && _current && id == _orderId) {
+        setState(() => _checking = false);
+      }
+    }
   }
 
-  bool get _canSubmitRating {
-    final st = (_order?.status ?? widget.activity['status'] ?? '')
-        .toString()
-        .toUpperCase();
-    return st == 'COMPLETED' || st == 'DELIVERED';
+  bool _canTrack(CustomerOrder order) =>
+      order.isActive &&
+      order.status != 'CREATED' &&
+      order.status != 'DELIVERED' &&
+      const {
+        'FLEX_FOOD',
+        'RIDE_MOBIL',
+        'RIDE_MOTOR',
+        'FLEX_SEND',
+      }.contains(order.serviceType);
+
+  Future<void> _resumeTracking() async {
+    if (_checking || !_current) return;
+    final id = _orderId;
+    await _refreshOrderDetailIfNeeded();
+    final order = _order;
+    if (!mounted ||
+        !_current ||
+        _orderError != null ||
+        order == null ||
+        order.id != id ||
+        order.customerId != CustomerApiService().cachedUserId ||
+        !_canTrack(order)) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) {
+          if (order.serviceType == 'FLEX_FOOD') {
+            void leave() => Navigator.of(context).maybePop();
+            return FoodTrackingView(
+              orderId: order.id,
+              key: ValueKey(order.id),
+              onBack: leave,
+              onFinish: leave,
+              restaurantName: order.storeName.isEmpty
+                  ? 'Restoran'
+                  : order.storeName,
+              items: order.items,
+              totalPrice: order.totalCustomerPay,
+              deliveryAddress: order.dropoffAddress,
+            );
+          }
+          if (order.serviceType == 'FLEX_SEND') {
+            return FlexSendScreen(resumedOrder: order);
+          }
+          return FlexRideScreen(resumedOrder: order);
+        },
+      ),
+    );
+    if (mounted && _current) await _refreshOrderDetailIfNeeded();
   }
 
   String _statusSubtitle(String service) {
@@ -243,13 +367,20 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
         .toString()
         .toUpperCase();
     switch (st) {
-      case 'COMPLETED':
       case 'DELIVERED':
+        return 'Sudah diantar, menunggu penyelesaian';
+      case 'COMPLETED':
         if (service == 'FlexFood') return 'Makanan sudah diantar';
         if (service == 'FlexSend') return 'Titip belanja selesai';
         return 'Perjalanan selesai';
       case 'CANCELLED':
         return 'Pesanan dibatalkan';
+      case 'EXPIRED':
+        return 'Pesanan kedaluwarsa';
+      case 'REJECTED':
+        return 'Pesanan ditolak';
+      case 'FAILED':
+        return 'Pesanan gagal';
       case 'CREATED':
         return 'Menunggu pembayaran / konfirmasi';
       case 'WAITING_STORE_CONFIRM':
@@ -257,17 +388,17 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
       case 'STORE_PREPARING':
         return 'Restoran sedang menyiapkan pesanan';
       case 'SEARCHING_DRIVER':
-        return 'Mencari mitra driver terdekat';
+        return 'Mencari mitra driver';
       case 'DRIVER_ASSIGNED':
         return 'Driver ditemukan & menuju lokasi';
       case 'DRIVER_AT_PICKUP':
         return service == 'FlexSend'
             ? 'Driver sedang membelanjakan pesanan'
             : (service == 'FlexFood'
-                ? 'Driver sudah di restoran'
-                : 'Driver tiba di titik jemput');
+                  ? 'Driver sudah di restoran'
+                  : 'Driver tiba di titik jemput');
       case 'TALANGAN_CLAIMED':
-        return 'Nota belanja tercatat & siap diantar';
+        return 'Klaim talangan tercatat';
       case 'IN_TRANSIT':
       case 'ON_WAY':
       case 'DELIVERING':
@@ -279,18 +410,26 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
       case 'SHOPPING':
         return 'Sedang dalam proses';
       default:
-        return st.isEmpty
-            ? (service == 'FlexFood'
-                ? 'Makanan sudah diantar'
-                : (service == 'FlexSend'
-                    ? 'Titip belanja selesai'
-                    : 'Perjalanan selesai'))
-            : 'Sedang dalam proses ($st)';
+        return st.isEmpty ? 'Status belum tersedia' : st;
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final isPreview = CustomerApiService.enableLocalFallback;
+    final snapshot = _order;
+    if (!_current ||
+        (!isPreview &&
+            (!CustomerApiService().hasSession ||
+                (snapshot != null &&
+                    snapshot.customerId.isNotEmpty &&
+                    snapshot.customerId !=
+                        CustomerApiService().cachedUserId)))) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('Sesi telah berubah. Masuk kembali.')),
+      );
+    }
     return Scaffold(
       backgroundColor: Colors.white,
       body: Column(
@@ -310,9 +449,7 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
               ),
-              borderRadius: BorderRadius.vertical(
-                bottom: Radius.circular(28),
-              ),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
               boxShadow: [
                 BoxShadow(
                   color: Color(0x18000000),
@@ -386,8 +523,10 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
           // Scrollable Receipt Content
           Expanded(
             child: SingleChildScrollView(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 16.0,
+                vertical: 16.0,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -463,11 +602,13 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                                 GestureDetector(
                                   onTap: () {
                                     Clipboard.setData(
-                                        ClipboardData(text: _orderCode));
+                                      ClipboardData(text: _orderCode),
+                                    );
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
                                         content: Text(
-                                            'ID Transaksi berhasil disalin!'),
+                                          'ID Transaksi berhasil disalin!',
+                                        ),
                                         duration: Duration(seconds: 1),
                                       ),
                                     );
@@ -487,78 +628,66 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                   ),
                   const SizedBox(height: 18),
 
-                  // Rating Card
-                  ActivityRatingCard(
-                    foodRating: _foodRating,
-                    driverRating: _driverRating,
-                    driverName: (_order?.driverName.isNotEmpty ?? false)
-                        ? _order!.driverName
-                        : (widget.activity['driver'] as String? ??
-                            'Mitra Driver RideOn'),
-                    driverAvatarUrl: (_order?.driverAvatarUrl.isNotEmpty ?? false)
-                        ? _order!.driverAvatarUrl
-                        : widget.activity['driverAvatarUrl'] as String?,
-                    vehicleInfo: _buildVehicleInfo(),
-                    serviceType: widget.activity['service'] as String? ??
-                        'FlexRide',
-                    isReadOnly: _orderId.isEmpty || _ratingSent || !_canSubmitRating,
-                    onFoodRatingChanged: (v) => setState(() => _foodRating = v),
-                    onDriverRatingChanged: (v) =>
-                        setState(() => _driverRating = v),
-                  ),
-                  if (_orderId.isNotEmpty &&
-                      !_ratingSent &&
-                      _canSubmitRating &&
-                      CustomerApiService().hasSession &&
-                      !CustomerApiService.enableLocalFallback) ...[
-                    const SizedBox(height: 10),
-                    ElevatedButton.icon(
-                      key: const ValueKey('btn_submit_activity_rating'),
-                      onPressed: _isSubmittingRating
-                          ? null
-                          : () async {
-                              setState(() => _isSubmittingRating = true);
-                              final isFood = (widget.activity['service'] ?? '')
-                                  .toString()
-                                  .toLowerCase()
-                                  .contains('food');
-                              try {
-                                await CustomerApiService().submitRating(
-                                  _orderId,
-                                  driverScore: _driverRating,
-                                  storeScore: isFood ? _foodRating : null,
-                                );
-                                if (!context.mounted) return;
-                                setState(() {
-                                  _ratingSent = true;
-                                  _isSubmittingRating = false;
-                                });
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Rating berhasil dikirim!'),
-                                  ),
-                                );
-                              } catch (e) {
-                                if (!context.mounted) return;
-                                setState(() => _isSubmittingRating = false);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text('Gagal kirim rating: $e'),
-                                  ),
-                                );
-                              }
-                            },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF6B48FC),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                  if (!isPreview && _orderId.isNotEmpty) ...[
+                    if (_orderError != null) Text(_orderError!),
+                    if (_checking) const LinearProgressIndicator(),
+                    if (snapshot == null ||
+                        snapshot.isActive ||
+                        _orderError != null)
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          if (snapshot != null && _canTrack(snapshot))
+                            FilledButton.tonalIcon(
+                              onPressed: _checking ? null : _resumeTracking,
+                              icon: const Icon(Icons.location_searching),
+                              label: const Text('Lanjutkan pelacakan'),
+                            ),
+                          TextButton.icon(
+                            onPressed: _checking
+                                ? null
+                                : _refreshOrderDetailIfNeeded,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Perbarui status'),
+                          ),
+                          if (snapshot?.isActive == true)
+                            TextButton(
+                              onPressed: _checking ? null : _confirmCancel,
+                              child: const Text('Batalkan pesanan'),
+                            ),
+                        ],
                       ),
-                      icon: const Icon(Icons.star_rounded, size: 18),
-                      label: Text(
-                        _isSubmittingRating ? 'Mengirim...' : 'Kirim Rating',
+                  ],
+                  if (snapshot != null) ...[
+                    if (DateTime.tryParse(snapshot.completedAt)?.toLocal()
+                        case final completed?)
+                      Text(
+                        'Selesai: ${MaterialLocalizations.of(context).formatMediumDate(completed)}, ${TimeOfDay.fromDateTime(completed).format(context)}',
                       ),
+                    if (snapshot.serviceType == 'FLEX_FOOD')
+                      Text(
+                        snapshot.storeName.isEmpty
+                            ? 'Nama restoran saat transaksi tidak tercatat'
+                            : snapshot.storeName,
+                      ),
+                    if (snapshot.driverId.isNotEmpty ||
+                        snapshot.driverName.isNotEmpty)
+                      Text(
+                        snapshot.driverName.isEmpty
+                            ? 'Nama driver saat transaksi tidak tercatat'
+                            : 'Driver: ${snapshot.driverName}',
+                      ),
+                    if (snapshot.driverPlate.isNotEmpty ||
+                        snapshot.driverVehicleBrand.isNotEmpty)
+                      Text(_buildVehicleInfo()),
+                    if (snapshot.ratingSource == 'LEGACY' &&
+                        snapshot.status == 'COMPLETED')
+                      const Text(
+                        'Ulasan arsip. Tidak dihitung dalam rata-rata terverifikasi.',
+                      ),
+                    OrderRatingSection(
+                      order: snapshot,
+                      onSaved: _refreshOrderDetailIfNeeded,
                     ),
                   ],
                   const SizedBox(height: 18),
@@ -570,34 +699,59 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
 
                   // Detail Pengantaran
                   ActivityDeliveryDetails(
-                    pickupLabel:
-                        (widget.activity['service'] == 'FlexFood')
-                            ? 'Alamat restoran'
-                            : 'Titik penjemputan',
-                    dropoffLabel:
-                        (widget.activity['service'] == 'FlexRide')
-                            ? 'Tujuan perjalanan'
-                            : 'Alamat pengiriman',
+                    pickupLabel: (widget.activity['service'] == 'FlexFood')
+                        ? 'Alamat restoran'
+                        : 'Titik penjemputan',
+                    dropoffLabel: (widget.activity['service'] == 'FlexRide')
+                        ? 'Tujuan perjalanan'
+                        : 'Alamat pengiriman',
                     restaurantAddress:
                         (_order?.pickupAddress.isNotEmpty ?? false)
-                            ? _order!.pickupAddress
-                            : (widget.activity['pickup'] as String? ??
-                                widget.activity['title'] as String? ??
-                                'Lokasi Penjemputan'),
+                        ? _order!.pickupAddress
+                        : (isPreview
+                              ? (widget.activity['pickup'] ??
+                                        widget.activity['title'] ??
+                                        'Lokasi Penjemputan')
+                                    .toString()
+                              : 'Alamat tidak tercatat'),
                     destinationAddress:
                         (_order?.dropoffAddress.isNotEmpty ?? false)
-                            ? _order!.dropoffAddress
-                            : (widget.activity['destination'] as String? ??
-                                'Alamat Pengantaran'),
+                        ? _order!.dropoffAddress
+                        : (isPreview
+                              ? (widget.activity['destination'] ??
+                                        'Alamat Pengantaran')
+                                    .toString()
+                              : 'Alamat tidak tercatat'),
                     distanceKm: _order?.distanceKm,
                   ),
                   const Divider(height: 32, color: Color(0xFFE2E8F0)),
 
-                  // Pembelian & Pembayaran
+                  if (snapshot != null && snapshot.serviceType == 'FLEX_SEND')
+                    SendBill(
+                      order: snapshot,
+                      refresh: _refreshOrderDetailIfNeeded,
+                    ),
+                  if (snapshot != null &&
+                      snapshot.paymentMethod == 'QRIS' &&
+                      snapshot.isActive &&
+                      snapshot.serviceType != 'FLEX_SEND' &&
+                      snapshot.paymentStatus != 'PAID')
+                    OrderPaymentPanel(
+                      key: ValueKey((
+                        snapshot.id,
+                        snapshot.orderVersion,
+                        snapshot.totalCustomerPay,
+                        snapshot.status,
+                        snapshot.paymentStatus,
+                      )),
+                      bill: snapshot,
+                      service: snapshot.serviceType,
+                      onBillChanged: (_) => _refreshOrderDetailIfNeeded(),
+                    ),
                   ActivityPaymentDetails(
-                    paymentMethod: widget.activity['metode'] as String? ??
-                        'Bayar Pakai Cash',
-                    order: _order,
+                    paymentMethod: (widget.activity['metode'] ?? '').toString(),
+                    order: snapshot,
+                    showBreakdown: snapshot?.serviceType != 'FLEX_SEND',
                   ),
                 ],
               ),

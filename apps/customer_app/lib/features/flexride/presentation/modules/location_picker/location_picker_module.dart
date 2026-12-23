@@ -1,12 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:geocoding/geocoding.dart';
-import 'package:geolocator/geolocator.dart';
+import "package:rideon/core/models/order_location.dart";
+import "package:rideon/core/widgets/order_pin_sheet.dart";
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
+
 import 'location_picker_inputs_card.dart';
 import 'location_picker_results_list.dart';
 
@@ -14,7 +15,10 @@ class LocationPickerModule extends StatefulWidget {
   final TextEditingController pickupController;
   final TextEditingController destinationController;
   final Function(String address) onSelectSavedAddress;
-  final VoidCallback onPickViaMap;
+  final VoidCallback? onPickViaMap;
+  final OrderLocation? pickup;
+  final OrderLocation? destination;
+  final void Function(bool pickup, OrderLocation selection)? onPinSelected;
   final VoidCallback onProceedToVehicles;
   final OsmNominatimService? nominatimService;
   final void Function({
@@ -22,14 +26,18 @@ class LocationPickerModule extends StatefulWidget {
     required String address,
     double? lat,
     double? lng,
-  })? onPlaceCoordinatesSelected;
+  })?
+  onPlaceCoordinatesSelected;
 
   const LocationPickerModule({
     super.key,
     required this.pickupController,
     required this.destinationController,
     required this.onSelectSavedAddress,
-    required this.onPickViaMap,
+    this.onPickViaMap,
+    this.pickup,
+    this.destination,
+    this.onPinSelected,
     required this.onProceedToVehicles,
     this.nominatimService,
     this.onPlaceCoordinatesSelected,
@@ -54,7 +62,9 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
   String _lastOsmQuery = '';
   List<OsmPlaceResult> _osmResults = const [];
   List<Map<String, dynamic>> _savedApiAddresses = const [];
-  LatLng? _userLatLng;
+  OrderLocation? _gps;
+  LatLng? get _userLatLng =>
+      _gps?.matches(_gps!.address) == true ? _gps!.pin : null;
 
   static const List<Map<String, dynamic>> savedAddresses = [
     {
@@ -83,10 +93,18 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
   @override
   void initState() {
     super.initState();
+    CustomerApiService().sessionChanges.addListener(_onSessionChanged);
     _pickupFocusNode.addListener(_onFocusChanged);
     _destinationFocusNode.addListener(_onFocusChanged);
     widget.pickupController.addListener(_onTextChanged);
     widget.destinationController.addListener(_onTextChanged);
+    _loadInitialContext();
+  }
+
+  void _onSessionChanged() {
+    _gps = null;
+    _savedApiAddresses = const [];
+    _scheduleOsmSearch('');
     _loadInitialContext();
   }
 
@@ -95,9 +113,6 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
       if (!mounted) return;
       setState(() => _savedApiAddresses = saved);
     });
-    final pos = await OsmNominatimService.requestAndGetUserPosition();
-    if (!mounted || pos == null) return;
-    setState(() => _userLatLng = pos);
   }
 
   void _onFocusChanged() {
@@ -106,18 +121,17 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
       _isSearchingPickup = _pickupFocusNode.hasFocus;
       _isSearchingDestination = _destinationFocusNode.hasFocus;
     });
-    final activeQuery = _activeQuery;
-    if (activeQuery.length >= 2 && activeQuery != _lastOsmQuery) {
-      _scheduleOsmSearch(activeQuery);
-    }
+    _scheduleOsmSearch('');
   }
 
   void _onTextChanged() {
+    // Controllers also notify for saved pins, GPS labels and cursor movement.
+    // Only a user edit (TextField.onChanged) should dispatch a place query.
     if (!mounted) return;
-    setState(() {});
-    final activeQuery = _activeQuery;
-    if (activeQuery != _lastOsmQuery) {
-      _scheduleOsmSearch(activeQuery);
+    if (_lastOsmQuery.isNotEmpty && _lastOsmQuery != _activeQuery) {
+      _scheduleOsmSearch('');
+    } else {
+      setState(() {});
     }
   }
 
@@ -129,13 +143,14 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
     return '';
   }
 
-  void _scheduleOsmSearch(String query) {
+  void _scheduleOsmSearch(String raw) {
+    final query = raw.trim();
+    _lastOsmQuery = query;
     _debounceTimer?.cancel();
     final gen = ++_searchGeneration;
 
-    if (query.length < 2) {
+    if (query.length < 2 || !_nominatim.available) {
       setState(() {
-        _lastOsmQuery = query;
         _isLoadingOsm = false;
         _osmResults = const [];
       });
@@ -143,99 +158,65 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
     }
 
     setState(() {
-      _lastOsmQuery = query;
       _isLoadingOsm = true;
+      _osmResults = const [];
     });
 
     _debounceTimer = Timer(const Duration(milliseconds: 450), () async {
-      final results = await _nominatim.searchPlaces(
-        query,
-        nearLat: _userLatLng?.latitude,
-        nearLng: _userLatLng?.longitude,
-        limit: 6,
-      );
-      if (!mounted || gen != _searchGeneration) return;
-      setState(() {
-        _isLoadingOsm = false;
-        _osmResults = results;
-      });
+      try {
+        final results = await _nominatim.searchPlaces(query, limit: 6);
+        if (!mounted || gen != _searchGeneration) return;
+        final allowed =
+            _gps != null && await OsmNominatimService.hasGpsAccess();
+        if (!mounted || gen != _searchGeneration) return;
+        setState(() {
+          if (!allowed) _gps = null;
+          final origin = _userLatLng;
+          _isLoadingOsm = false;
+          _osmResults = OsmNominatimService.withDistances(
+            results,
+            origin?.latitude,
+            origin?.longitude,
+          );
+        });
+      } catch (_) {
+        if (!mounted || gen != _searchGeneration) return;
+        setState(() {
+          _isLoadingOsm = false;
+          _osmResults = const [];
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Pencarian tempat gagal. Coba lagi atau tentukan pin.',
+            ),
+          ),
+        );
+      }
     });
   }
 
-  Future<void> _fillPickupFromGps() async {
+  Future<void> _confirmPin(bool pickup, {bool locate = false}) async {
+    if (_isLoadingGps) return;
+    final controller = pickup
+        ? widget.pickupController
+        : widget.destinationController;
+    final text = controller.text;
+    FocusScope.of(context).unfocus();
     setState(() => _isLoadingGps = true);
-    try {
-      final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Layanan GPS perangkat belum aktif.')),
-        );
-        return;
-      }
-
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Izin akses lokasi ditolak.')),
-        );
-        return;
-      }
-
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 8),
-        ),
-      );
-      _userLatLng = LatLng(position.latitude, position.longitude);
-
-      String detectedAddress =
-          'Koordinat ${position.latitude.toStringAsFixed(5)}, ${position.longitude.toStringAsFixed(5)}';
-      try {
-        final placemarks = await Geocoding().placemarkFromCoordinates(
-          position.latitude,
-          position.longitude,
-        );
-        if (placemarks.isNotEmpty) {
-          final p = placemarks.first;
-          final parts = <String>[
-            if ((p.street ?? '').isNotEmpty && !p.street!.contains('+'))
-              p.street!,
-            if ((p.subLocality ?? '').isNotEmpty) p.subLocality!,
-            if ((p.locality ?? '').isNotEmpty) p.locality!,
-            if ((p.subAdministrativeArea ?? '').isNotEmpty)
-              p.subAdministrativeArea!,
-          ];
-          if (parts.isNotEmpty) {
-            detectedAddress = parts.toSet().join(', ');
-          }
-        }
-      } catch (_) {}
-
-      if (!mounted) return;
-      widget.pickupController.text = detectedAddress;
-      widget.onPlaceCoordinatesSelected?.call(
-        isPickup: true,
-        address: detectedAddress,
-        lat: position.latitude,
-        lng: position.longitude,
-      );
-      _pickupFocusNode.unfocus();
-      setState(() => _isSearchingPickup = false);
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal membaca GPS: $e')),
-      );
-    } finally {
-      if (mounted) setState(() => _isLoadingGps = false);
-    }
+    final selection = await showOrderPinSheet(
+      context,
+      title: pickup ? "Pin jemput" : "Pin tujuan",
+      address: text,
+      initial: pickup ? widget.pickup : widget.destination,
+      locate: locate,
+    );
+    if (!mounted) return;
+    setState(() => _isLoadingGps = false);
+    if (selection == null || controller.text != text) return;
+    _gps = selection.source == PinSource.gps ? selection : null;
+    controller.text = selection.address;
+    widget.onPinSelected?.call(pickup, selection);
   }
 
   List<Map<String, dynamic>> _matchingSavedAddresses(String query) {
@@ -277,34 +258,32 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
     return _savedApiAddresses
         .where((a) => (a['address'] ?? '').toString().trim().isNotEmpty)
         .map((a) {
-      final label = (a['label'] ?? 'Alamat Tersimpan').toString().trim();
-      final address = (a['address'] ?? '').toString().trim();
-      final lat = (a['lat'] as num?)?.toDouble();
-      final lng = (a['lng'] as num?)?.toDouble();
-      String distLabel = '';
-      if (_userLatLng != null &&
-          lat != null &&
-          lng != null &&
-          (lat != 0 || lng != 0)) {
-        final km = distCalc.as(
-          LengthUnit.Kilometer,
-          _userLatLng!,
-          LatLng(lat, lng),
-        );
-        distLabel = km < 1.0
-            ? '${(km * 1000).round()} m'
-            : '${km.toStringAsFixed(1)} km';
-      }
-      return <String, dynamic>{
-        'label': label.isNotEmpty ? label : 'Alamat Tersimpan',
-        'addr': address,
-        'dist': distLabel,
-        'lat': lat,
-        'lng': lng,
-        'asset': _assetForLabel(label),
-        'icon': _iconForLabel(label),
-      };
-    }).toList();
+          final label = (a['label'] ?? 'Alamat Tersimpan').toString().trim();
+          final address = (a['address'] ?? '').toString().trim();
+          final lat = (a['lat'] as num?)?.toDouble();
+          final lng = (a['lng'] as num?)?.toDouble();
+          String distLabel = '';
+          if (_userLatLng != null && OrderLocation.validPoint(lat, lng)) {
+            final km = distCalc.as(
+              LengthUnit.Kilometer,
+              _userLatLng!,
+              LatLng(lat!, lng!),
+            );
+            distLabel = km < 1.0
+                ? '${(km * 1000).round()} m'
+                : '${km.toStringAsFixed(1)} km';
+          }
+          return <String, dynamic>{
+            'label': label.isNotEmpty ? label : 'Alamat Tersimpan',
+            'addr': address,
+            'dist': distLabel,
+            'lat': lat,
+            'lng': lng,
+            'asset': _assetForLabel(label),
+            'icon': _iconForLabel(label),
+          };
+        })
+        .toList();
   }
 
   String _assetForLabel(String label) {
@@ -334,6 +313,7 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
   @override
   void dispose() {
     _debounceTimer?.cancel();
+    CustomerApiService().sessionChanges.removeListener(_onSessionChanged);
     _pickupFocusNode.removeListener(_onFocusChanged);
     _destinationFocusNode.removeListener(_onFocusChanged);
     widget.pickupController.removeListener(_onTextChanged);
@@ -345,8 +325,12 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
 
   @override
   Widget build(BuildContext context) {
-    final bool isReady = widget.pickupController.text.trim().isNotEmpty &&
-        widget.destinationController.text.trim().isNotEmpty;
+    final bool isReady = CustomerApiService.enableLocalFallback
+        ? widget.pickupController.text.trim().isNotEmpty &&
+              widget.destinationController.text.trim().isNotEmpty
+        : widget.pickup?.matches(widget.pickupController.text) == true &&
+              widget.destination?.matches(widget.destinationController.text) ==
+                  true;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
@@ -360,10 +344,15 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
             pickupFocusNode: _pickupFocusNode,
             destinationFocusNode: _destinationFocusNode,
             isLoadingGps: _isLoadingGps,
-            isSearchingDestination: _isSearchingDestination,
-            onFillPickupFromGps: _fillPickupFromGps,
-            onPickViaMap: widget.onPickViaMap,
+            onQueryChanged: _scheduleOsmSearch,
+            onPickPickupPin: () => _confirmPin(true),
+            onFillPickupFromGps: () => _confirmPin(true, locate: true),
+            onPickViaMap: widget.onPickViaMap ?? () => _confirmPin(false),
           ),
+          if (!isReady && !CustomerApiService.enableLocalFallback)
+            const Text(
+              "Pilih alamat tersimpan atau konfirmasi kedua pin untuk melihat tarif.",
+            ),
           const SizedBox(height: 16),
           if ((_isSearchingPickup || _isSearchingDestination) &&
               _activeQuery.isNotEmpty)
@@ -375,6 +364,11 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
               osmResults: _osmResults,
               onApplyChoice: (value, {lat, lng}) {
                 final isPickup = _isSearchingPickup;
+                (isPickup
+                            ? widget.pickupController
+                            : widget.destinationController)
+                        .text =
+                    value;
                 widget.onPlaceCoordinatesSelected?.call(
                   isPickup: isPickup,
                   address: value,
@@ -382,11 +376,9 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
                   lng: lng,
                 );
                 if (isPickup) {
-                  widget.pickupController.text = value;
                   _pickupFocusNode.unfocus();
                   setState(() => _isSearchingPickup = false);
                 } else {
-                  widget.destinationController.text = value;
                   _destinationFocusNode.unfocus();
                   setState(() => _isSearchingDestination = false);
                 }
@@ -405,10 +397,16 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
             LocationPickerSavedAddressesList(
               displayAddresses: _buildDisplayAddresses(),
               onSelectAddress: (addrText, lat, lng) {
-                widget.pickupController.text = addrText;
-                widget.onSelectSavedAddress(addrText);
+                final pickup = !_isSearchingDestination;
+                (pickup
+                            ? widget.pickupController
+                            : widget.destinationController)
+                        .text =
+                    addrText;
+                if (pickup) widget.onSelectSavedAddress(addrText);
+                FocusScope.of(context).unfocus();
                 widget.onPlaceCoordinatesSelected?.call(
-                  isPickup: true,
+                  isPickup: pickup,
                   address: addrText,
                   lat: lat,
                   lng: lng,

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/widgets/adaptive_scroll_text.dart';
 
 class CheckoutAddressCard extends StatelessWidget {
@@ -92,25 +92,17 @@ class CheckoutAddressCard extends StatelessWidget {
 
 class CheckoutOrderSummaryCard extends StatelessWidget {
   final String restaurantName;
-  final int cartQuantity;
-  final String foodTitle;
-  final int subtotalPrice;
-  final String customizationSummary;
-  final int spicyLevel;
-  final bool extraEgg;
-  final String kitchenNotes;
-  final VoidCallback onAddMoreItems;
+  final List<CustomerOrderItem> items;
+  final String Function(String id) variantTitle;
+  final void Function(int index, int qty)? onQuantity;
+  final VoidCallback? onAddMoreItems;
 
   const CheckoutOrderSummaryCard({
     super.key,
     required this.restaurantName,
-    required this.cartQuantity,
-    required this.foodTitle,
-    required this.subtotalPrice,
-    required this.customizationSummary,
-    required this.spicyLevel,
-    required this.extraEgg,
-    required this.kitchenNotes,
+    required this.items,
+    required this.variantTitle,
+    this.onQuantity,
     required this.onAddMoreItems,
   });
 
@@ -148,88 +140,96 @@ class CheckoutOrderSummaryCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  '${cartQuantity}x $foodTitle',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          for (final (index, item) in items.indexed) ...[
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    '${item.qty}x ${item.itemName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF17152B),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Rp ${item.effectiveSubtotal}',
                   style: GoogleFonts.poppins(
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     color: const Color(0xFF17152B),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Rp $subtotalPrice',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF17152B),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          if (customizationSummary.trim().isNotEmpty)
-            Text(
-              customizationSummary.trim(),
-              style: GoogleFonts.roboto(
-                fontSize: 10.5,
-                color: const Color(0xFF6B6680),
-              ),
-            )
-          else if (CustomerApiService.enableLocalFallback)
-            Text(
-              'Level $spicyLevel ${extraEgg ? 'Ekstra Telur, ' : ''}Catatan: $kitchenNotes',
-              style: GoogleFonts.roboto(
-                fontSize: 10.5,
-                color: const Color(0xFF6B6680),
-              ),
-            )
-          else if (kitchenNotes.trim().isNotEmpty)
-            Text(
-              'Catatan: ${kitchenNotes.trim()}',
-              style: GoogleFonts.roboto(
-                fontSize: 10.5,
-                color: const Color(0xFF6B6680),
-              ),
+              ],
             ),
-          const SizedBox(height: 12),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onAddMoreItems,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2.0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+            const SizedBox(height: 3),
+            if (item.variant.isNotEmpty)
+              Text('${variantTitle(item.menuId)}: ${item.variant}'),
+            if (item.addons.isNotEmpty)
+              Text('Tambahan: ${item.addons.join(', ')}'),
+            if (item.notes.isNotEmpty) Text('Catatan dapur: ${item.notes}'),
+            if (onQuantity != null)
+              Row(
                 children: [
-                  const Icon(
-                    Icons.add_circle_outline_rounded,
-                    size: 15,
-                    color: Color(0xFF6B48FC),
+                  IconButton(
+                    tooltip: 'Kurangi ${item.itemName}',
+                    onPressed: item.qty > 1
+                        ? () => onQuantity!(index, item.qty - 1)
+                        : null,
+                    icon: const Icon(Icons.remove),
                   ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      'Tambah menu lain dari restoran ini',
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.roboto(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF6B48FC),
-                      ),
-                    ),
+                  Text('${item.qty}'),
+                  IconButton(
+                    tooltip: 'Tambah ${item.itemName}',
+                    onPressed: () => onQuantity!(index, item.qty + 1),
+                    icon: const Icon(Icons.add),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Hapus ${item.itemName}',
+                    onPressed: () => onQuantity!(index, 0),
+                    icon: const Icon(Icons.delete_outline),
                   ),
                 ],
               ),
+          ],
+          const SizedBox(height: 12),
+          if (onAddMoreItems != null)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onAddMoreItems,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2.0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.add_circle_outline_rounded,
+                      size: 15,
+                      color: Color(0xFF6B48FC),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Tambah menu lain dari restoran ini',
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.roboto(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF6B48FC),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -361,4 +361,3 @@ class CheckoutPriceBreakdownCard extends StatelessWidget {
     );
   }
 }
-

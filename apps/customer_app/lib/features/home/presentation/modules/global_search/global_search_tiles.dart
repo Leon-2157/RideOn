@@ -85,10 +85,8 @@ class GlobalSearchTiles {
         child: Image.asset(
           service.iconAsset,
           fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => const Icon(
-            Icons.apps_rounded,
-            color: Color(0xFF6B48FC),
-          ),
+          errorBuilder: (_, _, _) =>
+              const Icon(Icons.apps_rounded, color: Color(0xFF6B48FC)),
         ),
       ),
       title: service.title,
@@ -116,7 +114,7 @@ class GlobalSearchTiles {
       ),
       title: (food['title'] ?? '').toString(),
       subtitle: '${food['resto'] ?? ''} • ${food['price'] ?? ''}',
-      badge: 'FlexFood',
+      badge: food['unavailable'] == true ? 'Tidak tersedia' : 'FlexFood',
       onTap: onTap,
     );
   }
@@ -347,4 +345,3 @@ class GlobalSearchTiles {
     );
   }
 }
-

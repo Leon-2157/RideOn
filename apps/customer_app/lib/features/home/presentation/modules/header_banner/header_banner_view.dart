@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:rideon/core/constants/app_assets.dart';
+import 'package:rideon/core/widgets/catalog_load_error.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/rideon_network_image.dart';
 import 'package:rideon/core/widgets/user_avatar.dart';
 import 'package:rideon/features/home/presentation/modules/services_header/services_header_section.dart';
+
 import 'header_banner_logic.dart';
 import 'search_bar_widget.dart';
 
@@ -16,7 +19,7 @@ export 'search_bar_widget.dart';
 /// - Gradasi transisi lembut di ujung bawah banner (y=235..259) menyatu ke latar putih
 /// - Floating service buttons (FlexRide, FlexFood, FlexSend pada y=219px)
 /// - Top bar (Search bar + Avatar profil / Tombol Login)
-class HeaderBannerView extends StatelessWidget {
+class HeaderBannerView extends StatefulWidget {
   final bool isLoggedIn;
   final String? userName;
   final String? photoUrl;
@@ -39,11 +42,45 @@ class HeaderBannerView extends StatelessWidget {
   });
 
   @override
+  State<HeaderBannerView> createState() => _HeaderBannerViewState();
+}
+
+class _HeaderBannerViewState extends State<HeaderBannerView>
+    with WidgetsBindingObserver {
+  late Future<String> _bannerUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _bannerUrl = _loadBanner();
+  }
+
+  Future<String> _loadBanner() => CustomerApiService.enableLocalFallback
+      ? Future.value('')
+      : CustomerApiService().getHomeBannerUrl();
+
+  void _refreshBanner() => setState(() => _bannerUrl = _loadBanner());
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshBanner();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final effectivePhotoUrl =
-        HeaderBannerLogic.resolvePhotoUrl(explicitUrl: photoUrl);
+    final effectivePhotoUrl = HeaderBannerLogic.resolvePhotoUrl(
+      explicitUrl: widget.photoUrl,
+    );
     final effectiveUserName =
-        HeaderBannerLogic.resolveUserName(explicitName: userName) ?? 'User';
+        HeaderBannerLogic.resolveUserName(explicitName: widget.userName) ??
+        'User';
 
     return SizedBox(
       height: 304,
@@ -56,12 +93,35 @@ class HeaderBannerView extends StatelessWidget {
             left: 0,
             right: 0,
             height: 259,
-            child: Image.asset(
-              AppAssets.bannerHeader,
-              width: double.infinity,
-              height: 259,
-              fit: BoxFit.cover,
-              alignment: Alignment.topCenter,
+            child: FutureBuilder<String>(
+              future: _bannerUrl,
+              builder: (_, snapshot) {
+                final url = snapshot.data ?? '';
+                Widget surface({Widget? child}) => ColoredBox(
+                  color: const Color(0xFFEDE6FF),
+                  child: Center(child: child),
+                );
+                Widget retry(String message) => surface(
+                  child: CatalogLoadError(
+                    message: message,
+                    onRetry: _refreshBanner,
+                  ),
+                );
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return surface(
+                    child: const CircularProgressIndicator(strokeWidth: 2),
+                  );
+                }
+                if (snapshot.hasError) return retry('Banner gagal dimuat.');
+                if (url.isEmpty) return surface();
+                return RideOnNetworkImage(
+                  imageUrl: url,
+                  width: double.infinity,
+                  height: 259,
+                  alignment: Alignment.topCenter,
+                  fallback: retry('Gambar banner tidak tersedia.'),
+                );
+              },
             ),
           ),
 
@@ -113,8 +173,8 @@ class HeaderBannerView extends StatelessWidget {
             right: 0,
             top: 219,
             child: ServicesHeaderSection(
-              initialSelectedIndex: activeServiceIndex,
-              onServiceTap: onServiceTap,
+              initialSelectedIndex: widget.activeServiceIndex,
+              onServiceTap: widget.onServiceTap,
             ),
           ),
 
@@ -126,21 +186,23 @@ class HeaderBannerView extends StatelessWidget {
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
                 child: Row(
                   children: [
                     Expanded(
                       child: HomeSearchBar(
                         key: const Key('home_search_bar'),
-                        onTap: onSearchTap,
+                        onTap: widget.onSearchTap,
                       ),
                     ),
                     const SizedBox(width: 12),
-                    if (isLoggedIn)
+                    if (widget.isLoggedIn)
                       GestureDetector(
                         key: const Key('home_avatar_btn'),
-                        onTap: onProfileTap,
+                        onTap: widget.onProfileTap,
                         child: UserAvatar(
                           photoUrl: effectivePhotoUrl,
                           name: effectiveUserName,
@@ -159,10 +221,12 @@ class HeaderBannerView extends StatelessWidget {
                     else
                       GestureDetector(
                         key: const Key('home_login_btn'),
-                        onTap: onLoginTap,
+                        onTap: widget.onLoginTap,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 8),
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(20),

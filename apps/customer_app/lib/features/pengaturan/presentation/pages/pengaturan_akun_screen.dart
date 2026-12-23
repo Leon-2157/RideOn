@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import '../modules/shared/settings_session.dart';
+
 import 'package:rideon/core/services/customer_api_service.dart';
 
 import 'ubah_profil_screen.dart';
@@ -10,12 +11,12 @@ import 'alamat_email_screen.dart';
 import 'keamanan_akun_screen.dart';
 import 'lokasi_anda_screen.dart';
 import 'kebijakan_privasi_screen.dart';
+
 import 'package:rideon/features/chat/presentation/pages/chat_screen.dart';
 
 import '../modules/pengaturan_akun/profil_header_card.dart';
 import '../modules/pengaturan_akun/menu_item_tile.dart';
 import '../modules/pengaturan_akun/tombol_keluar_akun.dart';
-import '../modules/pengaturan_akun/pengaturan_dialogs_and_sheets.dart';
 
 export 'ubah_profil_screen.dart';
 export 'atur_posisi_foto_screen.dart';
@@ -27,25 +28,40 @@ export 'kebijakan_privasi_screen.dart';
 export '../modules/pengaturan_akun/profil_header_card.dart';
 export '../modules/pengaturan_akun/menu_item_tile.dart';
 export '../modules/pengaturan_akun/tombol_keluar_akun.dart';
-export '../modules/alamat_email/email_verification_dialog.dart';
 export '../modules/shared/country_code_selector.dart';
 export '../modules/atur_posisi_foto/crop_frame_painter.dart';
 export '../modules/shared/sub_header_widget.dart';
 
 /// Halaman Utama Pengaturan Akun (Clean Architecture Orchestrator)
-class PengaturanAkunScreen extends StatefulWidget {
+class PengaturanAkunScreen extends StatelessWidget {
   const PengaturanAkunScreen({super.key});
 
   @override
-  State<PengaturanAkunScreen> createState() => _PengaturanAkunScreenState();
+  Widget build(BuildContext context) {
+    final api = CustomerApiService();
+    return ValueListenableBuilder<int>(
+      valueListenable: api.privateMediaContext,
+      builder: (_, value, child) =>
+          _AccountSettings(key: ValueKey(api.sessionGeneration)),
+    );
+  }
 }
 
-class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
-  static const String _kThemePrefKey = 'customer_theme_preference';
+class _AccountSettings extends StatefulWidget {
+  const _AccountSettings({super.key});
 
-  String _selectedTheme = 'Ikuti Sistem';
-  String _userName =
-      CustomerApiService.enableLocalFallback ? 'Peter' : 'Pengguna RideOn';
+  @override
+  State<_AccountSettings> createState() => _PengaturanAkunScreenState();
+}
+
+class _PengaturanAkunScreenState extends State<_AccountSettings> {
+  final _session = SettingsSession();
+  int _revision = 0;
+  String _termsVersion = '';
+  String _privacyVersion = '';
+  bool _isPhoneVerified = false;
+
+  String _userName = 'Pengguna RideOn';
   String _phoneNumber = '';
   String _email = 'Belum ditambahkan';
   String? _photoUrl;
@@ -57,93 +73,58 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
   @override
   void initState() {
     super.initState();
-    final api = CustomerApiService();
-    if ((api.cachedUserName ?? '').trim().isNotEmpty) {
-      _userName = api.cachedUserName!.trim();
-    }
-    if ((api.cachedUserPhone ?? '').trim().isNotEmpty) {
-      _phoneNumber = api.cachedUserPhone!.trim();
-      _isPhoneAdded = true;
-    }
-    if ((api.cachedUserEmail ?? '').trim().isNotEmpty) {
-      _email = api.cachedUserEmail!.trim();
-      _isEmailAdded = true;
-      _isEmailVerified = true;
-    }
-    if ((api.cachedAvatarUrl ?? '').trim().isNotEmpty) {
-      _photoUrl = api.resolveUrl(api.cachedAvatarUrl!.trim());
-    }
-    _hasPassword = api.cachedHasPassword;
-    _loadThemePreference();
+    _readCachedUser();
     _loadCurrentUserData();
   }
 
-  Future<void> _loadThemePreference() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString(_kThemePrefKey);
-      if (saved != null && saved.isNotEmpty && mounted) {
-        setState(() => _selectedTheme = saved);
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _saveThemePreference(String theme) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kThemePrefKey, theme);
-    } catch (_) {}
-  }
-
-  void _loadCurrentUserData() {
+  void _readCachedUser() {
     final api = CustomerApiService();
-    if (api.hasSession) {
-      api.getMe().then<void>((u) {
-        if (!mounted) return;
-        setState(() {
-          _userName = u.name.isNotEmpty ? u.name : _userName;
-          _phoneNumber = u.phone;
-          _isPhoneAdded = u.phone.isNotEmpty;
-          _email = u.email.isNotEmpty ? u.email : 'Belum ditambahkan';
-          _isEmailAdded = u.email.isNotEmpty;
-          _isEmailVerified = u.email.isNotEmpty;
-          _hasPassword = u.hasPassword;
-          if (u.avatarUrl.isNotEmpty) {
-            _photoUrl = api.resolveUrl(u.avatarUrl);
-          }
-        });
-      }).catchError((_) {});
-      return;
-    }
-
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        if (user.displayName != null && user.displayName!.isNotEmpty) {
-          setState(() => _userName = user.displayName!);
-        }
-        if (user.phoneNumber != null && user.phoneNumber!.trim().isNotEmpty) {
-          setState(() {
-            _phoneNumber = user.phoneNumber!;
-            _isPhoneAdded = true;
-          });
-        }
-        if (user.photoURL != null && user.photoURL!.isNotEmpty) {
-          setState(() => _photoUrl = user.photoURL);
-        }
-      }
-    } catch (_) {}
+    if (!api.hasSession) return;
+    final name = api.cachedUserName?.trim() ?? '';
+    _userName = name.isEmpty ? 'Pengguna RideOn' : name;
+    _phoneNumber = api.cachedUserPhone?.trim() ?? '';
+    _email = api.cachedUserEmail?.trim() ?? '';
+    _isPhoneAdded = _phoneNumber.isNotEmpty;
+    _isEmailAdded = _email.isNotEmpty;
+    _isPhoneVerified = _isPhoneAdded && api.cachedPhoneVerified;
+    _isEmailVerified = _isEmailAdded && api.cachedEmailVerified;
+    _photoUrl = api.cachedAvatarUrl;
+    _hasPassword = api.cachedHasPassword;
   }
 
-  void _showThemeBottomSheet() {
-    showPengaturanThemeBottomSheet(
-      context,
-      currentTheme: _selectedTheme,
-      onThemeSaved: (theme) async {
-        setState(() => _selectedTheme = theme);
-        await _saveThemePreference(theme);
-      },
-    );
+  Future<void> _loadCurrentUserData() async {
+    final api = CustomerApiService();
+    if (!api.hasSession || !_session.unchanged) return;
+    final revision = ++_revision;
+    try {
+      final user = await api.getMe();
+      if (!mounted || !_session.unchanged || revision != _revision) return;
+      setState(() {
+        _userName = user.name.isEmpty ? 'Pengguna RideOn' : user.name;
+        _phoneNumber = user.phone;
+        _email = user.email;
+        _isPhoneAdded = _phoneNumber.isNotEmpty;
+        _isEmailAdded = _email.isNotEmpty;
+        _isPhoneVerified = _isPhoneAdded && user.phoneVerified;
+        _isEmailVerified = _isEmailAdded && user.emailVerified;
+        _hasPassword = user.hasPassword;
+        _photoUrl = user.avatarUrl;
+        _termsVersion = user.termsVersion;
+        _privacyVersion = user.privacyVersion;
+      });
+    } catch (_) {
+      // Keep only this session's cached profile while offline.
+    }
+  }
+
+  String get _policySubtitle {
+    final versions = [
+      if (_termsVersion.isNotEmpty) 'Syarat $_termsVersion',
+      if (_privacyVersion.isNotEmpty) 'Privasi $_privacyVersion',
+    ];
+    return versions.isEmpty
+        ? 'Ketentuan Penggunaan Platform'
+        : 'Disetujui: ${versions.join(' · ')}';
   }
 
   Widget _buildTopHeader(BuildContext context) {
@@ -260,7 +241,10 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
           _buildTopHeader(context),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 16.0,
+                vertical: 14.0,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -268,7 +252,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                     userName: _userName,
                     phoneNumber: _phoneNumber,
                     photoUrl: _photoUrl,
-                    isVerified: _isPhoneAdded,
+                    isVerified: _isPhoneVerified,
                   ),
                   const SizedBox(height: 20),
                   Padding(
@@ -291,14 +275,20 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                       onTap: () async {
                         final result = await Navigator.of(context)
                             .push<Map<String, dynamic>>(
-                          MaterialPageRoute(
-                            builder: (context) => UbahProfilScreen(
-                              currentName: _userName,
-                              currentPhotoUrl: _photoUrl,
-                            ),
-                          ),
-                        );
-                        if (result != null) {
+                              MaterialPageRoute(
+                                builder: (context) => UbahProfilScreen(
+                                  currentName: _userName,
+                                  currentPhotoUrl: _photoUrl,
+                                  onNameSaved: (name) {
+                                    if (!mounted || !_session.unchanged) return;
+                                    _revision++;
+                                    setState(() => _userName = name);
+                                  },
+                                ),
+                              ),
+                            );
+                        if (mounted && _session.unchanged && result != null) {
+                          _revision++;
                           setState(() {
                             if (result['name'] != null &&
                                 (result['name'] as String).isNotEmpty) {
@@ -312,37 +302,34 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                       },
                     ),
                     MenuItemTile(
-                      icon: Icons.palette_outlined,
-                      title: 'Ubah Tema',
-                      subtitle: 'Tema: $_selectedTheme',
-                      onTap: _showThemeBottomSheet,
-                    ),
-                    MenuItemTile(
                       icon: Icons.chat_bubble_outline_rounded,
                       title: 'Nomor WhatsApp',
                       subtitle: _isPhoneAdded
                           ? '• $_phoneNumber'
                           : 'Belum ditambahkan',
-                      badgeText: _isPhoneAdded ? 'Aktif' : '+Tambahkan',
-                      badgeColor: _isPhoneAdded
+                      badgeText: _isPhoneVerified
+                          ? 'Aktif'
+                          : _isPhoneAdded
+                          ? 'Verifikasi'
+                          : '+Tambahkan',
+                      badgeColor: _isPhoneVerified
                           ? const Color(0xFF8CE1D7)
                           : const Color(0xFFF2EFFF),
-                      badgeTextColor: _isPhoneAdded
+                      badgeTextColor: _isPhoneVerified
                           ? const Color(0xFF114B44)
                           : const Color(0xFF6B48FC),
                       onTap: () async {
                         final result = await Navigator.of(context).push<String>(
                           MaterialPageRoute(
                             builder: (context) => NomorWaScreen(
-                              currentPhone: _isPhoneAdded ? _phoneNumber : '',
+                              currentPhone: _phoneNumber,
+                              isPhoneVerified: _isPhoneVerified,
                             ),
                           ),
                         );
-                        if (result != null && result.trim().isNotEmpty) {
-                          setState(() {
-                            _phoneNumber = result.trim();
-                            _isPhoneAdded = true;
-                          });
+                        if (mounted && _session.unchanged && result != null) {
+                          _revision++;
+                          setState(_readCachedUser);
                           _loadCurrentUserData();
                         }
                       },
@@ -350,32 +337,31 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                     MenuItemTile(
                       icon: Icons.mail_outline_rounded,
                       title: 'Alamat Email',
-                      subtitle: (_isEmailAdded && _isEmailVerified)
-                          ? _email
-                          : '• Belum ditambahkan',
-                      badgeText: (_isEmailAdded && _isEmailVerified)
+                      subtitle: _isEmailAdded ? _email : '• Belum ditambahkan',
+                      badgeText: _isEmailVerified
                           ? 'Aktif'
+                          : _isEmailAdded
+                          ? 'Verifikasi'
                           : '+Tambahkan',
-                      badgeColor: const Color(0xFF8CE1D7),
-                      badgeTextColor: const Color(0xFF114B44),
+                      badgeColor: _isEmailVerified
+                          ? const Color(0xFF8CE1D7)
+                          : const Color(0xFFF2EFFF),
+                      badgeTextColor: _isEmailVerified
+                          ? const Color(0xFF114B44)
+                          : const Color(0xFF6B48FC),
                       onTap: () async {
                         final result = await Navigator.of(context).push<String>(
                           MaterialPageRoute(
                             builder: (context) => AlamatEmailScreen(
-                              currentEmail: (_isEmailAdded && _isEmailVerified)
-                                  ? _email
-                                  : '',
+                              currentEmail: _isEmailAdded ? _email : '',
                               userPhone: _phoneNumber,
                               isEmailVerified: _isEmailVerified,
                             ),
                           ),
                         );
-                        if (result != null) {
-                          setState(() {
-                            _email = result;
-                            _isEmailAdded = true;
-                            _isEmailVerified = true;
-                          });
+                        if (mounted && _session.unchanged && result != null) {
+                          _revision++;
+                          setState(_readCachedUser);
                           _loadCurrentUserData();
                         }
                       },
@@ -395,7 +381,9 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                             builder: (context) => const KeamananAkunScreen(),
                           ),
                         );
-                        if (result == true && context.mounted) {
+                        if (result == true &&
+                            context.mounted &&
+                            _session.unchanged) {
                           _loadCurrentUserData();
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
@@ -424,11 +412,12 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                     MenuItemTile(
                       icon: Icons.verified_user_outlined,
                       title: 'Kebijakan Privasi & syarat',
-                      subtitle: 'Ketentuan Penggunaan Platform',
+                      subtitle: _policySubtitle,
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (context) => const KebijakanPrivasiScreen(),
+                            builder: (context) =>
+                                const KebijakanPrivasiScreen(),
                           ),
                         );
                       },

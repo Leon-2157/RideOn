@@ -1,52 +1,42 @@
 import 'dart:convert';
 import 'dart:io';
 
-import '../../../core/services/customer_api_service.dart';
+import 'package:flutter/foundation.dart';
+
+import '../../../core/services/customer_environment.dart';
+import 'otp_delivery.dart';
 
 class WaOtpSendResult {
   final bool success;
+  final bool simulated;
+  final String? simulatedCode;
   final String? message;
   final String? error;
 
   const WaOtpSendResult({
     required this.success,
+    this.simulated = false,
+    this.simulatedCode,
     this.message,
     this.error,
   });
 }
 
 /// Service komunikasi ke RideOn WhatsApp Gateway (`services/wa-gateway`)
-/// Mendukung multi-endpoint fallback (USB ADB Reverse, Wi-Fi LAN IP, Android Emulator)
 class WaGatewayService {
   final String? customBaseUrl;
   final HttpClient Function()? clientFactory;
 
-  static const List<String> defaultCandidateUrls = [
-    String.fromEnvironment('API_BASE_URL'),
-    String.fromEnvironment('WA_GATEWAY_URL'),
-    'http://10.0.2.2:8088',
-    'http://127.0.0.1:8088',
-    'http://localhost:8088',
-    'https://api.rideons.app',
+  WaGatewayService({this.customBaseUrl, this.clientFactory});
+
+  List<String> get _candidates => [
+    if (kDebugMode && clientFactory != null && customBaseUrl != null)
+      customBaseUrl!
+    else if (clientFactory == null &&
+        customBaseUrl == null &&
+        CustomerEnvironment.api.isNotEmpty)
+      CustomerEnvironment.api,
   ];
-
-  String? _resolvedBaseUrl;
-
-  WaGatewayService({
-    this.customBaseUrl,
-    this.clientFactory,
-  });
-
-  List<String> get _candidates {
-    if (customBaseUrl != null) return [customBaseUrl!];
-    const apiBaseUrl = String.fromEnvironment('API_BASE_URL');
-    if (apiBaseUrl.isNotEmpty) return [apiBaseUrl];
-    final activeList = defaultCandidateUrls.where((u) => u.isNotEmpty).toList();
-    if (_resolvedBaseUrl != null) {
-      return [_resolvedBaseUrl!, ...activeList.where((u) => u != _resolvedBaseUrl)];
-    }
-    return activeList;
-  }
 
   HttpClient _createClient() {
     final client = clientFactory != null ? clientFactory!() : HttpClient();
@@ -61,10 +51,12 @@ class WaGatewayService {
       try {
         client = _createClient();
         final uri = Uri.parse('$candidate/health');
-        final req = await client.getUrl(uri).timeout(const Duration(seconds: 3));
+        final req = await client
+            .getUrl(uri)
+            .timeout(const Duration(seconds: 3));
+        req.followRedirects = false;
         final res = await req.close().timeout(const Duration(seconds: 3));
         if (res.statusCode == 200) {
-          _resolvedBaseUrl = candidate;
           return true;
         }
       } catch (_) {
@@ -77,20 +69,30 @@ class WaGatewayService {
   }
 
   /// Kirim kode OTP pendaftaran atau reset kata sandi via rideon-api / WA Gateway
-  Future<WaOtpSendResult> sendOtp(String phoneNumber, {String purpose = 'REGISTER'}) async {
+  Future<WaOtpSendResult> sendOtp(
+    String phoneNumber, {
+    String purpose = 'REGISTER',
+  }) async {
     if (customBaseUrl == null && clientFactory == null) {
       try {
-        final res = await CustomerApiService().sendOtp(
-          target: phoneNumber,
-          channel: 'WHATSAPP',
-          purpose: purpose.toUpperCase(),
-        );
+        final simulation = await OtpDelivery(
+          phoneNumber,
+          'WHATSAPP',
+          purpose,
+        ).send();
         return WaOtpSendResult(
-          success: res['success'] != false,
-          message: (res['message'] ?? 'OTP terkirim via WhatsApp').toString(),
+          success: true,
+          simulated: simulation != null,
+          simulatedCode: simulation,
+          message: simulation == null
+              ? 'OTP terkirim via WhatsApp'
+              : 'OTP simulasi QA.',
         );
-      } catch (e) {
-        return WaOtpSendResult(success: false, error: e.toString());
+      } catch (_) {
+        return const WaOtpSendResult(
+          success: false,
+          error: 'Gagal mengirim OTP WhatsApp',
+        );
       }
     }
 
@@ -101,22 +103,31 @@ class WaGatewayService {
       try {
         client = _createClient();
         final uri = Uri.parse('$candidate/api/otp/send');
-        final req = await client.postUrl(uri).timeout(const Duration(seconds: 3));
+        final req = await client
+            .postUrl(uri)
+            .timeout(const Duration(seconds: 3));
         req.headers.contentType = ContentType.json;
-        req.write(jsonEncode({
-          'phoneNumber': phoneNumber,
-          'purpose': purpose,
-        }));
+        req.write(
+          jsonEncode({
+            'phoneNumber': phoneNumber,
+            'purpose': purpose.toUpperCase(),
+          }),
+        );
+        req.followRedirects = false;
         final res = await req.close().timeout(const Duration(seconds: 4));
 
         final body = await res.transform(utf8.decoder).join();
         final data = jsonDecode(body) as Map<String, dynamic>;
 
         if (res.statusCode == 200 && data['success'] == true) {
-          _resolvedBaseUrl = candidate;
+          final simulation = checkedOtpDelivery(data);
           return WaOtpSendResult(
             success: true,
-            message: data['message'] ?? 'OTP terkirim via WhatsApp',
+            simulated: simulation != null,
+            simulatedCode: simulation,
+            message: simulation != null
+                ? 'OTP simulasi QA.'
+                : data['message'] ?? 'OTP terkirim via WhatsApp',
           );
         } else {
           return WaOtpSendResult(
@@ -139,14 +150,14 @@ class WaGatewayService {
   }
 
   /// Verifikasi kode OTP 6 digit
-  Future<bool> verifyOtp(String phoneNumber, String code) async {
+  Future<bool> verifyOtp(
+    String phoneNumber,
+    String code, {
+    String purpose = 'REGISTER',
+  }) async {
     if (customBaseUrl == null && clientFactory == null) {
       try {
-        return await CustomerApiService().verifyOtp(
-          target: phoneNumber,
-          channel: 'WHATSAPP',
-          code: code,
-        );
+        return await OtpDelivery(phoneNumber, 'WHATSAPP', purpose).verify(code);
       } catch (_) {
         return false;
       }
@@ -157,16 +168,27 @@ class WaGatewayService {
       try {
         client = _createClient();
         final uri = Uri.parse('$candidate/api/otp/verify');
-        final req = await client.postUrl(uri).timeout(const Duration(seconds: 3));
+        final req = await client
+            .postUrl(uri)
+            .timeout(const Duration(seconds: 3));
         req.headers.contentType = ContentType.json;
-        req.write(jsonEncode({'phoneNumber': phoneNumber, 'code': code}));
+        req.write(
+          jsonEncode({
+            'phoneNumber': phoneNumber,
+            'purpose': purpose.toUpperCase(),
+            'code': code,
+          }),
+        );
+        req.followRedirects = false;
         final res = await req.close().timeout(const Duration(seconds: 4));
 
         final body = await res.transform(utf8.decoder).join();
         final data = jsonDecode(body) as Map<String, dynamic>;
 
-        if (res.statusCode == 200 && data['success'] == true) {
-          _resolvedBaseUrl = candidate;
+        if (res.statusCode == 200 &&
+            data['success'] == true &&
+            data['error'] == null &&
+            (!data.containsKey('verified') || data['verified'] == true)) {
           return true;
         }
       } catch (_) {
@@ -176,52 +198,5 @@ class WaGatewayService {
       }
     }
     return false;
-  }
-
-  /// Reset kata sandi pengguna via WhatsApp Gateway (Firebase Admin SDK)
-  Future<Map<String, dynamic>> resetPassword({
-    required String phoneNumber,
-    required String newPassword,
-  }) async {
-    String? lastError;
-    for (final candidate in _candidates) {
-      HttpClient? client;
-      try {
-        client = _createClient();
-        final uri = Uri.parse('$candidate/api/auth/reset-password');
-        final req = await client.postUrl(uri).timeout(const Duration(seconds: 4));
-        req.headers.contentType = ContentType.json;
-        req.write(jsonEncode({
-          'phoneNumber': phoneNumber,
-          'newPassword': newPassword,
-        }));
-        final res = await req.close().timeout(const Duration(seconds: 5));
-        final body = await res.transform(utf8.decoder).join();
-        final data = jsonDecode(body) as Map<String, dynamic>;
-
-        if (res.statusCode == 200 && data['success'] == true) {
-          _resolvedBaseUrl = candidate;
-          return {
-            'success': true,
-            'message': data['message'] ?? 'Kata sandi berhasil diperbarui',
-          };
-        } else {
-          return {
-            'success': false,
-            'error': data['error'] ?? 'Gagal memperbarui kata sandi',
-          };
-        }
-      } catch (e) {
-        lastError = e.toString();
-        continue;
-      } finally {
-        client?.close(force: true);
-      }
-    }
-
-    return {
-      'success': false,
-      'error': 'Layanan WhatsApp Gateway tidak dapat dihubungi ($lastError)',
-    };
   }
 }

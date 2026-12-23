@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
-import 'package:rideon/core/widgets/promo_voucher_bar.dart';
+
 import '../header/flexsend_header.dart';
 import '../models/flexsend_item_model.dart';
 import 'location_card_widget.dart';
@@ -12,6 +12,7 @@ class ShoppingFormView extends StatelessWidget {
   final Function(int locationIndex) onDeleteLocation;
   final Function(int locationIndex) onAddItem;
   final VoidCallback onStartSearching;
+  final VoidCallback? onRetryQuote;
   final VoidCallback? onBack;
   final int baseOngkir;
   final int extraStopFee;
@@ -21,11 +22,11 @@ class ShoppingFormView extends StatelessWidget {
   final String promoCode;
   final String? promoFeedbackMessage;
   final bool isEstimatingPromo;
-  final ValueChanged<String>? onApplyPromo;
-  final VoidCallback? onRemovePromo;
+
   final int totalOngkir;
   final int totalTalangan;
   final int totalBayar;
+  final bool quoteReady;
   final String? dropoffAddress;
   final VoidCallback? onEditDropoffAddress;
 
@@ -36,6 +37,7 @@ class ShoppingFormView extends StatelessWidget {
     required this.onDeleteLocation,
     required this.onAddItem,
     required this.onStartSearching,
+    this.onRetryQuote,
     this.onBack,
     required this.baseOngkir,
     required this.extraStopFee,
@@ -45,24 +47,28 @@ class ShoppingFormView extends StatelessWidget {
     this.promoCode = '',
     this.promoFeedbackMessage,
     this.isEstimatingPromo = false,
-    this.onApplyPromo,
-    this.onRemovePromo,
+
     required this.totalOngkir,
     required this.totalTalangan,
     required this.totalBayar,
+    this.quoteReady = true,
     this.dropoffAddress,
     this.onEditDropoffAddress,
   });
 
   String _formatRupiah(int amount) {
     return amount.toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]}.',
-        );
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (Match m) => '${m[1]}.',
+    );
   }
 
-  Widget _buildPriceRow(String label, String value,
-      {bool isBold = false, Color? color}) {
+  Widget _buildPriceRow(
+    String label,
+    String value, {
+    bool isBold = false,
+    Color? color,
+  }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -93,8 +99,16 @@ class ShoppingFormView extends StatelessWidget {
     // Syarat tombol aktif: minimal ada 1 lokasi, dan SEMUA lokasi yang ditambahkan wajib memiliki minimal 1 barang
     final bool hasEmptyLocation = locations.any((loc) => loc.items.isEmpty);
     final bool isReadyToSearch = locations.isNotEmpty && !hasEmptyLocation;
+    final trimmed = (dropoffAddress ?? '').trim();
+    final hasDropoff =
+        trimmed.isNotEmpty &&
+        trimmed.toLowerCase() != 'alamat pengantaran' &&
+        !trimmed.toLowerCase().contains('belum diatur');
 
-    final int totalItemCount = locations.fold(0, (sum, loc) => sum + loc.items.length);
+    final int totalItemCount = locations.fold(
+      0,
+      (sum, loc) => sum + loc.items.length,
+    );
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -119,8 +133,11 @@ class ShoppingFormView extends StatelessWidget {
                           color: const Color(0xFF17152B),
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: const Icon(Icons.inventory_2_rounded,
-                            size: 14, color: Colors.white),
+                        child: const Icon(
+                          Icons.inventory_2_rounded,
+                          size: 14,
+                          color: Colors.white,
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Text(
@@ -137,7 +154,9 @@ class ShoppingFormView extends StatelessWidget {
                   Text(
                     'Titip Belanja Manual',
                     style: GoogleFonts.roboto(
-                        fontSize: 11, color: const Color(0xFF6B6680)),
+                      fontSize: 11,
+                      color: const Color(0xFF6B6680),
+                    ),
                   ),
                   const SizedBox(height: 12),
 
@@ -157,19 +176,20 @@ class ShoppingFormView extends StatelessWidget {
                           height: 29,
                           fit: BoxFit.contain,
                           filterQuality: FilterQuality.high,
-                          errorBuilder: (context, error, stackTrace) => Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE2DCFE),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
-                              Icons.shield_outlined,
-                              size: 16,
-                              color: Color(0xFF6B48FC),
-                            ),
-                          ),
+                          errorBuilder: (context, error, stackTrace) =>
+                              Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE2DCFE),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(
+                                  Icons.shield_outlined,
+                                  size: 16,
+                                  color: Color(0xFF6B48FC),
+                                ),
+                              ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -186,7 +206,7 @@ class ShoppingFormView extends StatelessWidget {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'Batas talangan tunai belanja driver maks. Rp 300.000',
+                                'Talangan mengikuti kemampuan kas driver.',
                                 style: GoogleFonts.roboto(
                                   fontSize: 10.5,
                                   color: const Color(0xFF6B6680),
@@ -201,13 +221,10 @@ class ShoppingFormView extends StatelessWidget {
                   const SizedBox(height: 14),
 
                   // Alamat Pengantaran Card (hanya tampil saat disediakan, mis. mode live)
-                  if (dropoffAddress != null || onEditDropoffAddress != null) ...[
+                  if (dropoffAddress != null ||
+                      onEditDropoffAddress != null) ...[
                     Builder(
                       builder: (context) {
-                        final trimmed = (dropoffAddress ?? '').trim();
-                        final bool hasDropoff = trimmed.isNotEmpty &&
-                            trimmed.toLowerCase() != 'alamat pengantaran' &&
-                            !trimmed.toLowerCase().contains('belum diatur');
                         return GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: onEditDropoffAddress,
@@ -221,7 +238,7 @@ class ShoppingFormView extends StatelessWidget {
                                 color: hasDropoff
                                     ? const Color(0xFFE2DCFE)
                                     : const Color(0xFF6B48FC)
-                                        .withValues(alpha: 0.55),
+                                          .withValues(alpha: 0.55),
                               ),
                             ),
                             child: Row(
@@ -255,9 +272,7 @@ class ShoppingFormView extends StatelessWidget {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        hasDropoff
-                                            ? trimmed
-                                            : 'Belum diatur — pilih tujuan pengantaran',
+                                        hasDropoff ? trimmed : 'Belum diatur — pilih tujuan pengantaran',
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.roboto(
@@ -313,7 +328,10 @@ class ShoppingFormView extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFFE2DCFE), width: 1.2),
+                        border: Border.all(
+                          color: const Color(0xFFE2DCFE),
+                          width: 1.2,
+                        ),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.03),
@@ -361,7 +379,9 @@ class ShoppingFormView extends StatelessWidget {
                             onTap: onAddLocation,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 20, vertical: 10),
+                                horizontal: 20,
+                                vertical: 10,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFF6B48FC),
                                 borderRadius: BorderRadius.circular(12),
@@ -369,8 +389,11 @@ class ShoppingFormView extends StatelessWidget {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.add_location_alt_rounded,
-                                      size: 16, color: Colors.white),
+                                  const Icon(
+                                    Icons.add_location_alt_rounded,
+                                    size: 16,
+                                    color: Colors.white,
+                                  ),
                                   const SizedBox(width: 6),
                                   Flexible(
                                     child: Text(
@@ -404,16 +427,20 @@ class ShoppingFormView extends StatelessWidget {
                           locationIndex: locNumber,
                           locationName: loc.name,
                           badgeText: isFirst
-                              ? 'Lokasi 1 (Pasar Utama)'
+                              ? (CustomerApiService.enableLocalFallback
+                                    ? 'Lokasi 1 (Pasar Utama)'
+                                    : 'Lokasi 1')
                               : (CustomerApiService.enableLocalFallback
-                                  ? 'Lokasi $locNumber (+Rp 2.000 Ongkir)'
-                                  : 'Lokasi $locNumber (Singgah Tambahan)'),
+                                    ? 'Lokasi $locNumber (+Rp 2.000 Ongkir)'
+                                    : 'Lokasi $locNumber (Singgah Tambahan)'),
                           badgeColor: isFirst
                               ? const Color(0xFFD8E7FE)
                               : const Color(0xFFFFECC8),
                           items: loc.items,
                           onAddItem: () => onAddItem(index),
-                          onDeleteLocation: isFirst ? null : () => onDeleteLocation(index),
+                          onDeleteLocation: isFirst
+                              ? null
+                              : () => onDeleteLocation(index),
                         ),
                       );
                     }),
@@ -429,14 +456,18 @@ class ShoppingFormView extends StatelessWidget {
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                                color: const Color(0xFF6B48FC)
-                                    .withValues(alpha: 0.5)),
+                              color: const Color(0xFF6B48FC)
+                                  .withValues(alpha: 0.5),
+                            ),
                           ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Icon(Icons.location_on_rounded,
-                                  size: 16, color: Color(0xFF6B48FC)),
+                              const Icon(
+                                Icons.location_on_rounded,
+                                size: 16,
+                                color: Color(0xFF6B48FC),
+                              ),
                               const SizedBox(width: 8),
                               Flexible(
                                 child: Text(
@@ -457,81 +488,92 @@ class ShoppingFormView extends StatelessWidget {
                       const SizedBox(height: 16),
                     ],
 
-                    // Kode Promo / Voucher FlexSend (Temuan H2)
-                    if (onApplyPromo != null) ...[
-                      PromoVoucherBar(
-                        serviceType: 'FLEX_SEND',
-                        appliedCode: promoCode,
-                        discountAmount: discountAmount,
-                        feedbackMessage: promoFeedbackMessage,
-                        isLoading: isEstimatingPromo,
-                        onApplyCode: onApplyPromo!,
-                        onRemoveCode: onRemovePromo ?? () {},
-                      ),
-                      const SizedBox(height: 14),
-                    ],
+                    const Text(
+                      'FlexSend hanya menerima tunai. QRIS, promo dan diskon belum tersedia.',
+                    ),
+                    const SizedBox(height: 14),
 
-                    // Rincian Ongkos Kirim Aplikasi Card
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFFE2DCFE)),
+                    if (!quoteReady) ...[
+                      Text(
+                        isEstimatingPromo
+                            ? 'Memuat tarif…'
+                            : promoFeedbackMessage ?? 'Tarif belum tersedia. Periksa alamat dan barang, lalu coba lagi.',
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Ongkos Kirim Aplikasi',
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF17152B),
+                      if (isReadyToSearch &&
+                          hasDropoff &&
+                          !isEstimatingPromo &&
+                          onRetryQuote != null)
+                        TextButton(
+                          onPressed: onRetryQuote,
+                          child: const Text('Muat ulang tarif'),
+                        ),
+                    ] else
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: const Color(0xFFE2DCFE)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Ongkos Kirim Aplikasi',
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF17152B),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 10),
-                          _buildPriceRow(
-                              'Ongkos Kirim Dasar', 'Rp ${_formatRupiah(baseOngkir)}'),
-                          if (extraStopFee > 0) ...[
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 10),
                             _buildPriceRow(
+                              'Ongkos Kirim Dasar',
+                              'Rp ${_formatRupiah(baseOngkir)}',
+                            ),
+                            if (extraStopFee > 0) ...[
+                              const SizedBox(height: 6),
+                              _buildPriceRow(
                                 'Biaya Singgah Tambahan',
                                 '+Rp ${_formatRupiah(extraStopFee)}',
-                                color: const Color(0xFF6B48FC)),
-                          ],
-                          if (itemQuotaFee > 0) ...[
-                            const SizedBox(height: 6),
-                            _buildPriceRow(
+                                color: const Color(0xFF6B48FC),
+                              ),
+                            ],
+                            if (itemQuotaFee > 0) ...[
+                              const SizedBox(height: 6),
+                              _buildPriceRow(
                                 'Biaya Kuota Barang (>3 item)',
                                 '+Rp ${_formatRupiah(itemQuotaFee)}',
-                                color: const Color(0xFF6B48FC)),
-                          ],
-                          if (appServiceFee > 0) ...[
-                            const SizedBox(height: 6),
-                            _buildPriceRow(
+                                color: const Color(0xFF6B48FC),
+                              ),
+                            ],
+                            if (appServiceFee > 0) ...[
+                              const SizedBox(height: 6),
+                              _buildPriceRow(
                                 'Biaya Layanan Aplikasi',
-                                '+Rp ${_formatRupiah(appServiceFee)}'),
-                          ],
-                          if (discountAmount > 0) ...[
-                            const SizedBox(height: 6),
-                            _buildPriceRow(
+                                '+Rp ${_formatRupiah(appServiceFee)}',
+                              ),
+                            ],
+                            if (discountAmount > 0) ...[
+                              const SizedBox(height: 6),
+                              _buildPriceRow(
                                 promoCode.isNotEmpty
                                     ? 'Diskon Promo ($promoCode)'
                                     : 'Diskon Promo',
                                 '-Rp ${_formatRupiah(discountAmount)}',
-                                color: const Color(0xFF16A34A)),
+                                color: const Color(0xFF16A34A),
+                              ),
+                            ],
+                            const Divider(height: 20, color: Color(0xFFE2DCFE)),
+                            _buildPriceRow(
+                              'Total Ongkir Aplikasi',
+                              'Rp ${_formatRupiah(totalOngkir)}',
+                              isBold: true,
+                              color: const Color(0xFF6B48FC),
+                            ),
                           ],
-                          const Divider(height: 20, color: Color(0xFFE2DCFE)),
-                          _buildPriceRow(
-                            'Total Ongkir Aplikasi',
-                            'Rp ${_formatRupiah(totalOngkir)}',
-                            isBold: true,
-                            color: const Color(0xFF6B48FC),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
                     const SizedBox(height: 16),
 
                     // Catatan Driver info card
@@ -541,13 +583,16 @@ class ShoppingFormView extends StatelessWidget {
                         color: const Color(0xFFF9F8FF),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                            color: const Color(0xFF6B48FC)
-                                .withValues(alpha: 0.2)),
+                          color: const Color(0xFF6B48FC).withValues(alpha: 0.2),
+                        ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.info_outline_rounded,
-                              size: 16, color: Color(0xFF6B48FC)),
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            size: 16,
+                            color: Color(0xFF6B48FC),
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -623,8 +668,7 @@ class ShoppingFormView extends StatelessWidget {
                                 message =
                                     'Silakan masukkan minimal 1 toko belanja';
                               } else if (hasEmptyLocation) {
-                                message =
-                                    'Setiap tempat belanja wajib memiliki minimal 1 barang';
+                                message = 'Setiap tempat belanja wajib memiliki minimal 1 barang';
                               }
 
                               ScaffoldMessenger.of(context).showSnackBar(
@@ -634,12 +678,18 @@ class ShoppingFormView extends StatelessWidget {
                                 ),
                               );
                             }
-                          : onStartSearching,
+                          : quoteReady
+                          ? onStartSearching
+                          : !hasDropoff
+                          ? onEditDropoffAddress
+                          : null,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 12),
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
                         decoration: BoxDecoration(
-                          color: !isReadyToSearch
+                          color: !isReadyToSearch || !quoteReady
                               ? const Color(0xFFB0B0C0)
                               : const Color(0xFF17152B),
                           borderRadius: BorderRadius.circular(14),

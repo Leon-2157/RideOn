@@ -1,5 +1,8 @@
+import '../../../../../core/services/customer_policy.dart';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../../../../core/constants/app_assets.dart';
 import '../../../../../core/constants/app_colors.dart';
 import '../../../../../core/models/country_code.dart';
@@ -99,8 +102,11 @@ class RegisterFormSection extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const Icon(Icons.error_outline_rounded,
-                    color: Color(0xFFE83535), size: 18),
+                const Icon(
+                  Icons.error_outline_rounded,
+                  color: Color(0xFFE83535),
+                  size: 18,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -140,6 +146,11 @@ class RegisterFormSection extends StatelessWidget {
           isValid: isEmailValid,
           keyName: 'input_register_email',
         ),
+        if (emailController.text.trim().isNotEmpty && isEmailValid)
+          const Text(
+            'Email belum terverifikasi. Verifikasi di pengaturan setelah daftar.',
+            style: TextStyle(fontSize: 11),
+          ),
         const SizedBox(height: 12),
 
         _buildPhoneFieldWithCountryPicker(),
@@ -215,7 +226,7 @@ class RegisterFormSection extends StatelessWidget {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  onChanged: onTermsChanged,
+                  onChanged: CustomerPolicy.available ? onTermsChanged : null,
                 ),
               ),
               const SizedBox(width: 8),
@@ -232,7 +243,7 @@ class RegisterFormSection extends StatelessWidget {
                       ),
                       children: [
                         TextSpan(
-                          text: 'Syarat & Ketentuan',
+                          text: 'Syarat & Ketentuan dan Kebijakan Privasi',
                           style: GoogleFonts.roboto(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w700,
@@ -249,6 +260,11 @@ class RegisterFormSection extends StatelessWidget {
             ],
           ),
         ),
+        if (!CustomerPolicy.available)
+          const Text(
+            CustomerPolicy.unavailable,
+            style: TextStyle(fontSize: 11),
+          ),
         const SizedBox(height: 16),
 
         SizedBox(
@@ -264,10 +280,9 @@ class RegisterFormSection extends StatelessWidget {
               foregroundColor: isFormValid
                   ? Colors.white
                   : Colors.white.withValues(alpha: 0.60),
-              disabledBackgroundColor:
-                  const Color(0xFF9E9EAF).withValues(alpha: 0.40),
-              disabledForegroundColor:
-                  Colors.white.withValues(alpha: 0.60),
+              disabledBackgroundColor: const Color(0xFF9E9EAF)
+                  .withValues(alpha: 0.40),
+              disabledForegroundColor: Colors.white.withValues(alpha: 0.60),
               elevation: isFormValid ? 2 : 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(13.0),
@@ -352,10 +367,7 @@ class RegisterFormSection extends StatelessWidget {
             Colors.white.withValues(alpha: 0.20),
           ],
         ),
-        border: Border.all(
-          color: phoneBorderColor,
-          width: phoneBorderWidth,
-        ),
+        border: Border.all(color: phoneBorderColor, width: phoneBorderWidth),
       ),
       child: Row(
         children: [
@@ -402,9 +414,7 @@ class RegisterFormSection extends StatelessWidget {
               key: const Key('input_register_phone'),
               controller: phoneController,
               keyboardType: TextInputType.phone,
-              inputFormatters: [
-                PhoneNumberFormatter(),
-              ],
+              inputFormatters: [PhoneNumberFormatter()],
               style: GoogleFonts.roboto(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w400,
@@ -466,19 +476,12 @@ class RegisterFormSection extends StatelessWidget {
             Colors.white.withValues(alpha: 0.20),
           ],
         ),
-        border: Border.all(
-          color: borderColor,
-          width: borderWidth,
-        ),
+        border: Border.all(color: borderColor, width: borderWidth),
       ),
       child: Center(
         child: Row(
           children: [
-            Icon(
-              prefixIcon,
-              size: 16.0,
-              color: AppColors.dark,
-            ),
+            Icon(prefixIcon, size: 16.0, color: AppColors.dark),
             const SizedBox(width: 10.0),
             Expanded(
               child: TextField(
@@ -596,4 +599,3 @@ class RegisterFormSection extends StatelessWidget {
     );
   }
 }
-

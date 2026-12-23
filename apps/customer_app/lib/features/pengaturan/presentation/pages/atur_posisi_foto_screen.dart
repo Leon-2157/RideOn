@@ -1,9 +1,11 @@
 import 'dart:io';
 import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:path_provider/path_provider.dart';
+
+import '../modules/atur_posisi_foto/profile_crop.dart';
 import '../modules/atur_posisi_foto/crop_frame_painter.dart';
 import '../modules/shared/sub_header_widget.dart';
 
@@ -18,10 +20,13 @@ class AturPosisiFotoScreen extends StatefulWidget {
 
 class _AturPosisiFotoScreenState extends State<AturPosisiFotoScreen> {
   final GlobalKey _cropKey = GlobalKey();
-  final TransformationController _transformController = TransformationController();
+  final TransformationController _transformController =
+      TransformationController();
   bool _isProcessing = false;
   static const double _framePadding = 24.0;
 
+  ui.Image? _image;
+  bool _decodeFailed = false;
   double? _aspectRatio;
   bool _hasInitializedTransform = false;
 
@@ -33,6 +38,7 @@ class _AturPosisiFotoScreenState extends State<AturPosisiFotoScreen> {
 
   @override
   void dispose() {
+    _image?.dispose();
     _transformController.dispose();
     super.dispose();
   }
@@ -41,24 +47,29 @@ class _AturPosisiFotoScreenState extends State<AturPosisiFotoScreen> {
     try {
       final bytes = await widget.imageFile.readAsBytes();
       final codec = await ui.instantiateImageCodec(bytes);
-      final frame = await codec.getNextFrame();
-      final w = frame.image.width;
-      final h = frame.image.height;
-      if (mounted && w > 0 && h > 0) {
+      try {
+        final frame = await codec.getNextFrame();
+        if (!mounted) {
+          frame.image.dispose();
+          return;
+        }
         setState(() {
-          _aspectRatio = w / h;
+          _image = frame.image;
+          _aspectRatio = frame.image.width / frame.image.height;
         });
+      } finally {
+        codec.dispose();
       }
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _aspectRatio = 1.0;
-        });
-      }
+      if (mounted) setState(() => _decodeFailed = true);
     }
   }
 
-  void _initTransformIfNeeded(double childWidth, double childHeight, double boxSize) {
+  void _initTransformIfNeeded(
+    double childWidth,
+    double childHeight,
+    double boxSize,
+  ) {
     if (_hasInitializedTransform) return;
     _hasInitializedTransform = true;
     final dx = (childWidth > boxSize) ? -(childWidth - boxSize) / 2 : 0.0;
@@ -67,74 +78,39 @@ class _AturPosisiFotoScreenState extends State<AturPosisiFotoScreen> {
   }
 
   Future<void> _handleFinishCrop(double boxSize) async {
-    if (_isProcessing) return;
+    if (_isProcessing || _image == null) return;
 
     setState(() {
       _isProcessing = true;
     });
 
+    ui.Image? fullImage;
     try {
-      final boundary = _cropKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
-      if (boundary == null) {
-        Navigator.of(context).pop(widget.imageFile);
-        return;
+      final boundary =
+          _cropKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary == null || boundary.size != Size.square(boxSize)) {
+        throw StateError('Bingkai foto belum siap');
       }
 
       // 1. Tangkap seluruh viewport gambar yang terlihat
-      final ui.Image fullImage = await boundary.toImage(pixelRatio: 2.5);
-      final double pixelRatio = fullImage.width / boxSize;
-
-      final double frameSize = boxSize - (2 * _framePadding);
-
-      // 2. Potong area di dalam batas siku-siku & lingkaran
-      // Batasi target resolusi maksimal 512x512 agar tajam dan hemat penyimpanan
-      final double targetSize = (frameSize * pixelRatio).clamp(256.0, 512.0);
-
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
-      final srcRect = Rect.fromLTWH(
-        _framePadding * pixelRatio,
-        _framePadding * pixelRatio,
-        frameSize * pixelRatio,
-        frameSize * pixelRatio,
-      );
-      final dstRect = Rect.fromLTWH(0, 0, targetSize, targetSize);
-
-      canvas.drawImageRect(
+      fullImage = await boundary.toImage(pixelRatio: 2.5);
+      final croppedFile = await saveProfileCrop(
         fullImage,
-        srcRect,
-        dstRect,
-        Paint()
-          ..isAntiAlias = true
-          ..filterQuality = FilterQuality.high,
-      );
-      final croppedImage = await recorder.endRecording().toImage(
-        targetSize.round(),
-        targetSize.round(),
+        inset: _framePadding * fullImage.width / boxSize,
       );
 
-      final byteData = await croppedImage.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) {
-        if (!mounted) return;
-        Navigator.of(context).pop(widget.imageFile);
-        return;
-      }
-
-      final pngBytes = byteData.buffer.asUint8List();
-      final tempDir = await getTemporaryDirectory();
-      final croppedFile = File(
-        '${tempDir.path}/cropped_profile_${DateTime.now().millisecondsSinceEpoch}.png',
-      );
-      await croppedFile.writeAsBytes(pngBytes);
-
-      if (!mounted) return;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       Navigator.of(context).pop(croppedFile);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isProcessing = false;
-      });
-      Navigator.of(context).pop(widget.imageFile);
+    } catch (_) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      setState(() => _isProcessing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal memotong foto. Coba lagi atau pilih foto lain.'),
+        ),
+      );
+    } finally {
+      fullImage?.dispose();
     }
   }
 
@@ -149,7 +125,10 @@ class _AturPosisiFotoScreenState extends State<AturPosisiFotoScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 // Tentukan ukuran kotak crop agar proporsional di semua layar
-                final double boxSize = (constraints.maxWidth - 40).clamp(280.0, 350.0);
+                final double boxSize = (constraints.maxWidth - 40).clamp(
+                  280.0,
+                  350.0,
+                );
 
                 double childWidth = boxSize;
                 double childHeight = boxSize;
@@ -167,7 +146,10 @@ class _AturPosisiFotoScreenState extends State<AturPosisiFotoScreen> {
                 }
 
                 return SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 24,
+                  ),
                   child: Column(
                     children: [
                       // Square Crop Container with Framing Overlay
@@ -196,20 +178,34 @@ class _AturPosisiFotoScreenState extends State<AturPosisiFotoScreen> {
                                     width: boxSize,
                                     height: boxSize,
                                     color: Colors.black,
-                                    child: InteractiveViewer(
-                                      transformationController: _transformController,
-                                      minScale: 1.0,
-                                      maxScale: 4.0,
-                                      boundaryMargin: const EdgeInsets.all(_framePadding),
-                                      child: SizedBox(
-                                        width: childWidth,
-                                        height: childHeight,
-                                        child: Image.file(
-                                          widget.imageFile,
-                                          fit: BoxFit.cover,
-                                        ),
-                                      ),
-                                    ),
+                                    child: _decodeFailed
+                                        ? const Center(
+                                            child: Text(
+                                              'Foto tidak dapat dibuka. Pilih foto lain.',
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          )
+                                        : InteractiveViewer(
+                                            constrained: false,
+                                            transformationController:
+                                                _transformController,
+                                            minScale: 1.0,
+                                            maxScale: 4.0,
+                                            boundaryMargin:
+                                                const EdgeInsets.all(
+                                                  _framePadding,
+                                                ),
+                                            child: SizedBox(
+                                              width: childWidth,
+                                              height: childHeight,
+                                              child: RawImage(
+                                                image: _image,
+                                                fit: BoxFit.cover,
+                                              ),
+                                            ),
+                                          ),
                                   ),
                                 ),
                               ),
@@ -239,14 +235,16 @@ class _AturPosisiFotoScreenState extends State<AturPosisiFotoScreen> {
                           Icon(
                             Icons.pinch_outlined,
                             size: 16,
-                            color: const Color(0xFF17152B).withValues(alpha: 0.6),
+                            color: const Color(0xFF17152B)
+                                .withValues(alpha: 0.6),
                           ),
                           const SizedBox(width: 8),
                           Text(
                             'Geser & cubit untuk menyesuaikan foto dalam lingkaran',
                             style: GoogleFonts.roboto(
                               fontSize: 12,
-                              color: const Color(0xFF17152B).withValues(alpha: 0.7),
+                              color: const Color(0xFF17152B)
+                                  .withValues(alpha: 0.7),
                             ),
                           ),
                         ],
@@ -294,7 +292,9 @@ class _AturPosisiFotoScreenState extends State<AturPosisiFotoScreen> {
 
                           // Tombol SELESAI
                           GestureDetector(
-                            onTap: _isProcessing ? null : () => _handleFinishCrop(boxSize),
+                            onTap: _isProcessing || _image == null
+                                ? null
+                                : () => _handleFinishCrop(boxSize),
                             child: Container(
                               height: 44,
                               width: 120,

@@ -1,27 +1,18 @@
 import 'dart:async';
-import 'package:firebase_auth/firebase_auth.dart';
+
+import '../../data/otp_delivery.dart';
+
 import 'package:flutter/material.dart';
+
 import '../../../../core/constants/app_colors.dart';
-import '../../data/auth_service.dart';
-import '../../data/wa_gateway_service.dart';
+import '../modules/forgot_password/forgot_password_logic.dart';
 import '../modules/forgot_password/forgot_password_dialogs.dart';
 import '../modules/forgot_password/forgot_password_step_cards.dart';
 
-enum ForgotPasswordStep {
-  requestOtp,
-  verifyOtp,
-  resetPassword,
-}
+enum ForgotPasswordStep { requestOtp, verifyOtp, resetPassword }
 
 class ForgotPasswordScreen extends StatefulWidget {
-  final AuthService? authService;
-  final WaGatewayService? waGatewayService;
-
-  const ForgotPasswordScreen({
-    super.key,
-    this.authService,
-    this.waGatewayService,
-  });
+  const ForgotPasswordScreen({super.key});
 
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
@@ -30,14 +21,15 @@ class ForgotPasswordScreen extends StatefulWidget {
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   ForgotPasswordStep _currentStep = ForgotPasswordStep.requestOtp;
 
-  late final AuthService _authService;
-  late final WaGatewayService _waGatewayService;
+  final _logic = ForgotPasswordLogic();
+  late OtpDelivery _delivery;
 
   final TextEditingController _identifierController = TextEditingController();
-  final List<TextEditingController> _otpControllers =
-      List.generate(6, (_) => TextEditingController());
-  final List<FocusNode> _otpFocusNodes =
-      List.generate(6, (_) => FocusNode());
+  final List<TextEditingController> _otpControllers = List.generate(
+    6,
+    (_) => TextEditingController(),
+  );
+  final List<FocusNode> _otpFocusNodes = List.generate(6, (_) => FocusNode());
   final TextEditingController _newPasswordController = TextEditingController();
   final TextEditingController _confirmPasswordController =
       TextEditingController();
@@ -49,18 +41,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   bool _hasPasswordError = false;
   String? _errorMessage;
 
-  String _normalizedPhone = '';
-  String? _matchedUserEmail;
   int _resendCountdown = 60;
   Timer? _countdownTimer;
 
-  bool get _isEmailInput => _identifierController.text.trim().contains('@');
+  bool get _isEmailInput => _logic.isEmail(_identifierController.text);
 
   @override
   void initState() {
     super.initState();
-    _authService = widget.authService ?? AuthService();
-    _waGatewayService = widget.waGatewayService ?? WaGatewayService();
     _identifierController.addListener(_onIdentifierChanged);
   }
 
@@ -105,157 +93,87 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _sendOtp({bool isResend = false}) async {
-    final text = _identifierController.text.trim();
-    if (text.isEmpty) {
-      setState(() {
-        _errorMessage = 'Masukkan no. WhatsApp atau alamat email.';
-      });
-      return;
+    if (_isLoading || (isResend && _resendCountdown > 0)) return;
+    if (!isResend) {
+      final delivery = _logic.deliveryFor(_identifierController.text);
+      if (delivery == null) {
+        setState(
+          () =>
+              _errorMessage = 'Masukkan nomor WhatsApp atau email yang valid.',
+        );
+        return;
+      }
+      _delivery = delivery;
     }
-
-    final isEmail = text.contains('@');
-
     setState(() {
       _isLoading = true;
       _errorMessage = null;
       _hasOtpError = false;
     });
-
-    if (isEmail) {
-      final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-      if (!emailRegex.hasMatch(text)) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = 'Format alamat email tidak valid.';
-        });
-        return;
+    try {
+      final simulation = await _logic.sendOtp(_delivery);
+      if (!mounted) return;
+      for (final c in _otpControllers) {
+        c.clear();
       }
-
-      try {
-        await _authService.auth
-            .sendPasswordResetEmail(email: text.toLowerCase());
-        if (!mounted) return;
-        setState(() => _isLoading = false);
-        showForgotEmailSentDialog(context, text.toLowerCase());
-      } on FirebaseAuthException catch (e) {
-        if (!mounted) return;
+      setState(() => _currentStep = ForgotPasswordStep.verifyOtp);
+      _startCountdown();
+      _otpFocusNodes.first.requestFocus();
+      if (simulation != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('OTP simulasi QA: $simulation')));
+      }
+    } catch (_) {
+      if (mounted) {
         setState(() {
-          _isLoading = false;
-          if (e.code == 'user-not-found') {
-            _errorMessage = 'Alamat email ini belum terdaftar di RideOn.';
-          } else {
-            _errorMessage = e.message ?? 'Gagal mengirim email reset kata sandi.';
-          }
-        });
-      } catch (e) {
-        if (!mounted) return;
-        setState(() {
-          _isLoading = false;
-          _errorMessage = 'Gagal mengirim email: $e';
+          _hasOtpError = isResend;
+          _errorMessage = 'Kode OTP tidak dapat dikirim. Coba lagi nanti.';
         });
       }
-    } else {
-      final normalized = _authService.normalizePhoneNumber(text);
-      if (normalized.length < 10) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = 'Nomor WhatsApp tidak valid (minimal 10 digit).';
-        });
-        return;
-      }
-
-      try {
-        final waResult = await _waGatewayService.sendOtp(
-          normalized,
-          purpose: 'reset_password',
-        );
-
-        if (!mounted) return;
-        if (!waResult.success) {
-          setState(() {
-            _isLoading = false;
-            _errorMessage =
-                waResult.error ?? 'Gagal mengirimkan kode OTP ke WhatsApp.';
-          });
-          return;
-        }
-
-        for (var c in _otpControllers) {
-          c.clear();
-        }
-
-        setState(() {
-          _isLoading = false;
-          _normalizedPhone = normalized;
-          _currentStep = ForgotPasswordStep.verifyOtp;
-          _hasOtpError = false;
-          _errorMessage = null;
-        });
-
-        _startCountdown();
-      } catch (e) {
-        if (!mounted) return;
-        setState(() {
-          _isLoading = false;
-          _errorMessage = 'Terjadi kesalahan: $e';
-        });
-      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   Future<void> _verifyOtp() async {
-    final otp = _otpControllers.map((c) => c.text.trim()).join();
-    if (otp.length < 6) {
-      setState(() {
-        _hasOtpError = true;
-        _errorMessage = 'Masukkan 6 digit kode OTP WhatsApp secara lengkap.';
-      });
-      return;
-    }
-
+    if (_isLoading || _currentStep != ForgotPasswordStep.verifyOtp) return;
+    final code = _otpControllers.map((c) => c.text).join();
     setState(() {
       _isLoading = true;
       _hasOtpError = false;
-      _errorMessage = null;
     });
-
     try {
-      final isValid = await _waGatewayService.verifyOtp(_normalizedPhone, otp);
-      if (!mounted) return;
-
-      if (!isValid) {
-        setState(() {
-          _isLoading = false;
-          _hasOtpError = true;
-          _errorMessage = 'Kode OTP WhatsApp tidak valid atau telah kedaluwarsa.';
-        });
-        return;
+      if (code.length != 6 || !await _logic.verifyOtp(_delivery, code)) {
+        throw const FormatException();
       }
-
-      setState(() {
-        _isLoading = false;
-        _hasOtpError = false;
-        _errorMessage = null;
-        _currentStep = ForgotPasswordStep.resetPassword;
-      });
-    } catch (e) {
       if (!mounted) return;
+      _countdownTimer?.cancel();
       setState(() {
-        _isLoading = false;
-        _hasOtpError = true;
-        _errorMessage = 'Gagal memverifikasi OTP: $e';
+        _currentStep = ForgotPasswordStep.resetPassword;
+        _errorMessage = null;
       });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _hasOtpError = true;
+          _errorMessage = 'Kode OTP tidak valid atau kedaluwarsa. Coba lagi.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   Future<void> _saveNewPassword() async {
+    if (_isLoading || _currentStep != ForgotPasswordStep.resetPassword) return;
     final p1 = _newPasswordController.text;
     final p2 = _confirmPasswordController.text;
 
-    if (p1.length < 6) {
+    if (p1.length < 8) {
       setState(() {
         _hasPasswordError = true;
-        _errorMessage = 'Kata sandi minimal 6 karakter.';
+        _errorMessage = 'Kata sandi minimal 8 karakter.';
       });
       return;
     }
@@ -271,46 +189,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     setState(() {
       _isLoading = true;
       _hasPasswordError = false;
-      _errorMessage = null;
     });
-
     try {
-      final result = await _waGatewayService.resetPassword(
-        phoneNumber: _normalizedPhone,
-        newPassword: p1,
-      );
-
-      if (!mounted) return;
-
-      if (result['success'] == true) {
-        setState(() => _isLoading = false);
-        showForgotSuccessDialog(context);
-        return;
+      await _logic.resetPassword(_delivery, p1);
+      if (mounted) showForgotSuccessDialog(context);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _hasPasswordError = true;
+          _errorMessage = 'Kata sandi gagal diubah. Jika kode kedaluwarsa, ulangi pemulihan.';
+        });
       }
-
-      if (_matchedUserEmail != null &&
-          _matchedUserEmail!.isNotEmpty &&
-          !_matchedUserEmail!.endsWith('@rideon.id')) {
-        await _authService.auth
-            .sendPasswordResetEmail(email: _matchedUserEmail!);
-        if (!mounted) return;
-        setState(() => _isLoading = false);
-        showForgotEmailFallbackDialog(context, _matchedUserEmail!);
-        return;
-      }
-
-      setState(() {
-        _isLoading = false;
-        _hasPasswordError = true;
-        _errorMessage = result['error'] ?? 'Gagal memperbarui kata sandi.';
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _hasPasswordError = true;
-        _errorMessage = 'Terjadi kesalahan: $e';
-      });
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -322,18 +213,22 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: AppColors.splashGradient,
-        ),
+        decoration: const BoxDecoration(gradient: AppColors.splashGradient),
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 16.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10.0,
+                vertical: 16.0,
+              ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: size.width > 393 ? 373 : size.width - 20,
                 ),
-                child: _buildCurrentStepCard(),
+                child: AbsorbPointer(
+                  absorbing: _isLoading,
+                  child: _buildCurrentStepCard(),
+                ),
               ),
             ),
           ),
@@ -355,7 +250,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         );
       case ForgotPasswordStep.verifyOtp:
         return ForgotVerifyOtpCard(
-          normalizedPhone: _normalizedPhone,
+          target: _delivery.target,
+          isEmail: _delivery.channel == 'EMAIL',
           hasOtpError: _hasOtpError,
           errorMessage: _errorMessage,
           otpControllers: _otpControllers,
@@ -375,9 +271,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           hasPasswordError: _hasPasswordError,
           errorMessage: _errorMessage,
           isLoading: _isLoading,
-          onToggleNewPassword: () => setState(
-            () => _obscureNewPassword = !_obscureNewPassword,
-          ),
+          onToggleNewPassword: () =>
+              setState(() => _obscureNewPassword = !_obscureNewPassword),
           onToggleConfirmPassword: () => setState(
             () => _obscureConfirmPassword = !_obscureConfirmPassword,
           ),

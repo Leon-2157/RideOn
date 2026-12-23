@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+
+import '../../../auth/presentation/pages/login_screen.dart';
 import '../modules/activity_card/activity_card_widget.dart';
 import 'rangkuman_aktivitas_screen.dart';
 
@@ -15,11 +19,35 @@ class AktivitasScreen extends StatefulWidget {
   final VoidCallback? onBack;
   final int refreshTick;
 
-  const AktivitasScreen({
-    super.key,
-    this.onBack,
-    this.refreshTick = 0,
-  });
+  const AktivitasScreen({super.key, this.onBack, this.refreshTick = 0});
+
+  static Future<void> openOrder(
+    BuildContext context,
+    CustomerOrder order,
+  ) async {
+    final api = CustomerApiService();
+    if (!api.hasSession ||
+        order.id.isEmpty ||
+        order.customerId != api.cachedUserId) {
+      return;
+    }
+    final generation = api.sessionGeneration;
+    final latest = api.latestOrder(order.id);
+    if (latest != null &&
+        latest.orderVersion > order.orderVersion &&
+        latest.supersedes(order)) {
+      order = latest;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => RangkumanAktivitasScreen(
+          activity: _AktivitasScreenState._mapOrderToActivity(order),
+          order: order,
+          sessionGeneration: generation,
+        ),
+      ),
+    );
+  }
 
   @override
   State<AktivitasScreen> createState() => _AktivitasScreenState();
@@ -29,6 +57,17 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
   // 0: Semua, 1: FlexRide, 2: FlexFood, 3: FlexSend
   int _selectedFilterIndex = 0;
   bool _isLoadingLive = false;
+  bool _loadFailed = false;
+  bool _recoveryFailed = false;
+  bool _nextFailed = false;
+  bool _loadingNext = false;
+  bool _expired = false;
+  bool _wasSignedIn = false;
+  String _scope = 'ALL';
+  String? _nextCursor;
+  int _request = 0;
+  String? get _service =>
+      const [null, 'FLEX_RIDE', 'FLEX_FOOD', 'FLEX_SEND'][_selectedFilterIndex];
   late List<Map<String, dynamic>> _activities;
 
   static List<Map<String, dynamic>> _fallbackActivities() => [
@@ -42,8 +81,6 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
       'driver': 'Gufran Fadlurrahman',
       'vehicle': 'Honda supra | BL67SI',
       'metode': 'Bayar Pakai Cash',
-      'foodRating': 5,
-      'driverRating': 5,
       'isFav': false,
     },
     {
@@ -57,7 +94,6 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
       'driver': 'Pikri Haykal',
       'vehicle': 'Honda Vario 160 | BG 4563 R',
       'metode': 'Bayar Pakai Cash',
-      'driverRating': 5,
       'isFav': true,
       'pickup': 'Titik Jemput Pelanggan',
       'destination': 'Tujuan Pengantaran',
@@ -74,7 +110,6 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
       'driver': 'Luthfi Fadil',
       'vehicle': 'Honda Beat | BK 789 M',
       'metode': 'Bayar Pakai E-Wallet',
-      'driverRating': 5,
       'isFav': false,
     },
   ];
@@ -85,6 +120,31 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
     _activities = CustomerApiService.enableLocalFallback
         ? _fallbackActivities()
         : [];
+    if (!CustomerApiService.enableLocalFallback) {
+      final api = CustomerApiService();
+      _wasSignedIn = api.hasSession;
+      api.sessionChanges.addListener(_onSessionChange);
+      _loadLiveOrders();
+    }
+  }
+
+  @override
+  void dispose() {
+    CustomerApiService().sessionChanges.removeListener(_onSessionChange);
+    super.dispose();
+  }
+
+  void _onSessionChange() {
+    final signedIn = CustomerApiService().hasSession;
+    _request++;
+    setState(() {
+      _expired = !signedIn && _wasSignedIn;
+      _wasSignedIn = signedIn;
+      _activities = [];
+      _isLoadingLive = _loadingNext = _loadFailed = _nextFailed =
+          _recoveryFailed = false;
+      _nextCursor = null;
+    });
     _loadLiveOrders();
   }
 
@@ -99,39 +159,105 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
 
   static String _formatOrderDate(String raw) {
     final trimmed = raw.trim();
-    if (trimmed.isEmpty) return 'Hari Ini';
+    if (trimmed.isEmpty) return 'Tanggal tidak tercatat';
     final parsed = DateTime.tryParse(trimmed)?.toLocal();
     if (parsed == null) return trimmed;
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
     ];
     final hh = parsed.hour.toString().padLeft(2, '0');
     final mm = parsed.minute.toString().padLeft(2, '0');
     return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}, $hh:$mm';
   }
 
-  Future<void> _loadLiveOrders() async {
+  Future<void> _loadLiveOrders({bool next = false, bool reset = false}) async {
     final api = CustomerApiService();
     if (!api.hasSession || CustomerApiService.enableLocalFallback) return;
-    if (mounted) {
-      setState(() => _isLoadingLive = true);
+    final cursor = next ? _nextCursor : null;
+    if (next && (cursor == null || _loadingNext || _isLoadingLive)) return;
+    final generation = api.sessionGeneration;
+    final request = ++_request;
+    final scope = _scope;
+    final service = _service;
+    bool current() =>
+        mounted && request == _request && generation == api.sessionGeneration;
+    setState(() {
+      _loadingNext = next;
+      _isLoadingLive = !next;
+      _nextFailed = false;
+      if (!next) {
+        _loadFailed = _recoveryFailed = false;
+        _nextCursor = null;
+        if (reset) _activities = [];
+      }
+    });
+    if (!next) {
+      // Recovery is independent of the history cursor, filter and request result.
+      unawaited(
+        api.recoverActiveOrder().then<void>(
+          (_) {},
+          onError: (Object _) {
+            if (current()) setState(() => _recoveryFailed = true);
+          },
+        ),
+      );
     }
     try {
-      final orders = await api.getMyOrders();
-      if (!mounted) return;
+      final page = await api.getOrderHistory(
+        scope: scope,
+        service: service,
+        cursor: cursor,
+      );
+      if (!current()) return;
+      final seen = next
+          ? _activities.map((row) => row['id']).toSet()
+          : <Object?>{};
       setState(() {
-        _activities = orders.map(_mapOrderToActivity).toList();
-        _isLoadingLive = false;
+        _activities = [
+          if (next) ..._activities,
+          for (final order in page.orders)
+            if (seen.add(order.id)) _mapOrderToActivity(order),
+        ];
+        _nextCursor = page.nextCursor;
       });
     } catch (_) {
-      if (mounted) {
-        setState(() => _isLoadingLive = false);
-      }
+      if (!current()) return;
+      setState(() {
+        if (next) {
+          _nextFailed = true;
+        } else {
+          _loadFailed = true;
+        }
+      });
+    } finally {
+      if (current()) setState(() => _isLoadingLive = _loadingNext = false);
     }
   }
 
-  Map<String, dynamic> _mapOrderToActivity(CustomerOrder o) {
+  // A cancellation can finish while the history page is still in flight.
+  static Map<String, dynamic> _currentActivity(Map<String, dynamic> row) {
+    final order = row['order'] as CustomerOrder?;
+    if (order == null) return row;
+    final latest = CustomerApiService().latestOrder(order.id);
+    return latest != null &&
+            latest.orderVersion > order.orderVersion &&
+            latest.supersedes(order)
+        ? _mapOrderToActivity(latest)
+        : row;
+  }
+
+  static Map<String, dynamic> _mapOrderToActivity(CustomerOrder o) {
     final st = o.serviceType.toUpperCase();
     String service = 'FlexRide';
     IconData icon = Icons.sports_motorsports_rounded;
@@ -142,9 +268,10 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
       service = 'FlexSend';
       icon = Icons.local_shipping_rounded;
     }
-    final priceText = o.totalCustomerPay
-        .toString()
-        .replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.');
+    final priceText = o.totalCustomerPay.toString().replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]}.',
+    );
     final vehicleParts = <String>[
       if (o.driverVehicleBrand.trim().isNotEmpty) o.driverVehicleBrand.trim(),
       if (o.driverPlate.trim().isNotEmpty) o.driverPlate.trim(),
@@ -161,22 +288,22 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
       'title': o.storeName.isNotEmpty
           ? o.storeName
           : (o.dropoffAddress.isNotEmpty
-              ? '${o.pickupAddress} -> ${o.dropoffAddress}'
-              : 'Pesanan $service'),
-      'items': o.items.isNotEmpty
+                ? '${o.pickupAddress} -> ${o.dropoffAddress}'
+                : 'Pesanan $service'),
+      'items': o.isActive
+          ? 'Lanjutkan pesanan • ${o.status}'
+          : o.items.isNotEmpty
           ? o.items.map((i) => '${i.qty}x ${i.itemName}').join(', ')
           : o.status,
-      'price': 'Rp $priceText',
+      'price': o.hasCustomerTotal ? 'Rp $priceText' : 'Total belum tersedia',
       'date': _formatOrderDate(o.createdAt),
       'icon': icon,
-      'driver': o.driverName.isNotEmpty ? o.driverName : 'Menunggu Driver',
+      'driver': o.driverName.isNotEmpty
+          ? o.driverName
+          : 'Nama driver tidak tercatat',
       'driverAvatarUrl': o.driverAvatarUrl,
       'vehicle': vehicleLabel,
-      'metode': o.paymentMethod == 'QRIS'
-          ? 'Bayar Pakai QRIS'
-          : 'Bayar Pakai Cash',
-      'foodRating': o.ratingStoreScore > 0 ? o.ratingStoreScore : 5,
-      'driverRating': o.ratingDriverScore > 0 ? o.ratingDriverScore : 5,
+      'metode': o.paymentMethod,
       'isFav': false,
       'pickup': o.pickupAddress,
       'destination': o.dropoffAddress,
@@ -205,9 +332,7 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
               ),
-              borderRadius: BorderRadius.vertical(
-                bottom: Radius.circular(28),
-              ),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
               boxShadow: [
                 BoxShadow(
                   color: Color(0x18000000),
@@ -228,7 +353,8 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
                       left: 16,
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: widget.onBack ??
+                        onTap:
+                            widget.onBack ??
                             () => Navigator.of(context).maybePop(),
                         child: Container(
                           width: 34,
@@ -271,7 +397,11 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
                 children: [
                   _buildFilterTab(0, 'Semua', Icons.all_inclusive_rounded),
                   const SizedBox(width: 8),
-                  _buildFilterTab(1, 'FlexRide', Icons.sports_motorsports_rounded),
+                  _buildFilterTab(
+                    1,
+                    'FlexRide',
+                    Icons.sports_motorsports_rounded,
+                  ),
                   const SizedBox(width: 8),
                   _buildFilterTab(2, 'FlexFood', Icons.lunch_dining_rounded),
                   const SizedBox(width: 8),
@@ -281,16 +411,95 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
             ),
           ),
 
-          // Activities List
+          if (!CustomerApiService.enableLocalFallback &&
+              CustomerApiService().hasSession)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: DropdownButton<String>(
+                key: const Key('activity-scope'),
+                value: _scope,
+                items: const [
+                  DropdownMenuItem(value: 'ALL', child: Text('Semua status')),
+                  DropdownMenuItem(
+                    value: 'ACTIVE',
+                    child: Text('Sedang berjalan'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'HISTORY',
+                    child: Text('Riwayat akhir'),
+                  ),
+                ],
+                onChanged: (scope) {
+                  if (scope == null || scope == _scope) return;
+                  setState(() => _scope = scope);
+                  _loadLiveOrders(reset: true);
+                },
+              ),
+            ),
+          if (_loadFailed)
+            TextButton.icon(
+              onPressed: _isLoadingLive ? null : _loadLiveOrders,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Gagal memuat pesanan. Coba lagi'),
+            ),
+          if (_recoveryFailed)
+            TextButton.icon(
+              onPressed: _isLoadingLive ? null : _loadLiveOrders,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Pesanan aktif belum bisa diperiksa'),
+            ),
           Expanded(
-            child: Builder(
-              builder: (context) {
-                final filteredActivities = _activities.where((act) {
-                  if (_selectedFilterIndex == 1) return act['service'] == 'FlexRide';
-                  if (_selectedFilterIndex == 2) return act['service'] == 'FlexFood';
-                  if (_selectedFilterIndex == 3) return act['service'] == 'FlexSend';
-                  return true;
-                }).toList();
+            child: ValueListenableBuilder<CustomerOrder?>(
+              valueListenable: CustomerApiService().activeOrder,
+              builder: (context, active, _) {
+                final api = CustomerApiService();
+                if (!CustomerApiService.enableLocalFallback &&
+                    !api.hasSession) {
+                  return Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _expired
+                              ? 'Sesi berakhir. Masuk kembali.'
+                              : 'Masuk untuk melihat aktivitas.',
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const LoginScreen(),
+                            ),
+                          ),
+                          child: const Text('Masuk'),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                if (active?.customerId != api.cachedUserId ||
+                    _scope == 'HISTORY') {
+                  active = null;
+                }
+                final filteredActivities =
+                    [
+                      if (active != null) _mapOrderToActivity(active),
+                      for (final row in _activities)
+                        if (active == null || row['id'] != active.id)
+                          _currentActivity(row),
+                    ].where((act) {
+                      final o = act['order'] as CustomerOrder?;
+                      if (o != null &&
+                          ((_scope == 'ACTIVE' && !o.isActive) ||
+                              (_scope == 'HISTORY' && !o.isTerminal))) {
+                        return false;
+                      }
+                      return switch (_selectedFilterIndex) {
+                        1 => act['service'] == 'FlexRide',
+                        2 => act['service'] == 'FlexFood',
+                        3 => act['service'] == 'FlexSend',
+                        _ => true,
+                      };
+                    }).toList();
 
                 if (_isLoadingLive && filteredActivities.isEmpty) {
                   return const Center(
@@ -298,7 +507,10 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
                   );
                 }
 
-                if (filteredActivities.isEmpty) {
+                if (filteredActivities.isEmpty && _loadFailed) {
+                  return const SizedBox.shrink();
+                }
+                if (filteredActivities.isEmpty && _nextCursor == null) {
                   return Center(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -312,7 +524,9 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Belum ada riwayat pesanan',
+                            _scope == 'ACTIVE'
+                                ? 'Tidak ada pesanan berjalan'
+                                : 'Belum ada riwayat pesanan',
                             style: GoogleFonts.poppins(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
@@ -336,20 +550,48 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
 
                 return ListView.separated(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 16.0, vertical: 12.0),
-                  itemCount: filteredActivities.length,
+                    horizontal: 16.0,
+                    vertical: 12.0,
+                  ),
+                  itemCount:
+                      filteredActivities.length + (_nextCursor != null ? 1 : 0),
                   separatorBuilder: (_, _) => const SizedBox(height: 14),
                   itemBuilder: (context, index) {
+                    if (index == filteredActivities.length) {
+                      return Center(
+                        child: TextButton(
+                          key: const Key('activity-next'),
+                          onPressed: _loadingNext
+                              ? null
+                              : () => _loadLiveOrders(next: true),
+                          child: Text(
+                            _loadingNext
+                                ? 'Memuat…'
+                                : _nextFailed
+                                ? 'Gagal memuat halaman. Coba lagi'
+                                : 'Muat lebih banyak',
+                          ),
+                        ),
+                      );
+                    }
                     final act = filteredActivities[index];
                     final bool isFav = act['isFav'] == true;
                     return ActivityCardWidget(
                       activity: act,
-                      onToggleFavorite: () {
-                        setState(() {
-                          act['isFav'] = !isFav;
-                        });
-                      },
-                      onTap: () {
+                      onToggleFavorite: !CustomerApiService.enableLocalFallback
+                          ? null
+                          : () {
+                              setState(() {
+                                act['isFav'] = !isFav;
+                              });
+                            },
+                      onTap: () async {
+                        final order = act['order'] as CustomerOrder?;
+                        if (order != null) {
+                          await AktivitasScreen.openOrder(context, order);
+                          if (mounted) _loadLiveOrders();
+                          return;
+                        }
                         Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (context) => RangkumanAktivitasScreen(
@@ -373,7 +615,11 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
   Widget _buildFilterTab(int index, String title, IconData icon) {
     final bool isSelected = _selectedFilterIndex == index;
     return GestureDetector(
-      onTap: () => setState(() => _selectedFilterIndex = index),
+      onTap: () {
+        if (index == _selectedFilterIndex) return;
+        setState(() => _selectedFilterIndex = index);
+        _loadLiveOrders(reset: true);
+      },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),

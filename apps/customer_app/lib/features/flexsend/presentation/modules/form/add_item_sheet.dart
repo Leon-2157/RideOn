@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../models/flexsend_item_model.dart';
 
 void showAddItemSheet({
@@ -10,6 +12,7 @@ void showAddItemSheet({
   final nameController = TextEditingController();
   final notesController = TextEditingController();
   int qty = 1;
+  int? unitPrice = 0;
   String selectedUnit = 'kg';
 
   final List<String> availableUnits = [
@@ -108,8 +111,10 @@ void showAddItemSheet({
                       ),
                       IconButton(
                         key: const Key('close_add_item'),
-                        icon: const Icon(Icons.close_rounded,
-                            color: Color(0xFF8C86A8)),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Color(0xFF8C86A8),
+                        ),
                         splashRadius: 20,
                         onPressed: () => Navigator.of(context).pop(),
                       ),
@@ -153,21 +158,30 @@ void showAddItemSheet({
                                     fontSize: 12,
                                     color: const Color(0xFFA5A0BF),
                                   ),
-                                  prefixIcon: const Icon(Icons.edit_note_rounded,
-                                      color: Color(0xFF6B48FC), size: 20),
+                                  prefixIcon: const Icon(
+                                    Icons.edit_note_rounded,
+                                    color: Color(0xFF6B48FC),
+                                    size: 20,
+                                  ),
                                   filled: true,
                                   fillColor: const Color(0xFFF9F8FF),
                                   contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 12),
+                                    horizontal: 10,
+                                    vertical: 12,
+                                  ),
                                   enabledBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(14),
                                     borderSide: const BorderSide(
-                                        color: Color(0xFFE9E4FF), width: 1.2),
+                                      color: Color(0xFFE9E4FF),
+                                      width: 1.2,
+                                    ),
                                   ),
                                   focusedBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(14),
                                     borderSide: const BorderSide(
-                                        color: Color(0xFF6B48FC), width: 1.5),
+                                      color: Color(0xFF6B48FC),
+                                      width: 1.5,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -194,12 +208,16 @@ void showAddItemSheet({
                             const SizedBox(height: 6),
                             Container(
                               height: 48,
-                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFF9F8FF),
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                    color: const Color(0xFFE9E4FF), width: 1.2),
+                                  color: const Color(0xFFE9E4FF),
+                                  width: 1.2,
+                                ),
                               ),
                               child: Row(
                                 children: [
@@ -224,8 +242,9 @@ void showAddItemSheet({
                                   ),
                                   // Teks Angka
                                   Padding(
-                                    padding:
-                                        const EdgeInsets.symmetric(horizontal: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 2,
+                                    ),
                                     child: Text(
                                       '$qty',
                                       style: GoogleFonts.poppins(
@@ -263,9 +282,10 @@ void showAddItemSheet({
                                         isDense: true,
                                         isExpanded: true,
                                         icon: const Icon(
-                                            Icons.arrow_drop_down_rounded,
-                                            size: 18,
-                                            color: Color(0xFF6B48FC)),
+                                          Icons.arrow_drop_down_rounded,
+                                          size: 18,
+                                          color: Color(0xFF6B48FC),
+                                        ),
                                         style: GoogleFonts.poppins(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w600,
@@ -280,7 +300,8 @@ void showAddItemSheet({
                                         onChanged: (val) {
                                           if (val != null) {
                                             setSheetState(
-                                                () => selectedUnit = val);
+                                              () => selectedUnit = val,
+                                            );
                                           }
                                         },
                                       ),
@@ -296,6 +317,22 @@ void showAddItemSheet({
                   ),
                   const SizedBox(height: 16),
 
+                  TextField(
+                    key: const Key('input_item_price'),
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(10),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: 'Estimasi harga per $selectedUnit (Rp)',
+                      hintText: '0 jika belum tahu',
+                    ),
+                    onChanged: (text) => setSheetState(
+                      () => unitPrice = text.isEmpty ? 0 : int.tryParse(text),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   // Catatan untuk Driver (Opsional)
                   Text(
                     'Catatan untuk Driver (Opsional)',
@@ -322,22 +359,31 @@ void showAddItemSheet({
                       ),
                       prefixIcon: const Padding(
                         padding: EdgeInsets.only(bottom: 20),
-                        child: Icon(Icons.speaker_notes_outlined,
-                            color: Color(0xFF8C86A8), size: 18),
+                        child: Icon(
+                          Icons.speaker_notes_outlined,
+                          color: Color(0xFF8C86A8),
+                          size: 18,
+                        ),
                       ),
                       filled: true,
                       fillColor: const Color(0xFFF9F8FF),
                       contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 12),
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
                         borderSide: const BorderSide(
-                            color: Color(0xFFE9E4FF), width: 1.2),
+                          color: Color(0xFFE9E4FF),
+                          width: 1.2,
+                        ),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
                         borderSide: const BorderSide(
-                            color: Color(0xFF6B48FC), width: 1.5),
+                          color: Color(0xFF6B48FC),
+                          width: 1.5,
+                        ),
                       ),
                     ),
                   ),
@@ -349,14 +395,14 @@ void showAddItemSheet({
                     height: 48,
                     child: ElevatedButton(
                       key: const Key('btn_save_item'),
-                      onPressed: isNameFilled
+                      onPressed: isNameFilled && unitPrice != null
                           ? () {
                               final name = nameController.text.trim();
                               final newItem = FlexSendItem(
                                 name: name,
                                 qty: qty,
                                 unit: selectedUnit,
-                                price: 0,
+                                price: unitPrice!,
                                 notes: notesController.text.isNotEmpty
                                     ? notesController.text
                                     : null,
@@ -377,8 +423,11 @@ void showAddItemSheet({
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.check_circle_outline_rounded,
-                              size: 18, color: Colors.white),
+                          const Icon(
+                            Icons.check_circle_outline_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
