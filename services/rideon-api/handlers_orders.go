@@ -908,15 +908,18 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, orderID string) {
 	var (
-		id, code, sType, cID, cName, cPhone, dID, stID, stName, vType, st, pMethod, pStat string
-		pAddr, dAddr, rPhoto, pPhoto, notes                                               string
-		pLat, pLng, dLat, dLng, distKm                                                    float64
-		durMin                                                                            int
-		delFee, itSub, talEst, talAct, parkFee, disc, cDrv, cSt, tot                      int64
+		id, code, sType, cID, cName, cPhone, dID, dName, dPhone, dAvatar, dPlate, dBrand string
+		stID, stName, vType, st, pMethod, pStat                                          string
+		pAddr, dAddr, rPhoto, pPhoto, notes                                              string
+		pLat, pLng, dLat, dLng, distKm, dRating                                          float64
+		durMin                                                                           int
+		delFee, itSub, talEst, talAct, parkFee, disc, cDrv, cSt, tot                     int64
 	)
 	err := s.db.QueryRowContext(r.Context(), `
 		SELECT o.id, o.order_code, o.service_type, o.customer_id, COALESCE(u.name, ''), COALESCE(u.phone, ''),
-		       COALESCE(o.driver_id, ''), COALESCE(o.store_id, ''), COALESCE(st.store_name, ''),
+		       COALESCE(o.driver_id, ''), COALESCE(du.name, ''), COALESCE(du.phone, ''), COALESCE(du.avatar_url, ''),
+		       COALESCE(d.vehicle_plate, ''), COALESCE(d.vehicle_brand, ''), COALESCE(d.rating_avg, 5.0),
+		       COALESCE(o.store_id, ''), COALESCE(st.store_name, ''),
 		       o.vehicle_type, o.status, o.payment_method, o.payment_status,
 		       o.pickup_address, o.pickup_lat, o.pickup_lng, o.dropoff_address, o.dropoff_lat, o.dropoff_lng,
 		       o.distance_km, o.duration_min, o.delivery_fee, o.items_subtotal,
@@ -925,10 +928,14 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 		       COALESCE(o.receipt_photo_url, ''), COALESCE(o.parking_photo_url, ''), COALESCE(o.notes, '')
 		FROM orders o
 		LEFT JOIN users u ON u.id = o.customer_id
+		LEFT JOIN drivers d ON d.id = o.driver_id
+		LEFT JOIN users du ON du.id = d.user_id
 		LEFT JOIN stores st ON st.id = o.store_id
 		WHERE o.id = ?
 	`, orderID).Scan(
-		&id, &code, &sType, &cID, &cName, &cPhone, &dID, &stID, &stName, &vType, &st, &pMethod, &pStat,
+		&id, &code, &sType, &cID, &cName, &cPhone,
+		&dID, &dName, &dPhone, &dAvatar, &dPlate, &dBrand, &dRating,
+		&stID, &stName, &vType, &st, &pMethod, &pStat,
 		&pAddr, &pLat, &pLng, &dAddr, &dLat, &dLng, &distKm, &durMin, &delFee, &itSub,
 		&talEst, &talAct, &parkFee, &disc, &cDrv, &cSt, &tot, &rPhoto, &pPhoto, &notes,
 	)
@@ -956,6 +963,12 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 			"customer_name":              cName,
 			"customer_phone":             cPhone,
 			"driver_id":                  dID,
+			"driver_name":                dName,
+			"driver_phone":               dPhone,
+			"driver_avatar_url":          dAvatar,
+			"driver_vehicle_plate":       dPlate,
+			"driver_vehicle_brand":       dBrand,
+			"driver_rating":              dRating,
 			"store_id":                   stID,
 			"store_name":                 stName,
 			"vehicle_type":               vType,
@@ -1677,7 +1690,7 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string) (s
 	}
 
 	if currentStatus != "CREATED" {
-		_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID' WHERE id = ? AND payment_status <> 'PAID'`, orderID)
+		_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID', payment_method = 'QRIS' WHERE id = ? AND (payment_status <> 'PAID' OR payment_method <> 'QRIS')`, orderID)
 		if s.firebase != nil {
 			go func(oID, st string) {
 				fbCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -1691,7 +1704,7 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string) (s
 	if serviceType == "FLEX_FOOD" {
 		_, err = s.db.ExecContext(ctx, `
 			UPDATE orders
-			SET status = 'WAITING_STORE_CONFIRM', payment_status = 'PAID'
+			SET status = 'WAITING_STORE_CONFIRM', payment_status = 'PAID', payment_method = 'QRIS'
 			WHERE id = ? AND status = 'CREATED'
 		`, orderID)
 		if err != nil {
@@ -1724,7 +1737,7 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string) (s
 	offerExpiresAt := time.Now().Add(time.Duration(offerSec) * time.Second)
 	_, err = s.db.ExecContext(ctx, `
 		UPDATE orders
-		SET status = 'SEARCHING_DRIVER', payment_status = 'PAID', offer_expires_at = ?
+		SET status = 'SEARCHING_DRIVER', payment_status = 'PAID', payment_method = 'QRIS', offer_expires_at = ?
 		WHERE id = ? AND status = 'CREATED'
 	`, offerExpiresAt, orderID)
 	if err != nil {

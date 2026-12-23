@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
+import '../../services/driver_api_service.dart';
 import 'reset_password_success_screen.dart';
 
 /// [ResetPasswordScreen]
@@ -10,12 +11,16 @@ import 'reset_password_success_screen.dart';
 /// - Figma/HalamanLogin/sandi baru 3.png (Sandi tersembunyi)
 /// - Figma/HalamanLogin/sandi baru 4.png (Sandi terlihat)
 class ResetPasswordScreen extends StatefulWidget {
+  final String? identifier;
+  final String? otpCode;
   final VoidCallback? onBackToLogin;
   final VoidCallback? onPasswordSaved;
   final bool showErrorBanner;
 
   const ResetPasswordScreen({
     super.key,
+    this.identifier,
+    this.otpCode,
     this.onBackToLogin,
     this.onPasswordSaved,
     this.showErrorBanner = false,
@@ -47,7 +52,10 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  bool _isSubmitting = false;
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
     final newPass = _newPasswordController.text;
     final confirmPass = _confirmPasswordController.text;
 
@@ -61,13 +69,42 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
     if (widget.onPasswordSaved != null) {
       widget.onPasswordSaved!();
-    } else {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (context) => const ResetPasswordSuccessScreen(),
-        ),
-      );
+      return;
     }
+
+    final id = widget.identifier?.trim() ?? '';
+    final code = widget.otpCode?.trim() ?? '';
+    if (id.isNotEmpty && code.isNotEmpty) {
+      if (newPass.trim().length < 6) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Kata sandi minimal 6 karakter.')),
+        );
+        return;
+      }
+      setState(() => _isSubmitting = true);
+      try {
+        await DriverApiService().resetPassword(
+          target: id,
+          code: code,
+          newPassword: newPass,
+        );
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _isSubmitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal memperbarui kata sandi: $e')),
+        );
+        return;
+      }
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => const ResetPasswordSuccessScreen(),
+      ),
+    );
   }
 
   @override

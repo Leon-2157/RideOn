@@ -144,6 +144,7 @@ func main() {
 	mux.HandleFunc("/v1/auth/me", srv.handleAuthMe)
 	mux.HandleFunc("/v1/auth/password", srv.handleAuthPassword)
 	mux.HandleFunc("/v1/auth/verify-password", srv.handleVerifyPassword)
+	mux.HandleFunc("/v1/auth/reset-password", srv.handleResetPassword)
 	mux.HandleFunc("/v1/auth/addresses", srv.handleAuthAddresses)
 	mux.HandleFunc("/v1/auth/addresses/", srv.handleAuthAddressByID)
 

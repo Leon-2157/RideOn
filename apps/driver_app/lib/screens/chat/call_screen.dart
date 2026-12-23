@@ -25,7 +25,7 @@ class CallScreen extends StatefulWidget {
     this.avatarInitials = 'MT',
     this.avatarAsset,
     this.isOnline = true,
-    this.initialDurationSeconds = 83,
+    this.initialDurationSeconds = 0,
     this.onEndCall,
     this.orderId,
     this.isIncoming = false,
@@ -55,7 +55,14 @@ class _CallScreenState extends State<CallScreen> {
       }
     });
     if (widget.orderId != null && widget.orderId!.isNotEmpty) {
-      _webrtcService = WebRtcCallService();
+      _webrtcService = WebRtcCallService(
+        onStatusChanged: (status) {
+          if (!mounted || _isEnded) return;
+          if (status == 'ENDED' || status == 'REJECTED') {
+            _endCall();
+          }
+        },
+      );
       unawaited(
         widget.isIncoming
             ? _webrtcService!.answerCall(orderId: widget.orderId!)

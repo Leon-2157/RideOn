@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/services/webrtc_call_service.dart';
 import '../modules/call/voice_call_overlay.dart';
 import '../modules/conversation/chat_input_bar.dart';
 import '../modules/conversation/conversation_header.dart';
@@ -58,6 +59,8 @@ class _ChatScreenState extends State<ChatScreen> {
   StreamSubscription<DatabaseEvent>? _rtdbChatSub;
   StreamSubscription<DatabaseEvent>? _rtdbDriverPresenceSub;
   StreamSubscription<DatabaseEvent>? _rtdbDriverLocationSub;
+  StreamSubscription<DatabaseEvent>? _rtdbCallSub;
+  bool _showingIncomingCall = false;
   bool _isWaitingAiReply = false;
   bool _isEscalatingTicket = false;
 
@@ -207,6 +210,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (driverId.isEmpty || Firebase.apps.isEmpty) return;
     _rtdbDriverPresenceSub?.cancel();
     _rtdbDriverLocationSub?.cancel();
+    _rtdbCallSub?.cancel();
     try {
       _rtdbDriverPresenceSub = FirebaseDatabase.instance
           .ref('driver_presence/$driverId')
@@ -309,6 +313,26 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     if (Firebase.apps.isEmpty) return;
+    _rtdbCallSub?.cancel();
+    _rtdbCallSub = WebRtcCallService.listenIncomingCalls(
+      orderId: orderId,
+      localRole: 'CUSTOMER',
+      onIncomingCall: (_) async {
+        if (!mounted || _showingIncomingCall) return;
+        _showingIncomingCall = true;
+        try {
+          await VoiceCallOverlay.showIncomingCallDialog(
+            context,
+            orderId: orderId,
+            callerLabel: (_resolvedDriverName ?? '').isNotEmpty
+                ? _resolvedDriverName!
+                : 'Mitra Driver',
+          );
+        } finally {
+          _showingIncomingCall = false;
+        }
+      },
+    );
     try {
       _rtdbChatSub = FirebaseDatabase.instance
           .ref('order_chats/$orderId')
@@ -355,6 +379,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _rtdbChatSub?.cancel();
     _rtdbDriverPresenceSub?.cancel();
     _rtdbDriverLocationSub?.cancel();
+    _rtdbCallSub?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();

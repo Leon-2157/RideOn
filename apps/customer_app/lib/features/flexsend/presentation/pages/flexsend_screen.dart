@@ -7,7 +7,9 @@ import 'package:latlong2/latlong.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
+import 'package:rideon/core/services/webrtc_call_service.dart';
 import 'package:rideon/core/widgets/order_account_guard.dart';
+import 'package:rideon/features/chat/presentation/modules/call/voice_call_overlay.dart';
 import '../../data/flexsend_fallback_data.dart';
 import '../modules/form/add_item_sheet.dart';
 import '../modules/form/place_picker_bottom_sheet.dart';
@@ -47,6 +49,8 @@ class _FlexSendScreenState extends State<FlexSendScreen>
   Timer? _pollTimer;
   StreamSubscription<DatabaseEvent>? _rtdbSub;
   StreamSubscription<DatabaseEvent>? _rtdbDriverSub;
+  StreamSubscription<DatabaseEvent>? _rtdbCallSub;
+  bool _showingIncomingCall = false;
 
   String? _activeOrderId;
   String _orderCode = '';
@@ -411,6 +415,24 @@ class _FlexSendScreenState extends State<FlexSendScreen>
       (_) => _fetchFlexSendSnapshot(orderId),
     );
     _fetchFlexSendSnapshot(orderId);
+    _rtdbCallSub?.cancel();
+    _rtdbCallSub = WebRtcCallService.listenIncomingCalls(
+      orderId: orderId,
+      localRole: 'CUSTOMER',
+      onIncomingCall: (_) async {
+        if (!mounted || _showingIncomingCall) return;
+        _showingIncomingCall = true;
+        try {
+          await VoiceCallOverlay.showIncomingCallDialog(
+            context,
+            orderId: orderId,
+            callerLabel: _driverName.isNotEmpty ? _driverName : 'Mitra Driver',
+          );
+        } finally {
+          _showingIncomingCall = false;
+        }
+      },
+    );
     if (Firebase.apps.isEmpty) return;
     _rtdbSub?.cancel();
     _rtdbSub = FirebaseDatabase.instance
@@ -559,6 +581,7 @@ class _FlexSendScreenState extends State<FlexSendScreen>
     _pollTimer?.cancel();
     _rtdbSub?.cancel();
     _rtdbDriverSub?.cancel();
+    _rtdbCallSub?.cancel();
   }
 
   void _cancelSearching() {

@@ -397,8 +397,12 @@ class _TokoProfileScreenState extends State<TokoProfileScreen> {
                               child: ElevatedButton(
                                 onPressed: () async {
                                   Navigator.pop(ctx);
-                                  await TokoApiService().logout();
-                                  widget.onLogout?.call();
+                                  if (widget.onLogout != null) {
+                                    widget.onLogout!();
+                                  } else {
+                                    await TokoApiService().logout();
+                                    TokoState.clearForLogout();
+                                  }
                                 },
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF22C55E),

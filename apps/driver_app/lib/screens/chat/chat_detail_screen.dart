@@ -95,7 +95,6 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       _messages = List.from(widget.initialMessages!);
     } else if (widget.orderId != null && widget.orderId!.isNotEmpty) {
       _messages = [];
-      unawaited(_initLiveOrderChat(widget.orderId!));
     } else {
       _messages = [
         const ChatMessage(
@@ -171,6 +170,21 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     final createdAt = (raw['created_at'] ?? '').toString();
     final timeStr = _formatIsoTime(createdAt);
 
+    if (role == 'DRIVER') {
+      final localIdx = _messages.lastIndexWhere(
+        (m) => m.id == null && m.isFromDriver && m.text == text,
+      );
+      if (localIdx != -1) {
+        _messages[localIdx] = ChatMessage(
+          id: msgId.isNotEmpty ? msgId : null,
+          text: text,
+          time: timeStr,
+          isFromDriver: true,
+        );
+        return;
+      }
+    }
+
     _messages.add(
       ChatMessage(
         id: msgId.isNotEmpty ? msgId : null,
@@ -185,47 +199,6 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     final parsed = DateTime.tryParse(iso)?.toLocal();
     final dt = parsed ?? DateTime.now();
     return '${dt.hour.toString().padLeft(2, '0')}.${dt.minute.toString().padLeft(2, '0')}';
-  }
-
-  Future<void> _initLiveOrderChat(String orderId) async {
-    if (DriverApiService().hasSession) {
-      try {
-        final rows = await DriverApiService().getOrderMessages(orderId);
-        if (mounted && rows.isNotEmpty) {
-          setState(() {
-            _messages = rows.map(ChatMessage.fromMap).toList();
-          });
-          _scrollToBottom();
-        }
-      } catch (_) {}
-    }
-
-    if (Firebase.apps.isEmpty) return;
-    try {
-      _rtdbChatSub = FirebaseDatabase.instance
-          .ref('order_chats/$orderId')
-          .orderByChild('timestamp')
-          .onValue
-          .listen((event) {
-        final raw = event.snapshot.value;
-        if (raw is! Map || !mounted) return;
-        final parsed = <Map<String, dynamic>>[];
-        raw.forEach((_, value) {
-          if (value is Map) parsed.add(Map<String, dynamic>.from(value));
-        });
-        parsed.sort((a, b) {
-          final ta = (a['timestamp'] is int) ? a['timestamp'] as int : 0;
-          final tb = (b['timestamp'] is int) ? b['timestamp'] as int : 0;
-          return ta.compareTo(tb);
-        });
-        if (parsed.isNotEmpty) {
-          setState(() {
-            _messages = parsed.map(ChatMessage.fromMap).toList();
-          });
-          _scrollToBottom();
-        }
-      });
-    } catch (_) {}
   }
 
   void _scrollToBottom() {
@@ -243,7 +216,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   @override
   void dispose() {
     _rtdbChatSub?.cancel();
-    unawaited(_incomingCallWatcher?.endCall());
+    unawaited(_incomingCallWatcher?.stopListeningIncomingCalls());
     unawaited(_activeCallService?.endCall());
     _messageController.dispose();
     _scrollController.dispose();
@@ -613,10 +586,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     }
 
     final bool isDriver = msg.isFromDriver;
-    final alignment = isDriver ? Alignment.centerRight : Alignment.centerRight;
+    final alignment = isDriver ? Alignment.centerRight : Alignment.centerLeft;
     final bubbleColor = isDriver
         ? const Color(0xFF7C5CEE)
-        : const Color(0xFF7C5CEE);
+        : const Color(0xFF1E1A34);
 
     return Align(
       alignment: alignment,
@@ -705,7 +678,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                 textInputAction: TextInputAction.send,
                 onSubmitted: (_) => _sendMessage(),
                 decoration: const InputDecoration(
-                  hintText: 'Ketik pesan untuk driver...',
+                  hintText: 'Ketik pesan untuk pelanggan...',
                   hintStyle: TextStyle(
                     fontSize: 13,
                     color: Color(0xFF8C9BAE),
@@ -755,11 +728,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
               child: Row(
                 children: [
                   InkWell(
-                    onTap: () {
-                      setState(() {
-                        _isInCall = false;
-                      });
-                    },
+                    onTap: _endCall,
                     borderRadius: BorderRadius.circular(10),
                     child: Container(
                       padding: const EdgeInsets.all(8),
@@ -864,6 +833,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                       setState(() {
                         _isSpeakerOn = !_isSpeakerOn;
                       });
+                      unawaited(_activeCallService?.toggleSpeaker(_isSpeakerOn));
                     },
                     borderRadius: BorderRadius.circular(28),
                     child: Container(
@@ -891,6 +861,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                       setState(() {
                         _isMuted = !_isMuted;
                       });
+                      unawaited(_activeCallService?.toggleMute(_isMuted));
                     },
                     borderRadius: BorderRadius.circular(28),
                     child: Container(

@@ -92,7 +92,16 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
             if (DriverApiService().hasSession) {
               final driverId = await DriverApiService().getSavedDriverId();
               final parsed = int.tryParse(_amount) ?? 0;
-              if (driverId != null && driverId.isNotEmpty && parsed > 0) {
+              if (driverId == null || driverId.isEmpty) {
+                if (!mounted) return;
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text('Sesi driver tidak ditemukan, silakan login ulang.'),
+                  ),
+                );
+                return;
+              }
+              if (parsed > 0) {
                 try {
                   final res = await DriverApiService().requestWithdrawal(
                     driverId: driverId,
@@ -705,12 +714,30 @@ class _PinEntryDialog extends StatefulWidget {
 }
 
 class _PinEntryDialogState extends State<_PinEntryDialog> {
-  final TextEditingController _pinController = TextEditingController(text: '123456');
+  late final TextEditingController _pinController;
+  String? _pinError;
+
+  @override
+  void initState() {
+    super.initState();
+    _pinController = TextEditingController(
+      text: DriverApiService().hasSession ? '' : '123456',
+    );
+  }
 
   @override
   void dispose() {
     _pinController.dispose();
     super.dispose();
+  }
+
+  void _handleSubmit() {
+    final pin = _pinController.text.trim();
+    if (DriverApiService().hasSession && !RegExp(r'^\d{6}$').hasMatch(pin)) {
+      setState(() => _pinError = 'PIN keamanan harus 6 digit angka');
+      return;
+    }
+    widget.onPinSubmitted();
   }
 
   @override
@@ -743,27 +770,33 @@ class _PinEntryDialogState extends State<_PinEntryDialog> {
             ),
             const SizedBox(height: 20),
 
-            // 6-digit display container
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEBE6FE),
-                borderRadius: BorderRadius.circular(14),
+            TextField(
+              key: const Key('input_withdraw_pin'),
+              controller: _pinController,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 6,
+              textAlign: TextAlign.center,
+              onChanged: (_) {
+                if (_pinError != null) setState(() => _pinError = null);
+              },
+              style: const TextStyle(
+                fontSize: 22,
+                letterSpacing: 8,
+                fontWeight: FontWeight.w700,
+                color: AppColors.dark,
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: List.generate(6, (index) {
-                  final text = _pinController.text;
-                  final char = (index < text.length) ? text[index] : '';
-                  return Text(
-                    char,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.dark,
-                    ),
-                  );
-                }),
+              decoration: InputDecoration(
+                counterText: '',
+                errorText: _pinError,
+                hintText: '••••••',
+                filled: true,
+                fillColor: const Color(0xFFEBE6FE),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -773,7 +806,7 @@ class _PinEntryDialogState extends State<_PinEntryDialog> {
               width: double.infinity,
               height: 48,
               child: ElevatedButton.icon(
-                onPressed: widget.onPinSubmitted,
+                onPressed: _handleSubmit,
                 icon: const Icon(
                   Icons.send,
                   size: 16,

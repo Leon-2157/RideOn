@@ -53,6 +53,21 @@ class TokoApiService {
   String? get savedUserId => _userId;
   String? get savedStoreId => _storeId;
   String get savedUserStatus => _userStatus;
+  String get activeBaseUrl => _activeBaseUrl;
+
+  String resolveUrl(String path) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('blob:') ||
+        trimmed.startsWith('assets/')) {
+      return trimmed;
+    }
+    return trimmed.startsWith('/')
+        ? '$_activeBaseUrl$trimmed'
+        : '$_activeBaseUrl/$trimmed';
+  }
 
   http.Client get _client => clientOverride ?? http.Client();
 
@@ -224,6 +239,31 @@ class TokoApiService {
     return data['verified'] == true || data['success'] == true;
   }
 
+  Future<bool> resetPassword({
+    required String target,
+    required String code,
+    required String newPassword,
+    String? channel,
+  }) async {
+    final resolvedChannel = (channel != null && channel.isNotEmpty)
+        ? channel
+        : (target.contains('@') ? 'EMAIL' : 'WHATSAPP');
+    final res = await _requestWithFallback(
+      (base, headers) => _client.post(
+        Uri.parse('$base/v1/auth/reset-password'),
+        headers: headers,
+        body: jsonEncode({
+          'target': target.trim(),
+          'channel': resolvedChannel,
+          'code': code.trim(),
+          'new_password': newPassword,
+        }),
+      ),
+    );
+    final data = _decodeOrThrow(res);
+    return data['success'] == true || data['reset'] == true;
+  }
+
   Future<String> uploadFile(String filePath, {String category = 'store'}) async {
     final file = File(filePath);
     if (!await file.exists()) {
@@ -245,7 +285,9 @@ class TokoApiService {
     final streamed = await _client.send(request).timeout(const Duration(seconds: 12));
     final res = await http.Response.fromStream(streamed);
     final data = _decodeOrThrow(res);
-    return (data['url'] ?? '').toString();
+    final fullUrl = (data['full_url'] ?? '').toString().trim();
+    if (fullUrl.isNotEmpty) return fullUrl;
+    return resolveUrl((data['url'] ?? '').toString());
   }
 
   static String normalizeGeocodeQuery(String raw) => raw.trim();

@@ -245,8 +245,10 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => _AddBankSheet(
         ownerName: TokoState.ownerName.value.toUpperCase(),
-        onSaved: (bankLabel) {
+        onSaved: (bankLabel, bankName, accountNumber) {
           TokoState.activeBank.value = bankLabel;
+          TokoState.bankName.value = bankName;
+          TokoState.bankAccountNumber.value = accountNumber;
         },
       ),
     );
@@ -268,7 +270,7 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
             const SizedBox(height: 8),
             _detailRow('Min. Tarik Saldo', 'Rp 10.000'),
             const SizedBox(height: 8),
-            _detailRow('PIN Keamanan Default', TokoState.securityPin),
+            _detailRow('Keamanan Penarikan', 'Verifikasi PIN 6 Digit'),
           ],
         ),
         actions: [
@@ -832,7 +834,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
       return;
     }
     if (!TokoApiService().hasSession && pin != TokoState.securityPin) {
-      setState(() => _pinError = 'PIN keamanan salah (default: ${TokoState.securityPin})');
+      setState(() => _pinError = 'PIN keamanan salah');
       return;
     }
     setState(() {
@@ -881,7 +883,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
               ],
             ),
             const SizedBox(height: 6),
-            const Text('Masukkan 6 digit PIN toko (default: 123456)', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            const Text('Masukkan 6 digit PIN keamanan toko Anda', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             const SizedBox(height: 20),
             TextField(
               controller: _pinController,
@@ -931,7 +933,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
 
 class _AddBankSheet extends StatefulWidget {
   final String ownerName;
-  final ValueChanged<String> onSaved;
+  final void Function(String bankLabel, String bankName, String accountNumber) onSaved;
 
   const _AddBankSheet({required this.ownerName, required this.onSaved});
 
@@ -987,7 +989,7 @@ class _AddBankSheetState extends State<_AddBankSheet> {
     final shortBank = cleanBank.split(' ').first;
     final lastFour = digits.substring(digits.length - 4);
     if (_isMainAccount) {
-      widget.onSaved('$shortBank •••• $lastFour');
+      widget.onSaved('$shortBank •••• $lastFour', shortBank, digits);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Rekening $shortBank •••• $lastFour disimpan sebagai rekening cadangan')),

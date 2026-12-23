@@ -22,6 +22,7 @@ class WebRtcCallService {
   StreamSubscription<DatabaseEvent>? _calleeIceSub;
   StreamSubscription<DatabaseEvent>? _callerIceSub;
   StreamSubscription<DatabaseEvent>? _incomingCallSub;
+  StreamSubscription<DatabaseEvent>? _statusSub;
 
   bool _isMuted = false;
   bool _isSpeakerOn = false;
@@ -57,7 +58,7 @@ class WebRtcCallService {
 
       if (Firebase.apps.isNotEmpty) {
         _callRef = FirebaseDatabase.instance.ref('calls/$orderId');
-        await _callRef!.update({
+        await _callRef!.set({
           'caller_role': callerRole,
           'status': 'RINGING',
           'updated_at': ServerValue.timestamp,
@@ -87,6 +88,7 @@ class WebRtcCallService {
         });
 
         _listenForAnswer();
+        _listenRemoteStatus();
       } else {
         onStatusChanged?.call('LOCAL_ONLY');
       }
@@ -140,6 +142,24 @@ class WebRtcCallService {
     } catch (e) {
       debugPrint('[WebRtcCallService] listenIncomingCalls fallback: $e');
     }
+  }
+
+  /// Stops the incoming call listener without writing ENDED to RTDB.
+  Future<void> stopListeningIncomingCalls() async {
+    await _incomingCallSub?.cancel();
+    _incomingCallSub = null;
+  }
+
+  void _listenRemoteStatus() {
+    if (_callRef == null) return;
+    _statusSub?.cancel();
+    _statusSub = _callRef!.child('status').onValue.listen((event) {
+      if (_disposed) return;
+      final status = (event.snapshot.value ?? '').toString().toUpperCase();
+      if (status == 'ENDED' || status == 'REJECTED') {
+        onStatusChanged?.call(status);
+      }
+    });
   }
 
   /// Answers an incoming call on `/calls/{orderId}`, publishes SDP answer & callee ICE.
@@ -203,6 +223,7 @@ class WebRtcCallService {
       });
 
       _listenForCallerIce();
+      _listenRemoteStatus();
       onStatusChanged?.call('CONNECTED');
     } catch (e) {
       debugPrint('[WebRtcCallService] answerCall error: $e');
@@ -312,6 +333,7 @@ class WebRtcCallService {
     await _answerSub?.cancel();
     await _calleeIceSub?.cancel();
     await _callerIceSub?.cancel();
+    await _statusSub?.cancel();
 
     try {
       if (_callRef != null && Firebase.apps.isNotEmpty) {

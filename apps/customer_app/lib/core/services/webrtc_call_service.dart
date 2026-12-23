@@ -19,6 +19,7 @@ class WebRtcCallService {
   DatabaseReference? _callRef;
   StreamSubscription<DatabaseEvent>? _answerSub;
   StreamSubscription<DatabaseEvent>? _iceSub;
+  StreamSubscription<DatabaseEvent>? _statusSub;
 
   bool _isMuted = false;
   bool _isSpeakerOn = false;
@@ -112,6 +113,18 @@ class WebRtcCallService {
     });
   }
 
+  void _listenRemoteStatus() {
+    if (_callRef == null) return;
+    _statusSub?.cancel();
+    _statusSub = _callRef!.child('status').onValue.listen((event) {
+      if (_disposed) return;
+      final status = (event.snapshot.value ?? '').toString().toUpperCase();
+      if (status == 'ENDED' || status == 'REJECTED') {
+        onStatusChanged?.call(status);
+      }
+    });
+  }
+
   Future<void> startCall({
     required String orderId,
     String callerRole = 'CUSTOMER',
@@ -120,7 +133,7 @@ class WebRtcCallService {
     try {
       if (Firebase.apps.isNotEmpty) {
         _callRef = FirebaseDatabase.instance.ref('calls/$orderId');
-        await _callRef!.update({
+        await _callRef!.set({
           'caller_role': callerRole,
           'status': 'RINGING',
           'updated_at': ServerValue.timestamp,
@@ -151,6 +164,7 @@ class WebRtcCallService {
           }
         });
         _listenRemoteIceCandidates('callee_candidates');
+        _listenRemoteStatus();
       } else {
         onStatusChanged?.call('LOCAL_ONLY');
       }
@@ -193,6 +207,7 @@ class WebRtcCallService {
         },
       });
       _listenRemoteIceCandidates('caller_candidates');
+      _listenRemoteStatus();
       onStatusChanged?.call('CONNECTED');
     } catch (e) {
       debugPrint('[WebRtcCallService] answerCall error: $e');
@@ -233,6 +248,7 @@ class WebRtcCallService {
     _disposed = true;
     await _answerSub?.cancel();
     await _iceSub?.cancel();
+    await _statusSub?.cancel();
     try {
       if (_callRef != null && Firebase.apps.isNotEmpty) {
         await _callRef!.update({

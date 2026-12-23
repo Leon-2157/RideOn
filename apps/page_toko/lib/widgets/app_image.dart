@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../services/toko_api_service.dart';
 import '../theme/app_colors.dart';
 
 /// Reusable HD Image Loader with automatic error handling,
@@ -26,15 +27,19 @@ class AppImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // ponytail: AppImage standardizes asset, network, and local file rendering across all screens with high quality filtering
+    final isRelativeUpload = assetPath.startsWith('/uploads/');
     final isNetwork = assetPath.startsWith('http://') ||
         assetPath.startsWith('https://') ||
-        assetPath.startsWith('blob:');
+        assetPath.startsWith('blob:') ||
+        isRelativeUpload;
+    final resolvedPath =
+        isRelativeUpload ? TokoApiService().resolveUrl(assetPath) : assetPath;
     final isAsset = assetPath.startsWith('assets/');
 
     Widget imageWidget;
     if (isNetwork || (kIsWeb && !isAsset)) {
       imageWidget = Image.network(
-        assetPath,
+        resolvedPath,
         width: width,
         height: height,
         fit: fit,

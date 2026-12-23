@@ -139,7 +139,20 @@ void main() {
     await tester.pump();
     expect(find.text('Masukkan email / No. WA valid dan sandi minimal 6 karakter.'), findsNothing);
 
-    // Test Lupa Kata Sandi validation & flow
+    // Test Lupa Kata Sandi validation & flow (with mocked OTP/reset backend)
+    TokoApiService().clientOverride = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/v1/auth/otp/send')) {
+        return http.Response(jsonEncode({'success': true}), 200);
+      }
+      if (path.endsWith('/v1/auth/otp/verify')) {
+        return http.Response(jsonEncode({'success': true, 'verified': true}), 200);
+      }
+      if (path.endsWith('/v1/auth/reset-password')) {
+        return http.Response(jsonEncode({'success': true, 'reset': true}), 200);
+      }
+      return http.Response(jsonEncode({'error': 'unexpected: $path'}), 404);
+    });
     await tester.tap(find.text('Lupa kata sandi?'));
     await tester.pumpAndSettle();
     expect(find.text('Lupa Kata Sandi?'), findsOneWidget);
@@ -179,6 +192,7 @@ void main() {
     await tester.tap(find.byKey(const Key('btn_save_new_password')));
     await tester.pumpAndSettle();
     expect(find.text('MASUK'), findsOneWidget);
+    TokoApiService().clientOverride = null;
 
     // Tap Daftar Sekarang -> goes to Lengkapi Daftar Toko
     await tester.tap(find.byKey(const Key('link_daftar_sekarang')));
@@ -354,7 +368,7 @@ void main() {
     await tester.enterText(find.byType(TextField).last, '000000');
     await tester.tap(find.text('VERIFIKASI'));
     await tester.pumpAndSettle();
-    expect(find.text('PIN keamanan salah (default: 123456)'), findsOneWidget);
+    expect(find.text('PIN keamanan salah'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).last, '123456');
     await tester.tap(find.text('VERIFIKASI'));

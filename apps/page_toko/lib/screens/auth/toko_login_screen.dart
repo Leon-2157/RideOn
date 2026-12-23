@@ -243,15 +243,11 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
 
   Future<void> _handleGoogleLogin() async {
     setState(() {
-      _isLoading = true;
-      _hasLoginError = false;
+      _isLoading = false;
+      _hasLoginError = true;
+      _loginErrorMessage =
+          'Login Google Mitra Toko belum tersedia. Silakan masuk dengan Email/WhatsApp terdaftar.';
     });
-
-    await Future.delayed(const Duration(milliseconds: 500));
-
-    if (!mounted) return;
-    setState(() => _isLoading = false);
-    widget.onLoginSuccess();
   }
 
   void _showTermsSheet() {
@@ -746,7 +742,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
             width: double.infinity,
             height: 44,
             child: ElevatedButton.icon(
-              onPressed: () {
+              onPressed: () async {
                 final ident = _forgotIdentifierController.text.trim();
                 if (ident.isEmpty || !_isValidIdentifier(ident)) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -757,7 +753,32 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   );
                   return;
                 }
-                _goToStep(2);
+                final messenger = ScaffoldMessenger.of(context);
+                try {
+                  final res = await TokoApiService().sendOtp(
+                    ident,
+                    purpose: 'RESET_PASSWORD',
+                  );
+                  if (!mounted) return;
+                  final simCode = (res['simulated_code'] ?? '').toString();
+                  if (simCode.isNotEmpty) {
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text('Kode OTP simulasi: $simCode'),
+                        backgroundColor: AppColors.primary,
+                      ),
+                    );
+                  }
+                  _goToStep(2);
+                } catch (e) {
+                  if (!mounted) return;
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text('Gagal mengirim OTP: $e'),
+                      backgroundColor: AppColors.danger,
+                    ),
+                  );
+                }
               },
               icon: const Icon(Icons.send_rounded, size: 16),
               label: const Text(
@@ -917,10 +938,11 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
             width: double.infinity,
             height: 44,
             child: ElevatedButton.icon(
-              onPressed: () {
+              onPressed: () async {
                 final otp = _otpController.text.trim();
+                final messenger = ScaffoldMessenger.of(context);
                 if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(
                       content: Text('Masukkan 6 digit kode OTP yang valid.'),
                       backgroundColor: AppColors.danger,
@@ -929,7 +951,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   return;
                 }
                 if (_otpSecondsLeft <= 0) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(
                       content: Text('Kode OTP sudah kadaluarsa. Silakan kirim ulang kode.'),
                       backgroundColor: AppColors.danger,
@@ -937,7 +959,31 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   );
                   return;
                 }
-                _goToStep(5);
+                try {
+                  final ok = await TokoApiService().verifyOtp(
+                    _forgotIdentifierController.text.trim(),
+                    otp,
+                  );
+                  if (!mounted) return;
+                  if (!ok) {
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('Kode OTP tidak valid.'),
+                        backgroundColor: AppColors.danger,
+                      ),
+                    );
+                    return;
+                  }
+                  _goToStep(5);
+                } catch (e) {
+                  if (!mounted) return;
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text('Gagal verifikasi OTP: $e'),
+                      backgroundColor: AppColors.danger,
+                    ),
+                  );
+                }
               },
               icon: const Icon(Icons.send_rounded, size: 16),
               label: const Text(
@@ -1046,11 +1092,12 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
             height: 44,
             child: ElevatedButton(
               key: const Key('btn_save_new_password'),
-              onPressed: () {
+              onPressed: () async {
                 final newPass = _newPasswordController.text;
                 final confirmPass = _confirmPasswordController.text;
+                final messenger = ScaffoldMessenger.of(context);
                 if (newPass.length < 6) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(
                       content: Text('Kata sandi baru minimal 6 karakter.'),
                       backgroundColor: AppColors.danger,
@@ -1059,7 +1106,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   return;
                 }
                 if (newPass != confirmPass) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(
                       content: Text('Konfirmasi kata sandi tidak cocok.'),
                       backgroundColor: AppColors.danger,
@@ -1067,16 +1114,32 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   );
                   return;
                 }
-                _newPasswordController.clear();
-                _confirmPasswordController.clear();
-                _otpController.clear();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Kata sandi berhasil diperbarui. Silakan masuk.'),
-                    backgroundColor: AppColors.success,
-                  ),
-                );
-                _goToStep(0);
+                try {
+                  await TokoApiService().resetPassword(
+                    target: _forgotIdentifierController.text.trim(),
+                    code: _otpController.text.trim(),
+                    newPassword: newPass,
+                  );
+                  if (!mounted) return;
+                  _newPasswordController.clear();
+                  _confirmPasswordController.clear();
+                  _otpController.clear();
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('Kata sandi berhasil diperbarui. Silakan masuk.'),
+                      backgroundColor: AppColors.success,
+                    ),
+                  );
+                  _goToStep(0);
+                } catch (e) {
+                  if (!mounted) return;
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text('Gagal memperbarui kata sandi: $e'),
+                      backgroundColor: AppColors.danger,
+                    ),
+                  );
+                }
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.dark,

@@ -19,9 +19,18 @@ Future<void> main() async {
     final api = TokoApiService();
     if (await api.restoreSession()) {
       final user = await api.getMe();
-      TokoState.hydrateFromUser(user);
-      unawaited(TokoPushService().initAndRegister());
-      restoredLogin = true;
+      final role = user.role.toUpperCase();
+      final status = user.status.toUpperCase();
+      if ((role != 'STORE' && role != 'ADMIN') ||
+          status == 'REJECTED' ||
+          status == 'SUSPENDED') {
+        await api.logout();
+        TokoState.clearForLogout();
+      } else {
+        TokoState.hydrateFromUser(user);
+        unawaited(TokoPushService().initAndRegister());
+        restoredLogin = true;
+      }
     }
   } catch (_) {}
 
@@ -72,6 +81,7 @@ class _TokoAppState extends State<TokoApp> {
           ? MainTokoScreen(
               onLogout: () async {
                 await TokoApiService().logout();
+                TokoState.clearForLogout();
                 if (mounted) {
                   setState(() => _isLoggedIn = false);
                 }
