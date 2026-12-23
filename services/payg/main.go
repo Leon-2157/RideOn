@@ -116,9 +116,23 @@ type generateRequest struct {
 	ReferenceID string  `json:"reference_id"`
 }
 
+func (s *Server) hasValidInternalSecret(r *http.Request) bool {
+	if s.webhookSecret == "" {
+		return false
+	}
+	return r.Header.Get("X-PayG-Secret") == s.webhookSecret || r.Header.Get("X-Webhook-Secret") == s.webhookSecret
+}
+
 func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
+		return
+	}
+
+	isInternal := s.hasValidInternalSecret(r)
+	jwtUserID, jwtRole, hasJWT := extractBearerJWT(r.Header.Get("Authorization"), s.jwtSecret)
+	if !isInternal && !hasJWT {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
 		return
 	}
 
@@ -126,6 +140,9 @@ func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
 		return
+	}
+	if !isInternal && !strings.EqualFold(jwtRole, "ADMIN") {
+		req.UserID = jwtUserID
 	}
 
 	purpose := strings.ToUpper(strings.TrimSpace(req.Purpose))
@@ -215,6 +232,12 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
 		return
 	}
+	isInternal := s.hasValidInternalSecret(r)
+	jwtUserID, jwtRole, hasJWT := extractBearerJWT(r.Header.Get("Authorization"), s.jwtSecret)
+	if !isInternal && !hasJWT {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
 	// Expect /pay/qris/:reference_id/status
 	trimmed := strings.TrimPrefix(r.URL.Path, "/pay/qris/")
 	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
@@ -251,7 +274,11 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to query transaction"})
+		return
+	}
+	if !isInternal && !strings.EqualFold(jwtRole, "ADMIN") && userID != jwtUserID {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
 		return
 	}
 
@@ -578,27 +605,45 @@ func (s *Server) isAuthorizedWebhook(r *http.Request, bodySecret string) bool {
 	return false
 }
 
-func verifyHS256AdminJWT(tokenStr, secret string) bool {
-	parts := strings.Split(tokenStr, ".")
+func extractBearerJWT(authHeader, secret string) (string, string, bool) {
+	h := strings.TrimSpace(authHeader)
+	if !strings.HasPrefix(strings.ToLower(h), "bearer ") {
+		return "", "", false
+	}
+	return verifyHS256JWT(strings.TrimSpace(h[7:]), secret)
+}
+
+func verifyHS256JWT(tokenStr, secret string) (string, string, bool) {
+	parts := strings.Split(strings.TrimSpace(tokenStr), ".")
 	if len(parts) != 3 || secret == "" {
-		return false
+		return "", "", false
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(parts[0] + "." + parts[1]))
 	expectedSig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	if !hmac.Equal([]byte(expectedSig), []byte(parts[2])) {
-		return false
+		return "", "", false
 	}
 	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return false
+		return "", "", false
 	}
 	var claims map[string]any
 	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
-		return false
+		return "", "", false
 	}
+	expFloat, hasExp := claims["exp"].(float64)
+	if !hasExp || int64(expFloat) <= 0 || time.Now().Unix() > int64(expFloat) {
+		return "", "", false
+	}
+	userID, _ := claims["user_id"].(string)
 	role, _ := claims["role"].(string)
-	return strings.EqualFold(role, "ADMIN")
+	return strings.TrimSpace(userID), strings.TrimSpace(role), true
+}
+
+func verifyHS256AdminJWT(tokenStr, secret string) bool {
+	_, role, ok := verifyHS256JWT(tokenStr, secret)
+	return ok && strings.EqualFold(role, "ADMIN")
 }
 
 func (s *Server) resolveStaticQRIS(r *http.Request) string {

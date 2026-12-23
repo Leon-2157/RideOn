@@ -118,7 +118,7 @@ func main() {
 	mux.HandleFunc("/v1/health", srv.handleHealth)
 	mux.HandleFunc("/health", srv.handleHealth)
 	mux.HandleFunc("/v1/app-version", srv.handleAppVersion)
-	mux.HandleFunc("/v1/upload", srv.handleUpload)
+	mux.HandleFunc("/v1/upload", srv.requireAuth(srv.handleUpload))
 	mux.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(uploadsDir))))
 	mux.HandleFunc("/v1/internal/qris-paid", srv.handleInternalQRISPaid)
 
@@ -263,8 +263,11 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 
 	ext := strings.ToLower(filepath.Ext(header.Filename))
-	if ext == "" {
-		ext = ".bin"
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".webp", ".pdf":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unsupported file extension"})
+		return
 	}
 	category := sanitizeSegment(r.FormValue("category"))
 	if category == "" {
@@ -316,6 +319,16 @@ func (s *Server) extractClaims(r *http.Request) (*auth.Claims, error) {
 	}
 	token := strings.TrimSpace(header[7:])
 	return auth.VerifyJWT(token, s.jwtSecret)
+}
+
+func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, err := s.extractClaims(r); err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+			return
+		}
+		next(w, r)
+	}
 }
 
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {

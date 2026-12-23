@@ -282,7 +282,28 @@ type menuInput struct {
 	Stock       *int    `json:"stock"`
 }
 
+func (s *Server) authorizeStoreOwner(w http.ResponseWriter, r *http.Request, storeID string) bool {
+	claims, err := s.extractClaims(r)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return false
+	}
+	if strings.EqualFold(claims.Role, "ADMIN") {
+		return true
+	}
+	var count int
+	_ = s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM stores WHERE id = ? AND user_id = ?`, storeID, claims.UserID).Scan(&count)
+	if count == 0 {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleCreateStoreMenu(w http.ResponseWriter, r *http.Request, storeID string) {
+	if !s.authorizeStoreOwner(w, r, storeID) {
+		return
+	}
 	var in menuInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -333,6 +354,9 @@ func (s *Server) handleCreateStoreMenu(w http.ResponseWriter, r *http.Request, s
 }
 
 func (s *Server) handleUpdateStoreMenu(w http.ResponseWriter, r *http.Request, storeID, menuID string) {
+	if !s.authorizeStoreOwner(w, r, storeID) {
+		return
+	}
 	var in menuInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -406,6 +430,9 @@ func (s *Server) handleUpdateStoreMenu(w http.ResponseWriter, r *http.Request, s
 }
 
 func (s *Server) handleDeleteStoreMenu(w http.ResponseWriter, r *http.Request, storeID, menuID string) {
+	if !s.authorizeStoreOwner(w, r, storeID) {
+		return
+	}
 	_, err := s.db.ExecContext(r.Context(), `DELETE FROM store_menus WHERE id = ? AND store_id = ?`, menuID, storeID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -415,6 +442,9 @@ func (s *Server) handleDeleteStoreMenu(w http.ResponseWriter, r *http.Request, s
 }
 
 func (s *Server) handlePatchStoreOpenStatus(w http.ResponseWriter, r *http.Request, storeID string) {
+	if !s.authorizeStoreOwner(w, r, storeID) {
+		return
+	}
 	var userStatus string
 	err := s.db.QueryRowContext(r.Context(), `
 		SELECT u.status
@@ -499,6 +529,15 @@ func (s *Server) handlePromotions(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"promotions": list})
 
 	case http.MethodPost:
+		claims, cErr := s.extractClaims(r)
+		if cErr != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+			return
+		}
+		if !strings.EqualFold(claims.Role, "ADMIN") {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+			return
+		}
 		var in struct {
 			Code              string `json:"code"`
 			Title             string `json:"title"`
@@ -543,6 +582,15 @@ func (s *Server) handlePromotions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePromotionByID(w http.ResponseWriter, r *http.Request) {
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
+	if !strings.EqualFold(claims.Role, "ADMIN") {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+		return
+	}
 	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/promotions/"), "/")
 	if id == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "promotion id is required"})
@@ -591,9 +639,16 @@ func (s *Server) handlePromotionByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFavorites(w http.ResponseWriter, r *http.Request) {
-	userID := strings.TrimSpace(r.URL.Query().Get("user_id"))
-	if claims, err := s.extractClaims(r); err == nil && userID == "" {
-		userID = claims.UserID
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
+	userID := claims.UserID
+	if strings.EqualFold(claims.Role, "ADMIN") {
+		if q := strings.TrimSpace(r.URL.Query().Get("user_id")); q != "" {
+			userID = q
+		}
 	}
 
 	switch r.Method {
@@ -645,7 +700,7 @@ func (s *Server) handleFavorites(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
 			return
 		}
-		if in.UserID != "" {
+		if strings.EqualFold(claims.Role, "ADMIN") && in.UserID != "" {
 			userID = strings.TrimSpace(in.UserID)
 		}
 		tType := strings.ToUpper(strings.TrimSpace(in.TargetType))
@@ -702,10 +757,25 @@ func (s *Server) handleFavoriteByID(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
 		return
 	}
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
 	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/favorites/"), "/")
-	_, err := s.db.ExecContext(r.Context(), `DELETE FROM user_favorites WHERE id = ?`, id)
+	var res sql.Result
+	var err error
+	if strings.EqualFold(claims.Role, "ADMIN") {
+		res, err = s.db.ExecContext(r.Context(), `DELETE FROM user_favorites WHERE id = ?`, id)
+	} else {
+		res, err = s.db.ExecContext(r.Context(), `DELETE FROM user_favorites WHERE id = ? AND user_id = ?`, id, claims.UserID)
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if aff, _ := res.RowsAffected(); aff == 0 {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Favorite not found"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": id})

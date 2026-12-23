@@ -91,7 +91,7 @@ func VerifyJWT(tokenStr, secret string) (*Claims, error) {
 	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
 		return nil, err
 	}
-	if claims.Exp > 0 && time.Now().Unix() > claims.Exp {
+	if claims.Exp <= 0 || time.Now().Unix() > claims.Exp {
 		return nil, errors.New("token expired")
 	}
 	return &claims, nil

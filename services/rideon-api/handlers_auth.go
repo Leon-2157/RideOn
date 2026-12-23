@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -86,11 +87,48 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 type googleLoginRequest struct {
+	IDToken   string `json:"id_token"`
 	GoogleUID string `json:"google_uid"`
 	Email     string `json:"email"`
 	Name      string `json:"name"`
 	AvatarURL string `json:"avatar_url"`
 	Role      string `json:"role"`
+}
+
+func (s *Server) verifyGoogleIDToken(ctx context.Context, idToken string) (email, sub, name, picture string, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://oauth2.googleapis.com/tokeninfo?id_token="+url.QueryEscape(idToken), nil)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	client := &http.Client{Timeout: 6 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", "", "", "", errors.New("invalid Google ID token")
+	}
+	var payload struct {
+		Email         string `json:"email"`
+		EmailVerified string `json:"email_verified"`
+		Sub           string `json:"sub"`
+		Aud           string `json:"aud"`
+		Name          string `json:"name"`
+		Picture       string `json:"picture"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return "", "", "", "", err
+	}
+	if !strings.EqualFold(payload.EmailVerified, "true") || strings.TrimSpace(payload.Email) == "" || strings.TrimSpace(payload.Sub) == "" {
+		return "", "", "", "", errors.New("Google email not verified")
+	}
+	if s.googleWebClientID != "" || s.googleAndroidClientID != "" {
+		if payload.Aud != s.googleWebClientID && payload.Aud != s.googleAndroidClientID {
+			return "", "", "", "", errors.New("Google token audience mismatch")
+		}
+	}
+	return strings.TrimSpace(payload.Email), strings.TrimSpace(payload.Sub), strings.TrimSpace(payload.Name), strings.TrimSpace(payload.Picture), nil
 }
 
 func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
@@ -103,8 +141,27 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
 		return
 	}
+	idToken := strings.TrimSpace(req.IDToken)
 	email := strings.TrimSpace(req.Email)
 	googleUID := strings.TrimSpace(req.GoogleUID)
+	if idToken != "" {
+		vEmail, vSub, vName, vPic, vErr := s.verifyGoogleIDToken(r.Context(), idToken)
+		if vErr != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized: " + vErr.Error()})
+			return
+		}
+		email = vEmail
+		googleUID = vSub
+		if strings.TrimSpace(req.Name) == "" && vName != "" {
+			req.Name = vName
+		}
+		if strings.TrimSpace(req.AvatarURL) == "" && vPic != "" {
+			req.AvatarURL = vPic
+		}
+	} else if s.appEnv == "production" {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "id_token is required"})
+		return
+	}
 	if email == "" && googleUID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "email or google_uid is required"})
 		return
@@ -175,6 +232,10 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 		uAvt = sql.NullString{String: req.AvatarURL, Valid: req.AvatarURL != ""}
 	} else if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if strings.EqualFold(uRole, "ADMIN") && idToken == "" {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: ADMIN login requires verified Google ID token"})
 		return
 	}
 
@@ -292,7 +353,7 @@ func (s *Server) handleOTPSend(w http.ResponseWriter, r *http.Request) {
 		"simulated":     simulated,
 		"expires_at":    expiresAt.Format(time.RFC3339),
 	}
-	if simulated {
+	if simulated && s.appEnv != "production" {
 		resp["simulated_code"] = code
 	}
 	writeJSON(w, http.StatusOK, resp)

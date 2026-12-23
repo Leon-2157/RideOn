@@ -78,20 +78,18 @@ if (fs.existsSync(serviceAccountPath)) {
 }
 
 const PORT = parseInt(process.env.WHATSAPP_GATEWAY_PORT || '3000', 10);
-const GATEWAY_SECRET = process.env.WHATSAPP_GATEWAY_SECRET || 'rentify-wa-secret-2026';
+const IS_PRODUCTION = process.env.APP_ENV === 'production' || process.env.NODE_ENV === 'production';
+const GATEWAY_SECRET = process.env.WHATSAPP_GATEWAY_SECRET || (IS_PRODUCTION ? '' : 'rideon-wa-internal-secret');
 const getInitialWebhookUrl = () => {
     if (process.env.WHATSAPP_WEBHOOK_URL) return process.env.WHATSAPP_WEBHOOK_URL;
     if (process.env.APP_URL) {
-        return `${process.env.APP_URL.replace(/\/+$/, '')}/webhook/whatsapp`;
+        return `${process.env.APP_URL.replace(/\/+$/, '')}/v1/webhooks/wa`;
     }
-    return 'http://127.0.0.1:8000/webhook/whatsapp';
+    return 'http://127.0.0.1:8080/v1/webhooks/wa';
 };
 const WEBHOOK_URL = getInitialWebhookUrl();
 const CANDIDATE_WEBHOOK_URLS = Array.from(new Set([
     WEBHOOK_URL,
-    'http://127.0.0.1:8000/webhook/whatsapp',
-    'http://127.0.0.1/rentify/public/webhook/whatsapp',
-    'http://localhost/rentify/public/webhook/whatsapp',
 ]));
 const isSandbox = process.env.GATEWAY_SANDBOX_MODE === 'true';
 
@@ -111,10 +109,6 @@ const DEBOUNCE_DELAY_MS = 2500;
 function formatJid(target) {
     if (!target) return null;
     const str = String(target).trim();
-    // Check if target matches Bos Joni's known LID (resolve directly to his phone number)
-    if (str.includes('44925643173935')) {
-        return '6283183494835@s.whatsapp.net';
-    }
     if (str.endsWith('@s.whatsapp.net') || str.endsWith('@lid') || str.endsWith('@g.us')) {
         return str;
     }
@@ -442,8 +436,10 @@ app.use((req, res, next) => {
     next();
 });
 
-// OTP In-Memory Store: cleanPhone -> { code, expiresAt, attempts }
+// OTP In-Memory Store: cleanPhone -> { code, expiresAt, attempts, lastSentAt }
 const otpStore = new Map();
+// Short-lived proof that a phone passed /api/otp/verify before password reset
+const verifiedResetPhones = new Map();
 
 // Helper: Normalize phone to Indonesian standard format
 function cleanPhoneNumber(phone) {
@@ -459,8 +455,11 @@ function cleanPhoneNumber(phone) {
 
 // Auth middleware for internal API requests
 function checkAuth(req, res, next) {
+    if (!GATEWAY_SECRET) {
+        return res.status(503).json({ status: false, error: 'Gateway secret is not configured' });
+    }
     const secret = req.headers['x-gateway-secret'] || req.body?.secret || req.query?.secret;
-    if (GATEWAY_SECRET && secret !== GATEWAY_SECRET) {
+    if (secret !== GATEWAY_SECRET) {
         return res.status(401).json({ status: false, error: 'Unauthorized: Invalid gateway secret' });
     }
     next();
@@ -488,8 +487,8 @@ app.get('/health', async (req, res) => {
     });
 });
 
-// Gateway status endpoint
-app.get('/status', (req, res) => {
+// Gateway status endpoint (protected)
+app.get('/status', checkAuth, (req, res) => {
     res.json({
         service: 'RideOn WhatsApp Gateway',
         status: connectionState,
@@ -502,8 +501,8 @@ app.get('/status', (req, res) => {
     });
 });
 
-// Render visual QR Code HTML page (Terbuka untuk scan di browser)
-app.get('/qr', (req, res) => {
+// Render visual QR Code HTML page (protected by gateway secret)
+app.get('/qr', checkAuth, (req, res) => {
     if (connectionState === 'connected') {
         return res.send(`
             <!DOCTYPE html>
@@ -557,6 +556,15 @@ const handleSendOtp = async (req, res) => {
     }
 
     const cleanPhone = cleanPhoneNumber(rawPhone);
+    const existingOtp = otpStore.get(cleanPhone);
+    if (existingOtp && existingOtp.lastSentAt && Date.now() - existingOtp.lastSentAt < 60 * 1000) {
+        const waitSec = Math.ceil((60 * 1000 - (Date.now() - existingOtp.lastSentAt)) / 1000);
+        return res.status(429).json({
+            success: false,
+            error: `Tunggu ${waitSec} detik sebelum meminta kode OTP baru.`
+        });
+    }
+
     const jid = `${cleanPhone}@s.whatsapp.net`;
 
     const providedCode = req.body?.code || req.body?.otp;
@@ -566,7 +574,8 @@ const handleSendOtp = async (req, res) => {
     otpStore.set(cleanPhone, {
         code,
         expiresAt,
-        attempts: 0
+        attempts: 0,
+        lastSentAt: Date.now()
     });
 
     const purpose = String(req.body?.purpose || req.body?.type || 'register').toLowerCase();
@@ -576,17 +585,21 @@ const handleSendOtp = async (req, res) => {
         ? `*RideOn Indonesia* 🚗🛵\n\nHalo! Kode verifikasi untuk mengatur ulang kata sandi akun RideOn Anda adalah:\n\n*${code}*\n\nKode ini berlaku selama 5 menit. Demi keamanan akun Anda, jangan berikan kode ini kepada siapa pun.`
         : `*RideOn Indonesia* 🚗🛵\n\nHalo! Kode verifikasi pendaftaran akun RideOn Anda adalah:\n\n*${code}*\n\nKode ini berlaku selama 5 menit. Demi keamanan akun Anda, jangan berikan kode ini kepada siapa pun termasuk pihak RideOn.`;
 
-    console.log(`[OTP GENERATED] Target: ${cleanPhone} -> OTP: [${code}]`);
+    if (!IS_PRODUCTION) {
+        console.log(`[OTP GENERATED] Target: ${cleanPhone}`);
+    }
 
     if (isSandbox || connectionState !== 'connected' || !sock) {
-        console.warn(`[OTP INFO] WhatsApp belum terhubung (status: ${connectionState}). Kode OTP simulasi lokal: [${code}]`);
-        return res.json({
+        const payload = {
             success: true,
             simulated: true,
             message: 'Kode OTP dibuat (Mode Sandbox / WhatsApp belum terhubung)',
-            code: code,
             expiresIn: 300
-        });
+        };
+        if (!IS_PRODUCTION) {
+            payload.code = code;
+        }
+        return res.json(payload);
     }
 
     try {
@@ -609,11 +622,11 @@ const handleSendOtp = async (req, res) => {
     }
 };
 
-app.post('/api/otp/send', handleSendOtp);
-app.post('/api/send-otp', handleSendOtp);
+app.post('/api/otp/send', checkAuth, handleSendOtp);
+app.post('/api/send-otp', checkAuth, handleSendOtp);
 
 // Endpoint Khusus: Verifikasi Kode OTP 6 Digit
-app.post('/api/otp/verify', (req, res) => {
+app.post('/api/otp/verify', checkAuth, (req, res) => {
     const rawPhone = req.body?.phoneNumber || req.body?.phone || req.body?.target;
     const inputCode = String(req.body?.code || req.body?.otp || '').trim();
 
@@ -645,6 +658,7 @@ app.post('/api/otp/verify', (req, res) => {
 
     // Sukses verifikasi
     otpStore.delete(cleanPhone);
+    verifiedResetPhones.set(cleanPhone, Date.now() + 10 * 60 * 1000);
     console.log(`[OTP VERIFIED] Nomor ${cleanPhone} berhasil diverifikasi!`);
     return res.json({
         success: true,
@@ -652,8 +666,8 @@ app.post('/api/otp/verify', (req, res) => {
     });
 });
 
-// Endpoint Khusus: Reset Kata Sandi via Firebase Admin SDK
-app.post('/api/auth/reset-password', async (req, res) => {
+// Endpoint Khusus: Reset Kata Sandi via Firebase Admin SDK (wajib gateway secret + OTP verified)
+app.post('/api/auth/reset-password', checkAuth, async (req, res) => {
     const rawPhone = req.body?.phoneNumber || req.body?.phone;
     const newPassword = req.body?.newPassword || req.body?.password;
 
@@ -666,6 +680,15 @@ app.post('/api/auth/reset-password', async (req, res) => {
     }
 
     const cleanPhone = cleanPhoneNumber(rawPhone);
+    const verifiedUntil = verifiedResetPhones.get(cleanPhone);
+    if (!verifiedUntil || Date.now() > verifiedUntil) {
+        verifiedResetPhones.delete(cleanPhone);
+        return res.status(403).json({
+            success: false,
+            error: 'Nomor WhatsApp belum melalui verifikasi OTP atau sesi verifikasi kedaluwarsa.'
+        });
+    }
+    verifiedResetPhones.delete(cleanPhone);
     const normalizedPhone = '+' + cleanPhone;
 
     if (!firebaseAdmin) {

@@ -58,15 +58,28 @@ func (s *Server) handleOrderEstimate(w http.ResponseWriter, r *http.Request) {
 
 	appliedExtraStops := normalizedExtraStops(serviceType, req.ExtraStops)
 	deliveryFee := calculateDeliveryFee(serviceType, distanceKm, rule, appliedExtraStops)
-	itemsSubtotal := req.ItemsSubtotal
-	if itemsSubtotal == 0 && len(req.Items) > 0 {
-		for _, it := range req.Items {
+	var itemsSubtotal int64
+	if len(req.Items) > 0 {
+		for idx, it := range req.Items {
 			qty := it.Qty
 			if qty <= 0 {
 				qty = 1
 			}
-			itemsSubtotal += it.UnitPrice * int64(qty)
+			unitPrice := it.UnitPrice
+			if serviceType == "FLEX_FOOD" && strings.TrimSpace(it.MenuItemID) != "" {
+				var dbPrice int64
+				if pErr := s.db.QueryRowContext(r.Context(), `SELECT price FROM store_menus WHERE id = ? LIMIT 1`, strings.TrimSpace(it.MenuItemID)).Scan(&dbPrice); pErr == nil && dbPrice > 0 {
+					unitPrice = dbPrice
+					req.Items[idx].UnitPrice = dbPrice
+				}
+			}
+			if unitPrice > 0 {
+				itemsSubtotal += unitPrice * int64(qty)
+			}
 		}
+	}
+	if itemsSubtotal == 0 && serviceType != "FLEX_FOOD" {
+		itemsSubtotal = req.ItemsSubtotal
 	}
 
 	grossAmount := deliveryFee + itemsSubtotal + req.TalanganEstAmount
@@ -245,12 +258,47 @@ func (s *Server) handleOrders(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
 	customerID := strings.TrimSpace(r.URL.Query().Get("customer_id"))
 	driverID := strings.TrimSpace(r.URL.Query().Get("driver_id"))
 	storeID := strings.TrimSpace(r.URL.Query().Get("store_id"))
 	statusParam := strings.TrimSpace(r.URL.Query().Get("status"))
 	vehicleType := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("vehicle_type")))
 	availableOnly := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("available")), "true")
+
+	if !strings.EqualFold(claims.Role, "ADMIN") {
+		if strings.EqualFold(claims.Role, "CUSTOMER") {
+			customerID = claims.UserID
+			driverID = ""
+			storeID = ""
+			availableOnly = false
+		} else if strings.EqualFold(claims.Role, "DRIVER") && !availableOnly {
+			var myDriverID string
+			_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&myDriverID)
+			if myDriverID != "" {
+				driverID = myDriverID
+			} else {
+				driverID = "__none__"
+			}
+			customerID = ""
+			storeID = ""
+		} else if strings.EqualFold(claims.Role, "STORE") {
+			var myStoreID string
+			_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM stores WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&myStoreID)
+			if myStoreID != "" {
+				storeID = myStoreID
+			} else {
+				storeID = "__none__"
+			}
+			customerID = ""
+			driverID = ""
+			availableOnly = false
+		}
+	}
 
 	query := `
 		SELECT o.id, o.order_code, o.service_type, o.customer_id, u.name AS customer_name, COALESCE(u.phone, ''),
@@ -439,17 +487,20 @@ func (s *Server) fetchOrderItemsMap(ctx context.Context, orderIDs []string) map[
 }
 
 func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
 	var req createOrderRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
 		return
 	}
 
-	customerID := strings.TrimSpace(req.CustomerID)
-	if customerID == "" {
-		if claims, err := s.extractClaims(r); err == nil {
-			customerID = claims.UserID
-		}
+	customerID := claims.UserID
+	if strings.EqualFold(claims.Role, "ADMIN") && strings.TrimSpace(req.CustomerID) != "" {
+		customerID = strings.TrimSpace(req.CustomerID)
 	}
 	if customerID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "customer_id is required"})
@@ -490,15 +541,28 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	appliedExtraStops := normalizedExtraStops(serviceType, req.ExtraStops)
 	deliveryFee := calculateDeliveryFee(serviceType, distanceKm, rule, appliedExtraStops)
-	itemsSubtotal := req.ItemsSubtotal
-	if itemsSubtotal == 0 && len(req.Items) > 0 {
-		for _, it := range req.Items {
+	var itemsSubtotal int64
+	if len(req.Items) > 0 {
+		for idx, it := range req.Items {
 			qty := it.Qty
 			if qty <= 0 {
 				qty = 1
 			}
-			itemsSubtotal += it.UnitPrice * int64(qty)
+			unitPrice := it.UnitPrice
+			if serviceType == "FLEX_FOOD" && strings.TrimSpace(it.MenuItemID) != "" {
+				var dbPrice int64
+				if pErr := s.db.QueryRowContext(r.Context(), `SELECT price FROM store_menus WHERE id = ? LIMIT 1`, strings.TrimSpace(it.MenuItemID)).Scan(&dbPrice); pErr == nil && dbPrice > 0 {
+					unitPrice = dbPrice
+					req.Items[idx].UnitPrice = dbPrice
+				}
+			}
+			if unitPrice > 0 {
+				itemsSubtotal += unitPrice * int64(qty)
+			}
 		}
+	}
+	if itemsSubtotal == 0 && serviceType != "FLEX_FOOD" {
+		itemsSubtotal = req.ItemsSubtotal
 	}
 	if serviceType != "FLEX_FOOD" {
 		storePctZero := 0.0
@@ -691,6 +755,9 @@ func (s *Server) callPayGGenerate(ctx context.Context, orderID, userID string, a
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if s.paygWebhookSecret != "" {
+		req.Header.Set("X-PayG-Secret", s.paygWebhookSecret)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -704,6 +771,11 @@ func (s *Server) callPayGGenerate(ctx context.Context, orderID, userID string, a
 }
 
 func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
 	trimmed := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/orders/"), "/")
 	parts := strings.Split(trimmed, "/")
 	if len(parts) == 0 || parts[0] == "" {
@@ -713,14 +785,19 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 	orderID := parts[0]
 
 	if len(parts) == 1 && r.Method == http.MethodGet {
+		participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
+		if pErr != nil {
+			writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
+			return
+		}
+		if !participants.allowsUser(claims.UserID, claims.Role) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+			return
+		}
 		s.handleGetOrderDetail(w, r, orderID)
 		return
 	}
 	if len(parts) == 2 {
-		if parts[1] == "status" && (r.Method == http.MethodPost || r.Method == http.MethodPatch) {
-			s.handleUpdateOrderStatus(w, r, orderID)
-			return
-		}
 		if parts[1] == "messages" {
 			if r.Method == http.MethodGet {
 				s.handleGetOrderMessages(w, r, orderID)
@@ -731,21 +808,87 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if parts[1] == "status" && (r.Method == http.MethodPost || r.Method == http.MethodPatch) {
+			participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
+			if pErr != nil {
+				writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
+				return
+			}
+			if !participants.allowsUser(claims.UserID, claims.Role) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+				return
+			}
+			s.handleUpdateOrderStatus(w, r, orderID)
+			return
+		}
 		if r.Method == http.MethodPost {
 			switch parts[1] {
 			case "store-confirm", "accept-store":
+				participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
+				if pErr != nil {
+					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
+					return
+				}
+				if !strings.EqualFold(claims.Role, "ADMIN") && claims.UserID != participants.StoreUserID {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
 				s.handleStoreConfirmOrder(w, r, orderID)
 			case "store-reject":
+				participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
+				if pErr != nil {
+					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
+					return
+				}
+				if !strings.EqualFold(claims.Role, "ADMIN") && claims.UserID != participants.StoreUserID {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
 				s.handleStoreRejectOrder(w, r, orderID)
 			case "accept-driver", "driver-accept":
+				if !strings.EqualFold(claims.Role, "ADMIN") && !strings.EqualFold(claims.Role, "DRIVER") {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
 				s.handleAcceptDriverOrder(w, r, orderID)
 			case "driver-reject":
+				if !strings.EqualFold(claims.Role, "ADMIN") && !strings.EqualFold(claims.Role, "DRIVER") {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
 				s.handleRejectDriverOrder(w, r, orderID)
 			case "flexsend-receipt":
+				participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
+				if pErr != nil {
+					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
+					return
+				}
+				if !strings.EqualFold(claims.Role, "ADMIN") && claims.UserID != participants.DriverUserID {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
 				s.handleFlexSendReceipt(w, r, orderID)
 			case "complete":
+				participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
+				if pErr != nil {
+					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
+					return
+				}
+				if !participants.allowsUser(claims.UserID, claims.Role) {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
 				s.handleCompleteOrder(w, r, orderID)
 			case "rating":
+				participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
+				if pErr != nil {
+					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
+					return
+				}
+				if !strings.EqualFold(claims.Role, "ADMIN") && claims.UserID != participants.CustomerUserID {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
 				s.handleOrderRating(w, r, orderID)
 			default:
 				writeJSON(w, http.StatusNotFound, map[string]any{"error": "Unknown order action"})

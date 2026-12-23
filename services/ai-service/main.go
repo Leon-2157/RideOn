@@ -117,13 +117,24 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	claims, cErr := aiauth.ExtractBearerClaims(r.Header.Get("Authorization"), s.jwtSecret)
+	isInternal := s.jwtSecret != "" && r.Header.Get("X-Internal-Secret") == s.jwtSecret
+	if !isInternal && (cErr != nil || claims == nil || strings.TrimSpace(claims.UserID) == "") {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
+
 	var req chatRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
 		return
 	}
 
-	customSystem := strings.TrimSpace(req.SystemPrompt)
+	isPrivileged := isInternal || (claims != nil && strings.EqualFold(claims.Role, "ADMIN"))
+	customSystem := ""
+	if isPrivileged {
+		customSystem = strings.TrimSpace(req.SystemPrompt)
+	}
 	msgText := strings.TrimSpace(req.Message)
 	if msgText == "" && len(req.Messages) > 0 {
 		var history []string
@@ -134,10 +145,12 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if role == "system" {
-				if customSystem == "" {
-					customSystem = content
-				} else {
-					customSystem += "\n" + content
+				if isPrivileged {
+					if customSystem == "" {
+						customSystem = content
+					} else {
+						customSystem += "\n" + content
+					}
 				}
 				continue
 			}
@@ -156,6 +169,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rawRole := strings.ToUpper(strings.TrimSpace(req.AppRole))
+	if !isInternal && claims != nil {
+		rawRole = strings.ToUpper(strings.TrimSpace(claims.Role))
+	}
 	dbRole := rawRole
 	switch dbRole {
 	case "CUSTOMER", "DRIVER", "STORE", "ADMIN":
@@ -174,8 +190,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		sessionID = sessionID[:64]
 	}
 
-	userID := strings.TrimSpace(req.UserID)
-	if claims, cErr := aiauth.ExtractBearerClaims(r.Header.Get("Authorization"), s.jwtSecret); cErr == nil && claims != nil && strings.TrimSpace(claims.UserID) != "" {
+	userID := ""
+	if isInternal {
+		userID = strings.TrimSpace(req.UserID)
+	} else if claims != nil {
 		userID = strings.TrimSpace(claims.UserID)
 	}
 	exactUserID := s.findExactUserID(r.Context(), userID)

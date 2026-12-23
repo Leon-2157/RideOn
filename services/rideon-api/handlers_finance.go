@@ -13,9 +13,30 @@ import (
 	"rideon-api/internal/auth"
 )
 
+func (s *Server) ownsWallet(ctx context.Context, userID, ownerType, ownerID string) bool {
+	if ownerType == "CUSTOMER" || ownerType == "USER" {
+		return ownerID == userID
+	}
+	var count int
+	if ownerType == "DRIVER" {
+		_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drivers WHERE id = ? AND user_id = ?`, ownerID, userID).Scan(&count)
+		return count > 0
+	}
+	if ownerType == "STORE" {
+		_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM stores WHERE id = ? AND user_id = ?`, ownerID, userID).Scan(&count)
+		return count > 0
+	}
+	return false
+}
+
 func (s *Server) handleWalletsSubtree(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
+		return
+	}
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
 		return
 	}
 	trimmed := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/wallets/"), "/")
@@ -26,6 +47,10 @@ func (s *Server) handleWalletsSubtree(w http.ResponseWriter, r *http.Request) {
 	}
 	ownerType := strings.ToUpper(parts[0])
 	ownerID := parts[1]
+	if !strings.EqualFold(claims.Role, "ADMIN") && !s.ownsWallet(r.Context(), claims.UserID, ownerType, ownerID) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+		return
+	}
 
 	var (
 		walletID, bankName, bankAcc, bankHolder string
@@ -107,14 +132,25 @@ type withdrawalCreateRequest struct {
 }
 
 func (s *Server) handleWithdrawals(w http.ResponseWriter, r *http.Request) {
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
 	if r.Method == http.MethodGet {
-		rows, err := s.db.QueryContext(r.Context(), `
+		query := `
 			SELECT w.id, w.wallet_id, w.requester_user_id, u.name, w.amount, w.admin_fee, w.net_amount,
 			       w.bank_name, w.bank_account_number, w.bank_account_holder, w.status, w.created_at
 			FROM withdrawals w
 			JOIN users u ON u.id = w.requester_user_id
-			ORDER BY w.created_at DESC LIMIT 50
-		`)
+		`
+		var args []any
+		if !strings.EqualFold(claims.Role, "ADMIN") {
+			query += ` WHERE w.requester_user_id = ?`
+			args = append(args, claims.UserID)
+		}
+		query += ` ORDER BY w.created_at DESC LIMIT 50`
+		rows, err := s.db.QueryContext(r.Context(), query, args...)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -167,25 +203,29 @@ func (s *Server) handleWithdrawals(w http.ResponseWriter, r *http.Request) {
 		ownerType = "DRIVER"
 	}
 	ownerID := strings.TrimSpace(req.OwnerID)
-	requesterID := strings.TrimSpace(req.RequesterUserID)
-	if requesterID == "" {
-		if claims, err := s.extractClaims(r); err == nil {
-			requesterID = claims.UserID
-		}
+	requesterID := claims.UserID
+	if strings.EqualFold(claims.Role, "ADMIN") && strings.TrimSpace(req.RequesterUserID) != "" {
+		requesterID = strings.TrimSpace(req.RequesterUserID)
 	}
 	if ownerID == "" || requesterID == "" || req.Amount <= 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "owner_id, requester_user_id, and positive amount are required"})
+		return
+	}
+	if !strings.EqualFold(claims.Role, "ADMIN") && !s.ownsWallet(r.Context(), claims.UserID, ownerType, ownerID) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
 		return
 	}
 
 	if ownerType == "STORE" {
 		var pinHash sql.NullString
 		_ = s.db.QueryRowContext(r.Context(), `SELECT pin_hash FROM stores WHERE id = ?`, ownerID).Scan(&pinHash)
-		if pinHash.Valid && pinHash.String != "" {
-			if strings.TrimSpace(req.Pin) == "" || !auth.CheckPassword(pinHash.String, strings.TrimSpace(req.Pin)) {
-				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "PIN pencairan saldo toko tidak sesuai"})
-				return
-			}
+		if !pinHash.Valid || strings.TrimSpace(pinHash.String) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "PIN pencairan toko belum diatur"})
+			return
+		}
+		if strings.TrimSpace(req.Pin) == "" || !auth.CheckPassword(pinHash.String, strings.TrimSpace(req.Pin)) {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "PIN pencairan saldo toko tidak sesuai"})
+			return
 		}
 	}
 
@@ -286,8 +326,13 @@ type talanganCreateRequest struct {
 }
 
 func (s *Server) handleTalanganClaims(w http.ResponseWriter, r *http.Request) {
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
 	if r.Method == http.MethodGet {
-		rows, err := s.db.QueryContext(r.Context(), `
+		query := `
 			SELECT tc.id, tc.order_id, o.order_code, tc.driver_id, u.name AS driver_name,
 			       tc.claimed_amount, tc.goods_photo_url, tc.receipt_photo_url, tc.status,
 			       COALESCE(tc.orphanage_name, ''), COALESCE(tc.donation_photo_url, ''), tc.created_at
@@ -295,8 +340,14 @@ func (s *Server) handleTalanganClaims(w http.ResponseWriter, r *http.Request) {
 			JOIN orders o ON o.id = tc.order_id
 			JOIN drivers d ON d.id = tc.driver_id
 			JOIN users u ON u.id = d.user_id
-			ORDER BY tc.created_at DESC
-		`)
+		`
+		var args []any
+		if !strings.EqualFold(claims.Role, "ADMIN") {
+			query += ` WHERE d.user_id = ?`
+			args = append(args, claims.UserID)
+		}
+		query += ` ORDER BY tc.created_at DESC`
+		rows, err := s.db.QueryContext(r.Context(), query, args...)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -379,6 +430,11 @@ func (s *Server) handleTalanganClaims(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTalanganClaimSubtree(w http.ResponseWriter, r *http.Request) {
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
 	trimmed := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/talangan-claims/"), "/")
 	parts := strings.Split(trimmed, "/")
 	if len(parts) < 2 || parts[0] == "" {
@@ -387,6 +443,15 @@ func (s *Server) handleTalanganClaimSubtree(w http.ResponseWriter, r *http.Reque
 	}
 	claimID := parts[0]
 	action := parts[1]
+
+	if !strings.EqualFold(claims.Role, "ADMIN") {
+		var ownerUserID string
+		_ = s.db.QueryRowContext(r.Context(), `SELECT d.user_id FROM talangan_claims tc JOIN drivers d ON d.id = tc.driver_id WHERE tc.id = ? LIMIT 1`, claimID).Scan(&ownerUserID)
+		if ownerUserID != claims.UserID {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+			return
+		}
+	}
 
 	if action == "donate" && (r.Method == http.MethodPut || r.Method == http.MethodPost) {
 		var body struct {
@@ -426,15 +491,25 @@ func (s *Server) handleTalanganClaimSubtree(w http.ResponseWriter, r *http.Reque
 func (s *Server) handleSupportTickets(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		rows, err := s.db.QueryContext(r.Context(), `
+		claims, cErr := s.extractClaims(r)
+		if cErr != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+			return
+		}
+		query := `
 			SELECT t.id, COALESCE(t.user_id, ''), COALESCE(u.name, 'Pengguna RideOn'),
 			       COALESCE(t.order_id, ''), t.channel, t.sender_contact, t.subject, t.body,
 			       t.status, COALESCE(t.admin_reply, ''), t.created_at
 			FROM support_tickets t
 			LEFT JOIN users u ON u.id = t.user_id
-			ORDER BY t.created_at DESC
-			LIMIT 100
-		`)
+		`
+		var args []any
+		if !strings.EqualFold(claims.Role, "ADMIN") {
+			query += ` WHERE t.user_id = ?`
+			args = append(args, claims.UserID)
+		}
+		query += ` ORDER BY t.created_at DESC LIMIT 100`
+		rows, err := s.db.QueryContext(r.Context(), query, args...)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -536,6 +611,10 @@ func (s *Server) handleWAWebhook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
 		return
 	}
+	if s.waGatewaySecret != "" && r.Header.Get("X-Gateway-Secret") != s.waGatewaySecret {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized: invalid gateway secret"})
+		return
+	}
 	var payload struct {
 		Sender  string `json:"sender"`
 		From    string `json:"from"`
@@ -593,6 +672,9 @@ func (s *Server) handleWAWebhook(w http.ResponseWriter, r *http.Request) {
 	})
 	if aiReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.aiServiceURL+"/ai/chat", bytes.NewReader(aiReqBody)); err == nil {
 		aiReq.Header.Set("Content-Type", "application/json")
+		if s.jwtSecret != "" {
+			aiReq.Header.Set("X-Internal-Secret", s.jwtSecret)
+		}
 		if aiResp, dErr := client.Do(aiReq); dErr == nil {
 			var parsed struct {
 				Reply string `json:"reply"`
