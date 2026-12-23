@@ -1,16 +1,19 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:io';
 import 'dart:ui';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../data/toko_state.dart';
 import '../../services/app_update_service.dart';
+import '../../services/ktp_ocr_validator.dart';
 import '../../services/toko_api_service.dart';
 import '../../services/toko_push_service.dart';
 import '../../theme/app_colors.dart';
+import 'ktp_scanner_screen.dart';
 import 'store_map_picker_dialog.dart';
 
 class TokoLoginScreen extends StatefulWidget {
@@ -1853,7 +1856,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
             children: [
               _buildIdentityOptionItem(
                 title: 'Upload foto e-KTP',
-                subtitle: 'Kamera / Galeri • NIK 16 digit',
+                subtitle: 'Scan bingkai e-KTP (otomatis tolak foto non-KTP)',
                 onTap: () async {
                   Navigator.pop(ctx);
                   await _handleIdentityUpload('e-KTP', source: ImageSource.camera);
@@ -2019,25 +2022,65 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
     ImageSource source = ImageSource.camera,
   }) async {
     try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(
-        source: source,
-        imageQuality: 75,
-        maxWidth: 1280,
-      );
-      if (!mounted) return;
-      if (picked == null) {
-        ScaffoldMessenger.of(context).clearSnackBars();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pengambilan foto dibatalkan.')),
+      XFile? picked;
+      String? detectedNik;
+
+      final useLiveScanner = source == ImageSource.camera &&
+          !kIsWeb &&
+          (Platform.isAndroid || Platform.isIOS);
+
+      if (useLiveScanner) {
+        final scanResult = await Navigator.of(context).push<KtpScanResult>(
+          MaterialPageRoute(builder: (_) => const KtpScannerScreen()),
         );
-        return;
+        if (!mounted) return;
+        if (scanResult == null) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Pengambilan foto dibatalkan.')),
+          );
+          return;
+        }
+        picked = scanResult.file;
+        detectedNik = scanResult.detectedNik;
+      } else {
+        final picker = ImagePicker();
+        picked = await picker.pickImage(
+          source: source,
+          imageQuality: 85,
+          maxWidth: 1600,
+        );
+        if (!mounted) return;
+        if (picked == null) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Pengambilan foto dibatalkan.')),
+          );
+          return;
+        }
+
+        final validation = await KtpOcrValidator.validateImageFile(picked.path);
+        if (!mounted) return;
+        if (!validation.isValid) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(validation.reason),
+              backgroundColor: AppColors.danger,
+            ),
+          );
+          return;
+        }
+        detectedNik = validation.detectedNik;
       }
 
       setState(() {
-        _identityType = type;
+        _identityType = 'e-KTP';
         _identityImageFile = picked;
         _uploadedIndices.add(0);
+        if (detectedNik != null && detectedNik.length == 16) {
+          _identityNumberController.text = detectedNik;
+        }
       });
       Uint8List? bytes;
       try {
@@ -2049,9 +2092,12 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
       }
       ScaffoldMessenger.of(context).clearSnackBars();
       final sizeKb = bytes != null ? ' (${(bytes.lengthInBytes / 1024).round()} KB)' : '';
+      final nikNote = (detectedNik != null && detectedNik.length == 16)
+          ? ' • NIK terisi otomatis'
+          : '';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Foto $type berhasil dipilih$sizeKb.'),
+          content: Text('e-KTP valid terdeteksi$sizeKb$nikNote.'),
           backgroundColor: AppColors.success,
         ),
       );
