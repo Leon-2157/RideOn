@@ -43,24 +43,26 @@ func (s *Server) handleAdminTourism(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "title is required"})
 			return
 		}
-		isBest := 1
-		if in.IsBestseller != nil && !*in.IsBestseller {
-			isBest = 0
+		isBest := 0
+		if in.IsBestseller != nil && *in.IsBestseller {
+			isBest = 1
 		}
 		isActive := 1
 		if in.IsActive != nil && !*in.IsActive {
 			isActive = 0
 		}
 		id := newUUIDv4()
-		if s.db != nil {
-			_, err := s.db.ExecContext(r.Context(), `
+		if s.db == nil {
+			writeMediaError(w, errMediaNoDB)
+			return
+		}
+		_, err := s.db.ExecContext(r.Context(), `
 				INSERT INTO tourism_destinations (id, title, subtitle, location_label, description, image_url, lat, lng, is_bestseller, sort_order, is_active)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			`, id, title, strings.TrimSpace(in.Subtitle), strings.TrimSpace(in.LocationLabel), strings.TrimSpace(in.Description), strings.TrimSpace(in.ImageURL), in.Lat, in.Lng, isBest, in.SortOrder, isActive)
-			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-				return
-			}
+		if err != nil {
+			writeMediaError(w, err)
+			return
 		}
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"id":             id,
@@ -89,7 +91,7 @@ func (s *Server) handleAdminTourismByID(w http.ResponseWriter, r *http.Request) 
 	switch r.Method {
 	case http.MethodDelete:
 		if s.db == nil {
-			writeJSON(w, http.StatusOK, map[string]any{"id": id, "deleted": true})
+			writeMediaError(w, errMediaNoDB)
 			return
 		}
 		res, err := s.db.ExecContext(r.Context(), `DELETE FROM tourism_destinations WHERE id = ?`, id)
@@ -121,7 +123,7 @@ func (s *Server) handleAdminTourismByID(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if s.db == nil {
-			writeJSON(w, http.StatusOK, map[string]any{"id": id, "updated": true})
+			writeMediaError(w, errMediaNoDB)
 			return
 		}
 		var (
@@ -201,7 +203,7 @@ func (s *Server) handleAdminTourismByID(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) listTourismDestinations(w http.ResponseWriter, r *http.Request, activeOnly bool) {
 	if s.db == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"destinations": []map[string]any{}, "tourism": []map[string]any{}})
+		writeMediaError(w, errMediaNoDB)
 		return
 	}
 	query := `
@@ -230,7 +232,8 @@ func (s *Server) listTourismDestinations(w http.ResponseWriter, r *http.Request,
 			createdAt                                time.Time
 		)
 		if err := rows.Scan(&id, &title, &subtitle, &locLabel, &desc, &img, &lat, &lng, &isBest, &sortOrder, &isActive, &createdAt); err != nil {
-			continue
+			writeMediaError(w, err)
+			return
 		}
 		list = append(list, map[string]any{
 			"id":             id,
@@ -247,9 +250,12 @@ func (s *Server) listTourismDestinations(w http.ResponseWriter, r *http.Request,
 			"created_at":     createdAt.Format(time.RFC3339),
 		})
 	}
+	if err := rows.Err(); err != nil {
+		writeMediaError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"destinations": list,
 		"tourism":      list,
 	})
 }
-

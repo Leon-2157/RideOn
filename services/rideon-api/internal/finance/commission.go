@@ -13,24 +13,17 @@ type CommissionSplit struct {
 	PlatformTotalShare int64
 }
 
-// CalculateCommission5Pct5Pct computes the platform commission from delivery_fee
-// (default 5%) and items_subtotal (default 5% for FLEX_FOOD, 0% otherwise).
-func CalculateCommission5Pct5Pct(deliveryFee, itemsSubtotal int64, driverPct, storePct float64) CommissionSplit {
-	if deliveryFee < 0 {
-		deliveryFee = 0
+// CalculateCommission uses basis points (1 basis point = 0.01%) and rounds
+// nonnegative commission to the nearest Rupiah, ties up, before snapshotting.
+func CalculateCommission(deliveryFee, itemsSubtotal, driverBPS, storeBPS int64) CommissionSplit {
+	deliveryFee = max(0, deliveryFee)
+	itemsSubtotal = max(0, itemsSubtotal)
+	commission := func(value, bps int64) int64 {
+		bps = max(0, min(10000, bps))
+		return (value/10000)*bps + ((value%10000)*bps+5000)/10000
 	}
-	if itemsSubtotal < 0 {
-		itemsSubtotal = 0
-	}
-	if driverPct < 0 {
-		driverPct = 0
-	}
-	if storePct < 0 {
-		storePct = 0
-	}
-
-	driverComm := int64(math.Round(float64(deliveryFee) * (driverPct / 100.0)))
-	storeComm := int64(math.Round(float64(itemsSubtotal) * (storePct / 100.0)))
+	driverComm := commission(deliveryFee, driverBPS)
+	storeComm := commission(itemsSubtotal, storeBPS)
 
 	return CommissionSplit{
 		DriverCommission:   driverComm,
@@ -55,35 +48,30 @@ func CheckDriverCashEligibility(currentBalance int64, negativeLimitPositive int6
 	return nil
 }
 
-// ComputeFare calculates delivery_fee from distanceKm and pricing_rules.
-// BaseFare applies for the first 2 km; distance above 2 km adds PerKmFare per km.
+// ComputeFare calculates delivery_fee for the default 2 km base distance.
 func ComputeFare(distanceKm float64, baseFare, perKmFare, minFare, platformFeeFixed int64) int64 {
-	return CalculateDeliveryFee(distanceKm, 2.0, baseFare, perKmFare, minFare, platformFeeFixed, 0, 0)
+	return ComputeDeliveryFee(distanceKm, 2.0, baseFare, perKmFare, minFare, 0, 0) + platformFeeFixed
 }
 
-// CalculateDeliveryFee computes the service delivery/ride fee using baseDistanceKm,
-// per-km rate above baseDistanceKm, extraStops * extraStopFee (for FLEX_SEND), and app/platform fee.
-func CalculateDeliveryFee(distanceKm, baseDistanceKm float64, baseFare, perKmFare, minFare, platformFeeFixed, extraStopFee int64, extraStops int) int64 {
+// ComputeDeliveryFee calculates delivery_fee from distanceKm, configurable baseDistanceKm,
+// and optional FlexSend intermediate stops (extraStops * extraStopFee).
+func ComputeDeliveryFee(distanceKm, baseDistanceKm float64, baseFare, perKmFare, minFare int64, extraStops int, extraStopFee int64) int64 {
 	if distanceKm < 0 {
 		distanceKm = 0
 	}
 	if baseDistanceKm <= 0 {
 		baseDistanceKm = 2.0
 	}
-	if extraStops < 0 {
-		extraStops = 0
-	}
 	extraKm := distanceKm - baseDistanceKm
 	if extraKm < 0 {
 		extraKm = 0
 	}
-	stopsFee := int64(0)
-	if extraStopFee > 0 && extraStops > 0 {
-		stopsFee = int64(extraStops) * extraStopFee
-	}
-	fare := baseFare + int64(math.Ceil(extraKm)*float64(perKmFare)) + stopsFee + platformFeeFixed
+	fare := baseFare + int64(math.Ceil(extraKm))*perKmFare
 	if fare < minFare {
 		fare = minFare
+	}
+	if extraStops > 0 && extraStopFee > 0 {
+		fare += int64(extraStops) * extraStopFee
 	}
 	return fare
 }
@@ -107,3 +95,7 @@ func HaversineRoadKm(lat1, lng1, lat2, lng2 float64) float64 {
 	return math.Round(roadKm*100) / 100
 }
 
+// CalculateDeliveryFee returns the all-in fee for callers that display a combined fare.
+func CalculateDeliveryFee(distanceKm, baseDistanceKm float64, baseFare, perKmFare, minFare, platformFeeFixed, extraStopFee int64, extraStops int) int64 {
+	return ComputeDeliveryFee(distanceKm, baseDistanceKm, baseFare, perKmFare, minFare, extraStops, extraStopFee) + platformFeeFixed
+}

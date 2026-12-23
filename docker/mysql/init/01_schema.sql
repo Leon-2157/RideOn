@@ -7,13 +7,18 @@ CREATE DATABASE IF NOT EXISTS `rideon_db`
 
 USE `rideon_db`;
 
--- Tables are ordered topologically by foreign key dependency (Tier 0 -> Tier 3)
--- so initialization succeeds with FOREIGN_KEY_CHECKS = 1.
+-- Fresh-install schema only; existing databases use the service migrations.
+-- Referenced tables are created first so FOREIGN_KEY_CHECKS can stay enabled.
 
 CREATE TABLE IF NOT EXISTS `users` (
   `id` VARCHAR(36) NOT NULL,
   `email` VARCHAR(191) DEFAULT NULL,
   `phone` VARCHAR(32) DEFAULT NULL,
+  `email_verified` BOOLEAN NOT NULL DEFAULT FALSE,
+  `phone_verified` BOOLEAN NOT NULL DEFAULT FALSE,
+  `terms_version` VARCHAR(32) DEFAULT NULL,
+  `privacy_version` VARCHAR(32) DEFAULT NULL,
+  `session_version` BIGINT NOT NULL DEFAULT 0,
   `password_hash` VARCHAR(255) DEFAULT NULL,
   `google_uid` VARCHAR(191) DEFAULT NULL,
   `firebase_uid` VARCHAR(191) DEFAULT NULL,
@@ -54,6 +59,9 @@ CREATE TABLE IF NOT EXISTS `promotions` (
   `code` VARCHAR(64) NOT NULL,
   `title` VARCHAR(191) NOT NULL,
   `description` TEXT DEFAULT NULL,
+  `service_type` VARCHAR(32) NOT NULL DEFAULT 'ALL',
+  `store_id` VARCHAR(36) DEFAULT NULL,
+  `banner_url` VARCHAR(512) DEFAULT NULL,
   `discount_type` ENUM('PERCENTAGE', 'FIXED') NOT NULL DEFAULT 'FIXED',
   `discount_value` BIGINT NOT NULL DEFAULT 0,
   `min_order_amount` BIGINT NOT NULL DEFAULT 0,
@@ -66,7 +74,8 @@ CREATE TABLE IF NOT EXISTS `promotions` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_promotions_code` (`code`),
-  KEY `idx_promotions_active_window` (`is_active`, `start_at`, `end_at`)
+  KEY `idx_promotions_active_window` (`is_active`, `start_at`, `end_at`),
+  KEY `idx_promotions_service_store` (`service_type`, `store_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `ai_providers` (
@@ -84,6 +93,31 @@ CREATE TABLE IF NOT EXISTS `ai_providers` (
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_ai_providers_active_priority` (`is_active`, `priority_order`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `auth_challenges` (
+  `target` VARCHAR(191) NOT NULL,
+  `channel` ENUM('EMAIL','WHATSAPP') NOT NULL,
+  `purpose` ENUM('REGISTER','RESET_PASSWORD','UPDATE_CONTACT') NOT NULL,
+  `owner_id` VARCHAR(36) NOT NULL,
+  `session_version` BIGINT NOT NULL,
+  `otp_hash` VARCHAR(255) DEFAULT NULL,
+  `attempts` INT NOT NULL DEFAULT 0,
+  `token_hash` BINARY(32) DEFAULT NULL,
+  `expires_at` TIMESTAMP NOT NULL,
+  PRIMARY KEY (`target`, `channel`, `purpose`, `owner_id`, `session_version`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS `customer_push_devices` (
+  `device_hash` BINARY(32) PRIMARY KEY,
+  `revision` BIGINT NOT NULL DEFAULT 0,
+  `token` VARBINARY(1024) DEFAULT NULL,
+  `owner_id` VARCHAR(36) DEFAULT NULL,
+  `session_hash` BINARY(32) DEFAULT NULL,
+  `session_version` BIGINT DEFAULT NULL,
+  `session_expires_at` BIGINT DEFAULT NULL,
+  UNIQUE KEY `uq_customer_push_token` (`token`),
+  KEY `idx_customer_push_owner` (`owner_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `otp_verifications` (
@@ -131,6 +165,11 @@ CREATE TABLE IF NOT EXISTS `drivers` (
   `cash_float_amount` BIGINT NOT NULL DEFAULT 0,
   `last_lat` DECIMAL(10,7) DEFAULT NULL,
   `last_lng` DECIMAL(10,7) DEFAULT NULL,
+  `tracking_heartbeat_ms` BIGINT DEFAULT NULL,
+  `tracking_position_ms` BIGINT DEFAULT NULL,
+  `tracking_order_id` VARCHAR(36) DEFAULT NULL,
+  `tracking_lat` DECIMAL(10,7) DEFAULT NULL,
+  `tracking_lng` DECIMAL(10,7) DEFAULT NULL,
   `rating_avg` DECIMAL(3,2) NOT NULL DEFAULT 5.00,
   `total_trips` INT NOT NULL DEFAULT 0,
   `approved_by` VARCHAR(36) DEFAULT NULL,
@@ -249,6 +288,7 @@ CREATE TABLE IF NOT EXISTS `store_menus` (
   `category` VARCHAR(100) NOT NULL DEFAULT 'Makanan',
   `price` BIGINT NOT NULL,
   `photo_url` VARCHAR(512) DEFAULT NULL,
+  `customization_json` TEXT DEFAULT NULL,
   `is_available` TINYINT(1) NOT NULL DEFAULT 1,
   `stock` INT NOT NULL DEFAULT 100,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -259,9 +299,56 @@ CREATE TABLE IF NOT EXISTS `store_menus` (
   CONSTRAINT `fk_store_menus_store` FOREIGN KEY (`store_id`) REFERENCES `stores` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Media identity rows outlive the entity so public codes are not reused.
+CREATE TABLE IF NOT EXISTS `store_media_codes` (
+  `code` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `entity_id` VARCHAR(36) NOT NULL UNIQUE,
+  `slug` VARCHAR(80) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `menu_media_codes` (
+  `code` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `entity_id` VARCHAR(36) NOT NULL UNIQUE,
+  `slug` VARCHAR(80) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `store_menu_images` (
+  `id` VARCHAR(36) NOT NULL PRIMARY KEY,
+  `menu_id` VARCHAR(36) NOT NULL,
+  `image_url` VARCHAR(512) NOT NULL,
+  `sort_order` TINYINT UNSIGNED NOT NULL,
+  UNIQUE KEY `uq_store_menu_image_order` (`menu_id`, `sort_order`),
+  CONSTRAINT `fk_store_menu_images_menu` FOREIGN KEY (`menu_id`) REFERENCES `store_menus` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `private_media` (
+  `id` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  `purpose` VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `owner_user_id` VARCHAR(36) DEFAULT NULL,
+  `entity_id` VARCHAR(36) DEFAULT NULL,
+  `content_type` VARCHAR(32) NOT NULL,
+  `expires_at` DATETIME DEFAULT NULL,
+  KEY `idx_private_media_expiry` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `orders` (
   `id` VARCHAR(36) NOT NULL,
   `order_code` VARCHAR(32) NOT NULL,
+  `idempotency_key` VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `request_hash` BINARY(32) NULL,
+  `order_version` BIGINT NOT NULL DEFAULT 1,
+  `stock_state` VARCHAR(12) NULL,
+  `store_snapshot` VARCHAR(191) NULL,
+  `driver_snapshot_id` VARCHAR(36) NULL,
+  `driver_name_snapshot` VARCHAR(191) NULL,
+  `driver_plate_snapshot` VARCHAR(32) NULL,
+  `driver_brand_snapshot` VARCHAR(100) NULL,
+  `pickup_code` CHAR(6) NULL,
+  `shopping_locations` JSON NULL,
+  `receipts` JSON NULL,
+  `receipt_status` VARCHAR(24) NULL,
+  `proposed_total` BIGINT NULL,
+  `extra_stop_fee` BIGINT NULL,
   `service_type` ENUM('RIDE_MOTOR', 'RIDE_MOBIL', 'FLEX_FOOD', 'FLEX_SEND') NOT NULL,
   `customer_id` VARCHAR(36) NOT NULL,
   `driver_id` VARCHAR(36) DEFAULT NULL,
@@ -290,7 +377,9 @@ CREATE TABLE IF NOT EXISTS `orders` (
   `dropoff_lng` DECIMAL(10,7) NOT NULL,
   `distance_km` DECIMAL(8,2) NOT NULL DEFAULT 0.00,
   `duration_min` INT NOT NULL DEFAULT 0,
+  `extra_stops` INT NOT NULL DEFAULT 0,
   `delivery_fee` BIGINT NOT NULL DEFAULT 0,
+  `app_service_fee` BIGINT NOT NULL DEFAULT 0,
   `items_subtotal` BIGINT NOT NULL DEFAULT 0,
   `talangan_est_amount` BIGINT NOT NULL DEFAULT 0,
   `talangan_actual_amount` BIGINT NOT NULL DEFAULT 0,
@@ -311,6 +400,7 @@ CREATE TABLE IF NOT EXISTS `orders` (
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_orders_order_code` (`order_code`),
+  UNIQUE KEY `uk_order_intent` (`customer_id`, `idempotency_key`),
   KEY `idx_orders_status_service` (`status`, `service_type`),
   KEY `idx_orders_customer_created` (`customer_id`, `created_at`),
   KEY `idx_orders_driver_status` (`driver_id`, `status`),
@@ -351,6 +441,12 @@ CREATE TABLE IF NOT EXISTS `order_items` (
   `order_id` VARCHAR(36) NOT NULL,
   `menu_id` VARCHAR(36) DEFAULT NULL,
   `item_name` VARCHAR(191) NOT NULL,
+  `line_no` INT NULL,
+  `menu_snapshot` VARCHAR(36) NULL,
+  `variant` VARCHAR(191) NULL,
+  `addons` JSON NULL,
+  `unit` VARCHAR(32) NULL,
+  `location_index` INT NULL,
   `unit_price` BIGINT NOT NULL DEFAULT 0,
   `qty` INT NOT NULL DEFAULT 1,
   `subtotal` BIGINT NOT NULL DEFAULT 0,
@@ -372,6 +468,7 @@ CREATE TABLE IF NOT EXISTS `ratings` (
   `store_score` TINYINT DEFAULT NULL,
   `comment` TEXT DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `verified_at` TIMESTAMP NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_ratings_order_id` (`order_id`),
   KEY `idx_ratings_customer_id` (`customer_id`),
@@ -406,6 +503,124 @@ CREATE TABLE IF NOT EXISTS `qris_transactions` (
   KEY `idx_qris_user_id` (`user_id`),
   CONSTRAINT `fk_qris_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_qris_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `order_promo_reservations` (
+  `order_id` VARCHAR(36) NOT NULL PRIMARY KEY,
+  `promotion_id` VARCHAR(36) NOT NULL,
+  `discount_amount` BIGINT NOT NULL,
+  `state` ENUM('RESERVED','RELEASED','CONSUMED','REVIEW') NOT NULL DEFAULT 'RESERVED',
+  `reserved_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `resolved_at` TIMESTAMP NULL DEFAULT NULL,
+  KEY `idx_promo_state` (`promotion_id`, `state`),
+  CONSTRAINT `fk_order_promo_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`),
+  CONSTRAINT `fk_order_promo_promotion` FOREIGN KEY (`promotion_id`) REFERENCES `promotions` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `order_payment_inbox` (
+  `event_id` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  `order_id` VARCHAR(36) NOT NULL,
+  `attempt_id` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `reference_id` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `user_id` CHAR(36) NOT NULL,
+  `order_version` BIGINT NOT NULL,
+  `environment` VARCHAR(8) NOT NULL,
+  `base_amount` BIGINT NOT NULL,
+  `payable_amount` BIGINT NOT NULL,
+  `received_amount` BIGINT NOT NULL,
+  `received_at` DATETIME(6) NOT NULL,
+  `disposition` ENUM('APPLIED','REVIEW') NOT NULL,
+  `reason` VARCHAR(32) NOT NULL,
+  `processed_at` TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  KEY `order_payment_events` (`order_id`, `disposition`),
+  FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `order_payment_replacements` (
+  `order_id` VARCHAR(36) NOT NULL,
+  `order_version` BIGINT NOT NULL,
+  `attempt_id` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+  `payment_method` ENUM('QRIS','CASH') NOT NULL,
+  `base_amount` BIGINT NOT NULL,
+  `customer_id` VARCHAR(36) NOT NULL,
+  `order_code` VARCHAR(64) NOT NULL,
+  `service_type` VARCHAR(32) NOT NULL,
+  `environment` VARCHAR(8) NOT NULL,
+  `idempotency_key` VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `request_hash` BINARY(32) NOT NULL,
+  `reference_id` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `payable_amount` BIGINT NOT NULL,
+  `expires_at_us` BIGINT NOT NULL,
+  `requested_at` TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `applied_at` TIMESTAMP(6) NULL DEFAULT NULL,
+  PRIMARY KEY (`order_id`, `order_version`),
+  FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `order_cash_receipts` (
+  `order_id` VARCHAR(36) PRIMARY KEY,
+  `driver_id` VARCHAR(36) NOT NULL,
+  `order_version` BIGINT NOT NULL,
+  `amount` BIGINT NOT NULL,
+  `received_at` TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `order_settlement_posts` (
+  `order_id` VARCHAR(36) PRIMARY KEY,
+  `post_id` VARCHAR(36) NOT NULL UNIQUE,
+  `order_version` BIGINT NOT NULL,
+  `payment_method` VARCHAR(16) NOT NULL,
+  `order_amount` BIGINT NOT NULL,
+  `cash_amount` BIGINT NOT NULL,
+  `qr_received` BIGINT NOT NULL,
+  `unique_unallocated` BIGINT NOT NULL,
+  `discount_amount` BIGINT NOT NULL,
+  `driver_commission` BIGINT NOT NULL,
+  `store_commission` BIGINT NOT NULL,
+  `service_fee` BIGINT NOT NULL,
+  `driver_delivery` BIGINT NOT NULL,
+  `store_items` BIGINT NOT NULL,
+  `driver_advance` BIGINT NOT NULL,
+  `driver_parking` BIGINT NOT NULL,
+  `posted_at` TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `order_refund_cases` (
+  `payment_event_id` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  `order_id` VARCHAR(36) NOT NULL,
+  `reason` VARCHAR(32) NOT NULL,
+  `state` VARCHAR(24) NOT NULL DEFAULT 'REVIEW',
+  `created_at` TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  KEY `refund_order` (`order_id`),
+  FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`),
+  FOREIGN KEY (`payment_event_id`) REFERENCES `order_payment_inbox` (`event_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `order_refund_operations` (
+  `payment_event_id` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  `requested_by` VARCHAR(36) NOT NULL,
+  `amount` BIGINT NOT NULL,
+  `simulator_reference` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin UNIQUE,
+  `confirmed_at` DATETIME(6) NULL,
+  FOREIGN KEY (`payment_event_id`) REFERENCES `order_refund_cases` (`payment_event_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `order_refund_parts` (
+  `idempotency_key` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  `payment_event_id` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `requested_by` VARCHAR(36) NOT NULL,
+  `amount` BIGINT NOT NULL,
+  `refunded_before` BIGINT NOT NULL,
+  `state` VARCHAR(24) NOT NULL DEFAULT 'PROCESSING',
+  `attempt_count` INT UNSIGNED NOT NULL DEFAULT 1,
+  `requested_at` TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `last_attempt_at` TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `simulator_reference` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin UNIQUE,
+  `confirmed_at` DATETIME(6) NULL,
+  UNIQUE KEY `refund_event` (`payment_event_id`, `refunded_before`),
+  FOREIGN KEY (`payment_event_id`) REFERENCES `order_refund_cases` (`payment_event_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- amount, balance_before, and balance_after are SIGNED BIGINT for negative driver balance tracking.
@@ -501,26 +716,30 @@ CREATE TABLE IF NOT EXISTS `user_addresses` (
   `lat` DECIMAL(10,7) NOT NULL,
   `lng` DECIMAL(10,7) NOT NULL,
   `note` VARCHAR(255) DEFAULT NULL,
-  `is_primary` TINYINT(1) NOT NULL DEFAULT 0,
+  `is_default` TINYINT(1) NOT NULL DEFAULT 0,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_user_addresses_user` (`user_id`, `is_primary`),
+  KEY `idx_user_addresses_user` (`user_id`, `is_default`),
   CONSTRAINT `fk_user_addresses_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `order_messages` (
   `id` VARCHAR(36) NOT NULL,
   `order_id` VARCHAR(36) NOT NULL,
-  `sender_user_id` VARCHAR(36) NOT NULL,
+  `sender_id` VARCHAR(36) NOT NULL,
   `sender_role` ENUM('CUSTOMER', 'DRIVER', 'STORE', 'ADMIN') NOT NULL DEFAULT 'CUSTOMER',
   `sender_name` VARCHAR(191) NOT NULL,
   `message_text` TEXT NOT NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `chat_driver_id` VARCHAR(36) DEFAULT NULL,
+  `client_message_id` VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_order_messages_order_created` (`order_id`, `created_at`),
+  UNIQUE KEY `uq_order_chat_client` (`order_id`, `sender_id`, `client_message_id`),
+  KEY `idx_order_chat_thread` (`order_id`, `chat_driver_id`, `created_at`, `id`),
   CONSTRAINT `fk_order_messages_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_order_messages_sender` FOREIGN KEY (`sender_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+  CONSTRAINT `fk_order_messages_sender` FOREIGN KEY (`sender_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `tourism_destinations` (

@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -108,107 +106,29 @@ func openStubDB(t *testing.T, queries []stubQueryRule) (*sql.DB, *stubSQLState) 
 	return db, state
 }
 
-func TestHandleInternalQRISPaidTransitionsOrderAndTopup(t *testing.T) {
-	// 1. Unauthorized secret -> 401
-	sUnauth := &Server{paygWebhookSecret: "secret-123"}
-	reqUnauth := httptest.NewRequest(http.MethodPost, "/v1/internal/qris-paid", strings.NewReader(`{"order_id":"ord-1"}`))
-	recUnauth := httptest.NewRecorder()
-	sUnauth.handleInternalQRISPaid(recUnauth, reqUnauth)
-	if recUnauth.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 for missing secret, got %d", recUnauth.Code)
-	}
-
-	// 2. FLEX_FOOD CREATED -> WAITING_STORE_CONFIRM
-	foodDB, foodState := openStubDB(t, []stubQueryRule{
-		{
-			match:   "FROM orders WHERE id = ?",
-			columns: []string{"order_code", "service_type", "customer_id", "store_id", "vehicle_type", "status", "pickup_address", "dropoff_address", "talangan_est_amount", "total_customer_pay"},
-			rows: [][]driver.Value{
-				{"ORD-FOOD1", "FLEX_FOOD", "cust-1", "store-1", "MOTOR", "CREATED", "Jl A", "Jl B", int64(0), int64(28000)},
-			},
-		},
-		{
-			match:   "SELECT user_id FROM stores",
-			columns: []string{"user_id"},
-			rows:    [][]driver.Value{{"store-owner-1"}},
-		},
-	})
-	sFood := &Server{db: foodDB, paygWebhookSecret: "secret-123", offerSeconds: 16}
-	bodyFood := bytes.NewBufferString(`{"order_id":"ord-food-1","reference_id":"QRIS-1","purpose":"ORDER_PAYMENT"}`)
-	reqFood := httptest.NewRequest(http.MethodPost, "/v1/internal/qris-paid", bodyFood)
-	reqFood.Header.Set("X-PayG-Secret", "secret-123")
-	recFood := httptest.NewRecorder()
-	sFood.handleInternalQRISPaid(recFood, reqFood)
-	if recFood.Code != http.StatusOK {
-		t.Fatalf("FLEX_FOOD qris-paid status = %d: %s", recFood.Code, recFood.Body.String())
-	}
-	var respFood map[string]any
-	if err := json.Unmarshal(recFood.Body.Bytes(), &respFood); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if respFood["status"] != "WAITING_STORE_CONFIRM" {
-		t.Fatalf("FLEX_FOOD status = %v, want WAITING_STORE_CONFIRM", respFood["status"])
-	}
-	if len(foodState.executed) == 0 || !strings.Contains(foodState.executed[0], "WAITING_STORE_CONFIRM") {
-		t.Fatalf("expected UPDATE to WAITING_STORE_CONFIRM, got %v", foodState.executed)
-	}
-
-	// 3. RIDE_MOTOR CREATED -> SEARCHING_DRIVER
-	rideDB, rideState := openStubDB(t, []stubQueryRule{
-		{
-			match:   "FROM orders WHERE id = ?",
-			columns: []string{"order_code", "service_type", "customer_id", "store_id", "vehicle_type", "status", "pickup_address", "dropoff_address", "talangan_est_amount", "total_customer_pay"},
-			rows: [][]driver.Value{
-				{"ORD-RIDE1", "RIDE_MOTOR", "cust-1", nil, "MOTOR", "CREATED", "Unimal", "Blang Pulo", int64(0), int64(10000)},
-			},
-		},
-		{
-			match:   "FROM drivers d",
-			columns: []string{"id", "cash_float_amount", "balance"},
-			rows:    [][]driver.Value{{"drv-1", int64(150000), int64(0)}},
-		},
-		{
-			match:   "SELECT user_id FROM drivers",
-			columns: []string{"user_id"},
-			rows:    [][]driver.Value{{"drv-user-1"}},
-		},
-	})
-	sRide := &Server{db: rideDB, paygWebhookSecret: "secret-123", offerSeconds: 16}
-	bodyRide := bytes.NewBufferString(`{"order_id":"ord-ride-1","reference_id":"QRIS-2","purpose":"ORDER_PAYMENT"}`)
-	reqRide := httptest.NewRequest(http.MethodPost, "/v1/internal/qris-paid", bodyRide)
-	reqRide.Header.Set("X-PayG-Secret", "secret-123")
-	recRide := httptest.NewRecorder()
-	sRide.handleInternalQRISPaid(recRide, reqRide)
-	if recRide.Code != http.StatusOK {
-		t.Fatalf("RIDE_MOTOR qris-paid status = %d: %s", recRide.Code, recRide.Body.String())
-	}
-	var respRide map[string]any
-	if err := json.Unmarshal(recRide.Body.Bytes(), &respRide); err != nil {
-		t.Fatalf("decode ride response: %v", err)
-	}
-	if respRide["status"] != "SEARCHING_DRIVER" {
-		t.Fatalf("RIDE_MOTOR status = %v, want SEARCHING_DRIVER", respRide["status"])
-	}
-	if len(rideState.executed) == 0 || !strings.Contains(rideState.executed[0], "SEARCHING_DRIVER") {
-		t.Fatalf("expected UPDATE to SEARCHING_DRIVER, got %v", rideState.executed)
-	}
-
-	// 4. DRIVER_TOPUP -> 200 OK
-	topupDB, _ := openStubDB(t, []stubQueryRule{
-		{
-			match:   "FROM drivers d",
-			columns: []string{"id", "user_id", "balance"},
-			rows:    [][]driver.Value{{"drv-1", "drv-user-1", int64(50000)}},
-		},
-	})
-	sTopup := &Server{db: topupDB, paygWebhookSecret: "secret-123"}
-	bodyTopup := bytes.NewBufferString(`{"purpose":"DRIVER_TOPUP","user_id":"drv-user-1","reference_id":"QRIS-TOPUP-1","amount":50000,"wallet_balance_after":50000}`)
-	reqTopup := httptest.NewRequest(http.MethodPost, "/v1/internal/qris-paid", bodyTopup)
-	reqTopup.Header.Set("X-PayG-Secret", "secret-123")
-	recTopup := httptest.NewRecorder()
-	sTopup.handleInternalQRISPaid(recTopup, reqTopup)
-	if recTopup.Code != http.StatusOK {
-		t.Fatalf("DRIVER_TOPUP qris-paid status = %d: %s", recTopup.Code, recTopup.Body.String())
+func TestLegacyQRISCallbackCannotWriteFinance(t *testing.T) {
+	for _, mode := range []string{"qa", "production"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("APP_ENV", mode)
+			t.Setenv("RIDEON_STAGE3_QA", "0")
+			db, state := openStubDB(t, nil)
+			s := &Server{db: db, paygWebhookSecret: newUUIDv4()}
+			for _, tc := range []struct {
+				body string
+				want int
+			}{
+				{`{"order_id":"ord-1","purpose":"ORDER_PAYMENT","amount":10000}`, 409},
+				{`{"user_id":"driver-1","purpose":"DRIVER_TOPUP","amount":10000}`, 200},
+			} {
+				r := httptest.NewRequest("POST", "/v1/internal/qris-paid", strings.NewReader(tc.body))
+				r.Header.Set("X-PayG-Secret", s.paygWebhookSecret)
+				w := httptest.NewRecorder()
+				s.routes().ServeHTTP(w, r)
+				if w.Code != tc.want || len(state.executed) != 0 {
+					t.Fatalf("callback status %d (want %d), writes: %v", w.Code, tc.want, state.executed)
+				}
+			}
+		})
 	}
 }
 
@@ -220,11 +140,10 @@ func TestPatchAuthMeUpdatesFCMToken(t *testing.T) {
 	}
 
 	db, state := openStubDB(t, []stubQueryRule{
-		{
-			match:   "SELECT email, phone, name, role, status, avatar_url FROM users",
-			columns: []string{"email", "phone", "name", "role", "status", "avatar_url"},
-			rows:    [][]driver.Value{{"cust@rideons.app", "6285260000101", "Cut Meutia", "CUSTOMER", "ACTIVE", ""}},
-		},
+		{match: "SELECT session_version FROM users", columns: []string{"session_version"}, rows: [][]driver.Value{{int64(0)}}},
+		{match: "FOR UPDATE", columns: []string{"password", "email", "phone", "email_verified", "phone_verified"}, rows: [][]driver.Value{{"", "cust@example.test", "6285260000101", false, false}}},
+		{match: "SELECT email, phone, password_hash", columns: []string{"email", "phone", "password_hash", "name", "role", "status", "avatar_url", "email_verified", "phone_verified", "terms", "privacy"},
+			rows: [][]driver.Value{{"cust@example.test", "6285260000101", nil, "Test Customer", "CUSTOMER", "ACTIVE", "", false, false, nil, nil}}},
 	})
 	s := &Server{db: db, jwtSecret: secret}
 
@@ -245,23 +164,24 @@ func TestPatchAuthMeUpdatesFCMToken(t *testing.T) {
 	}
 }
 
-func TestOrderParticipantsAllowsOnlyParticipantsOrAdmin(t *testing.T) {
-	p := &orderParticipants{
-		OrderCode:      "ORD-1",
-		CustomerUserID: "cust-1",
-		DriverUserID:   "drv-1",
-		StoreUserID:    "str-1",
-	}
-	if !p.allowsUser("cust-1", "CUSTOMER") {
-		t.Fatal("expected customer participant to be allowed")
-	}
-	if !p.allowsUser("drv-1", "DRIVER") {
-		t.Fatal("expected driver participant to be allowed")
-	}
-	if !p.allowsUser("admin-9", "ADMIN") {
-		t.Fatal("expected admin to be allowed")
-	}
-	if p.allowsUser("other-user", "CUSTOMER") {
-		t.Fatal("expected unrelated user to be denied")
+func TestLegacyWalletWritersFailClosedInQA(t *testing.T) {
+	t.Setenv("APP_ENV", "qa")
+	db, state := openStubDB(t, []stubQueryRule{
+		{match: "SELECT EXISTS(SELECT 1 FROM users", columns: []string{"active"}, rows: [][]driver.Value{{true}}},
+	})
+	s := &Server{db: db, jwtSecret: newUUIDv4()}
+	routes := s.routes()
+	for _, path := range []string{"/v1/withdrawals", "/v1/admin/withdrawals/synthetic/approve", "/v1/admin/talangan-claims/synthetic/reimburse"} {
+		r := httptest.NewRequest("POST", path, strings.NewReader(`{}`))
+		token, err := auth.GenerateJWT(s.jwtSecret, 1, "synthetic-user", "ADMIN", "ACTIVE", "", "QA")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		routes.ServeHTTP(w, r)
+		if w.Code != 503 || len(state.executed) != 0 {
+			t.Fatalf("%s: HTTP %d, writes %v", path, w.Code, state.executed)
+		}
 	}
 }

@@ -37,7 +37,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders WHERE status NOT IN ('COMPLETED', 'CANCELLED')`).Scan(&activeOrders)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders WHERE status = 'COMPLETED'`).Scan(&completedOrders)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drivers`).Scan(&totalDrivers)
-	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drivers d JOIN users u ON u.id = d.user_id WHERE d.is_online = 1 AND u.status = 'ACTIVE'`).Scan(&onlineDrivers)
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drivers d JOIN users u ON u.id = d.user_id WHERE d.is_online = 1 AND d.`+driverLeaseSQL+` AND u.status = 'ACTIVE'`).Scan(&onlineDrivers)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM stores`).Scan(&totalStores)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM stores st JOIN users u ON u.id = st.user_id WHERE st.is_open = 1 AND u.status = 'ACTIVE'`).Scan(&openStores)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = 'CUSTOMER'`).Scan(&totalCustomers)
@@ -48,18 +48,18 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"metrics": map[string]any{
-			"total_orders":        totalOrders,
-			"active_orders":       activeOrders,
-			"completed_orders":    completedOrders,
-			"total_drivers":       totalDrivers,
-			"online_drivers":      onlineDrivers,
-			"total_stores":        totalStores,
-			"open_stores":         openStores,
-			"total_customers":     totalCustomers,
+			"total_orders":          totalOrders,
+			"active_orders":         activeOrders,
+			"completed_orders":      completedOrders,
+			"total_drivers":         totalDrivers,
+			"online_drivers":        onlineDrivers,
+			"total_stores":          totalStores,
+			"open_stores":           openStores,
+			"total_customers":       totalCustomers,
 			"pending_registrations": pendingRegs,
-			"pending_withdrawals": pendingWithdrawals,
-			"pending_talangan":    pendingTalangan,
-			"platform_revenue":    platformRevenue,
+			"pending_withdrawals":   pendingWithdrawals,
+			"pending_talangan":      pendingTalangan,
+			"platform_revenue":      platformRevenue,
 		},
 	})
 }
@@ -74,35 +74,39 @@ func (s *Server) handleAdminMap(w http.ResponseWriter, r *http.Request) {
 	var points []map[string]any
 
 	dRows, err := s.db.QueryContext(ctx, `
-		SELECT d.id, u.name, d.vehicle_type, d.vehicle_brand, d.vehicle_plate, d.is_online,
-		       COALESCE(d.last_lat, 5.2039), COALESCE(d.last_lng, 97.0642), d.rating_avg
+		SELECT d.id, u.name, d.vehicle_type, d.vehicle_brand, d.vehicle_plate,
+		       d.tracking_lat, d.tracking_lng, d.rating_avg, d.tracking_position_ms
 		FROM drivers d
 		JOIN users u ON u.id = d.user_id
-		WHERE u.status = 'ACTIVE'
+		JOIN orders o ON o.id=d.tracking_order_id AND o.driver_id=d.id
+		WHERE u.status='ACTIVE' AND d.is_online=1 AND d.`+driverLeaseSQL+`
+		  AND o.status IN `+trackingStatuses+` AND d.tracking_position_ms >= UNIX_TIMESTAMP(o.accepted_at)*1000
+		  AND d.tracking_position_ms > UNIX_TIMESTAMP(NOW(3))*1000 - 120000
+		  AND d.tracking_lat IS NOT NULL AND d.tracking_lng IS NOT NULL
 	`)
 	if err == nil {
 		defer dRows.Close()
 		for dRows.Next() {
 			var (
 				id, name, vType, vBrand, vPlate string
-				isOnline                        int
+				observed                        int64
 				lat, lng, rating                float64
 			)
-			if dRows.Scan(&id, &name, &vType, &vBrand, &vPlate, &isOnline, &lat, &lng, &rating) == nil {
-				stLabel := "Offline"
-				if isOnline == 1 {
-					stLabel = "Online"
+			if dRows.Scan(&id, &name, &vType, &vBrand, &vPlate, &lat, &lng, &rating, &observed) == nil {
+				if lat == 0 && lng == 0 {
+					continue
 				}
 				points = append(points, map[string]any{
-					"id":           id,
-					"name":         name,
-					"kind":         "driver",
-					"vehicle_type": vType,
-					"city":         "Lhokseumawe & Aceh Utara",
-					"status":       stLabel,
-					"latitude":     lat,
-					"longitude":    lng,
-					"detail":       fmt.Sprintf("%s · %s (%s) · ★%.2f", vType, vBrand, vPlate, rating),
+					"id":                  id,
+					"name":                name,
+					"kind":                "driver",
+					"vehicle_type":        vType,
+					"city":                "Lhokseumawe & Aceh Utara",
+					"status":              "Online",
+					"location_updated_at": trackingTime(observed),
+					"latitude":            lat,
+					"longitude":           lng,
+					"detail":              fmt.Sprintf("%s · %s (%s) · ★%.2f", vType, vBrand, vPlate, rating),
 				})
 			}
 		}
@@ -236,7 +240,7 @@ func (s *Server) handleAdminRegistrationAction(w http.ResponseWriter, r *http.Re
 		`, adminID, regID)
 		_, _ = s.db.ExecContext(r.Context(), `UPDATE users SET status = 'ACTIVE' WHERE id = ?`, userID)
 		if applicantRole == "DRIVER" {
-			_, _ = s.db.ExecContext(r.Context(), `UPDATE drivers SET approved_by = ?, approved_at = NOW(), is_online = 1 WHERE user_id = ?`, adminID, userID)
+			_, _ = s.db.ExecContext(r.Context(), `UPDATE drivers SET approved_by = ?, approved_at = NOW() WHERE user_id = ?`, adminID, userID)
 		} else if applicantRole == "STORE" {
 			_, _ = s.db.ExecContext(r.Context(), `UPDATE stores SET approved_by = ?, approved_at = NOW(), is_open = 1 WHERE user_id = ?`, adminID, userID)
 		}
@@ -287,7 +291,7 @@ func (s *Server) handleAdminDrivers(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT d.id, d.user_id, u.name, COALESCE(u.email, ''), COALESCE(u.phone, ''), u.status,
 		       d.vehicle_type, d.vehicle_brand, d.vehicle_plate, COALESCE(d.ktp_number, ''), COALESCE(d.sim_number, ''),
-		       d.is_online, d.cash_float_amount, d.rating_avg, d.total_trips, COALESCE(w.balance, 0), d.created_at
+		       COALESCE(d.is_online=1 AND d.`+driverLeaseSQL+` AND u.status='ACTIVE',0), d.cash_float_amount, d.rating_avg, d.total_trips, COALESCE(w.balance, 0), d.created_at
 		FROM drivers d
 		JOIN users u ON u.id = d.user_id
 		LEFT JOIN wallets w ON w.owner_type = 'DRIVER' AND w.owner_id = d.id
@@ -366,7 +370,7 @@ func (s *Server) handleAdminDriverAction(w http.ResponseWriter, r *http.Request)
 		if *body.IsOnline {
 			val = 1
 		}
-		_, _ = s.db.ExecContext(r.Context(), `UPDATE drivers SET is_online = ? WHERE id = ?`, val, driverID)
+		_, _ = s.db.ExecContext(r.Context(), `UPDATE drivers SET is_online=?,tracking_heartbeat_ms=NULL,tracking_order_id=NULL,tracking_position_ms=NULL,tracking_lat=NULL,tracking_lng=NULL WHERE id=?`, val, driverID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": driverID, "updated": true})
 }
@@ -705,6 +709,10 @@ func (s *Server) handleAdminWithdrawalAction(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
 		return
 	}
+	if simulationEnabled() {
+		authError(w, 503, "Penarikan saldo belum tersedia di QA")
+		return
+	}
 	trimmed := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/admin/withdrawals/"), "/")
 	parts := strings.Split(trimmed, "/")
 	if len(parts) < 2 || parts[0] == "" {
@@ -846,6 +854,10 @@ func (s *Server) handleAdminTalanganAction(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusOK, map[string]any{"id": claimID, "status": "APPROVED_FOR_DONATION"})
 
 	case "reimburse":
+		if simulationEnabled() {
+			authError(w, 503, "Penggantian talangan belum tersedia di QA")
+			return
+		}
 		tx, err := s.db.BeginTx(r.Context(), nil)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -858,7 +870,8 @@ func (s *Server) handleAdminTalanganAction(w http.ResponseWriter, r *http.Reques
 			claimedAmount    int64
 		)
 		err = tx.QueryRowContext(r.Context(), `
-			SELECT driver_id, claimed_amount, status FROM talangan_claims WHERE id = ? FOR UPDATE
+			SELECT tc.driver_id, tc.claimed_amount, tc.status FROM talangan_claims tc
+			JOIN orders o ON o.id=tc.order_id WHERE tc.id=? AND o.idempotency_key IS NULL FOR UPDATE
 		`, claimID).Scan(&driverID, &claimedAmount, &status)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "Talangan claim not found"})
@@ -993,10 +1006,10 @@ func (s *Server) handleAdminPricingRules(w http.ResponseWriter, r *http.Request)
 	var list []map[string]any
 	for rows.Next() {
 		var (
-			id, sType                                  string
-			base, perKm, minF, extraStop, platFixed    int64
-			baseDistKm, dPct, sPct                     float64
-			isActive                                   int
+			id, sType                               string
+			base, perKm, minF, extraStop, platFixed int64
+			baseDistKm, dPct, sPct                  float64
+			isActive                                int
 		)
 		if rows.Scan(&id, &sType, &base, &baseDistKm, &perKm, &minF, &extraStop, &dPct, &sPct, &platFixed, &isActive) == nil {
 			list = append(list, map[string]any{
@@ -1075,7 +1088,7 @@ func (s *Server) handleAdminSupportTicketReply(w http.ResponseWriter, r *http.Re
 	}
 	trimmed := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/admin/support-tickets/"), "/")
 	parts := strings.Split(trimmed, "/")
-	if len(parts) < 2 || parts[0] == "" {
+	if len(parts) != 2 || parts[0] == "" || parts[1] != "reply" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "ticket id and reply action are required"})
 		return
 	}
@@ -1094,41 +1107,41 @@ func (s *Server) handleAdminSupportTicketReply(w http.ResponseWriter, r *http.Re
 		return
 	}
 	st := strings.ToUpper(strings.TrimSpace(body.Status))
-	if st != "IN_PROGRESS" && st != "CLOSED" {
-		st = "RESOLVED"
+	if st == "" {
+		st = "IN_PROGRESS"
+	}
+	if st != "IN_PROGRESS" && st != "CLOSED" && st != "RESOLVED" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid ticket status"})
+		return
 	}
 
-	claims, _ := s.extractClaims(r)
-	adminID := "00000000-0000-4000-8000-000000000001"
-	if claims != nil && claims.UserID != "" {
-		adminID = claims.UserID
+	claims := s.ticketClaims(w, r)
+	if claims == nil {
+		return
 	}
-
-	var senderContact, subject string
-	_ = s.db.QueryRowContext(r.Context(), `SELECT sender_contact, subject FROM support_tickets WHERE id = ?`, ticketID).Scan(&senderContact, &subject)
-
-	_, err := s.db.ExecContext(r.Context(), `
+	if !strings.EqualFold(claims.Role, "ADMIN") {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Admin required"})
+		return
+	}
+	reply := strings.TrimSpace(body.Reply)
+	result, err := s.db.ExecContext(r.Context(), `
 		UPDATE support_tickets
 		SET admin_reply = ?, status = ?, replied_by = ?, replied_at = NOW()
-		WHERE id = ?
-	`, strings.TrimSpace(body.Reply), st, adminID, ticketID)
+		WHERE id = ? AND `+ownedTicketFilter, reply, st, claims.UserID, ticketID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
 
-	emailProvider := "none"
-	if strings.Contains(senderContact, "@") {
-		html := fmt.Sprintf(`<p>Halo,</p><p>Berikut balasan dari <strong>Tim Bantuan RideOn</strong> atas laporan Anda (<em>%s</em>):</p><blockquote>%s</blockquote><p>Anda dapat membalas email ini secara langsung jika masih memerlukan bantuan.</p>`,
-			subject, strings.TrimSpace(body.Reply))
-		emailProvider, _ = s.sendTwoWaySupportEmail(senderContact, "Re: "+subject+" [Tiket Bantuan RideOn]", html)
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "No matching in-app ticket updated"})
+		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":             ticketID,
-		"status":         st,
-		"admin_reply":    body.Reply,
-		"email_provider": emailProvider,
+		"id":              ticketID,
+		"status":          st,
+		"admin_reply":     reply,
+		"delivery_status": "SAVED_IN_APP",
 	})
 }
-

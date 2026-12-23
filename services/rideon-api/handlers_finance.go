@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -14,22 +15,6 @@ import (
 	"rideon-api/internal/auth"
 )
 
-func (s *Server) ownsWallet(ctx context.Context, userID, ownerType, ownerID string) bool {
-	if ownerType == "CUSTOMER" || ownerType == "USER" {
-		return ownerID == userID
-	}
-	var count int
-	if ownerType == "DRIVER" {
-		_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drivers WHERE id = ? AND user_id = ?`, ownerID, userID).Scan(&count)
-		return count > 0
-	}
-	if ownerType == "STORE" {
-		_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM stores WHERE id = ? AND user_id = ?`, ownerID, userID).Scan(&count)
-		return count > 0
-	}
-	return false
-}
-
 func (s *Server) handleWalletsSubtree(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
@@ -38,6 +23,10 @@ func (s *Server) handleWalletsSubtree(w http.ResponseWriter, r *http.Request) {
 	claims, cErr := s.extractClaims(r)
 	if cErr != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
+	if !s.activeSession(r.Context(), claims) {
+		authError(w, 403, "Akun tidak aktif")
 		return
 	}
 	trimmed := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/wallets/"), "/")
@@ -138,6 +127,10 @@ func (s *Server) handleWithdrawals(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
 		return
 	}
+	if !s.activeSession(r.Context(), claims) {
+		authError(w, 403, "Akun tidak aktif")
+		return
+	}
 	if r.Method == http.MethodGet {
 		query := `
 			SELECT w.id, w.wallet_id, w.requester_user_id, u.name, w.amount, w.admin_fee, w.net_amount,
@@ -190,6 +183,11 @@ func (s *Server) handleWithdrawals(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
+		return
+	}
+
+	if simulationEnabled() {
+		authError(w, 503, "Penarikan saldo belum tersedia di QA")
 		return
 	}
 
@@ -327,13 +325,21 @@ type talanganCreateRequest struct {
 }
 
 func (s *Server) handleTalanganClaims(w http.ResponseWriter, r *http.Request) {
-	claims, cErr := s.extractClaims(r)
-	if cErr != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	actor, ok := s.authenticatePrivateMedia(w, r)
+	if !ok {
+		return
+	}
+	if !actor.isDriver() && !(actor.isAdmin() && r.Method == http.MethodGet) {
+		writePrivateMediaError(w, http.StatusForbidden, "talangan claims require driver or admin access")
 		return
 	}
 	if r.Method == http.MethodGet {
-		query := `
+		rows, err := s.db.QueryContext(r.Context(), `
 			SELECT tc.id, tc.order_id, o.order_code, tc.driver_id, u.name AS driver_name,
 			       tc.claimed_amount, tc.goods_photo_url, tc.receipt_photo_url, tc.status,
 			       COALESCE(tc.orphanage_name, ''), COALESCE(tc.donation_photo_url, ''), tc.created_at
@@ -341,14 +347,9 @@ func (s *Server) handleTalanganClaims(w http.ResponseWriter, r *http.Request) {
 			JOIN orders o ON o.id = tc.order_id
 			JOIN drivers d ON d.id = tc.driver_id
 			JOIN users u ON u.id = d.user_id
-		`
-		var args []any
-		if !strings.EqualFold(claims.Role, "ADMIN") {
-			query += ` WHERE d.user_id = ?`
-			args = append(args, claims.UserID)
-		}
-		query += ` ORDER BY tc.created_at DESC`
-		rows, err := s.db.QueryContext(r.Context(), query, args...)
+			WHERE (? OR d.user_id = ?)
+			ORDER BY tc.created_at DESC
+		`, actor.isAdmin(), actor.userID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -385,71 +386,73 @@ func (s *Server) handleTalanganClaims(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
-		return
-	}
-	if !strings.EqualFold(claims.Role, "ADMIN") && !strings.EqualFold(claims.Role, "DRIVER") {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
-		return
-	}
-
 	var req talanganCreateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
 		return
 	}
 	orderID := strings.TrimSpace(req.OrderID)
-	resolvedDriverID := strings.TrimSpace(req.DriverID)
-	if !strings.EqualFold(claims.Role, "ADMIN") {
-		var callerDriverID string
-		_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&callerDriverID)
-		if callerDriverID == "" {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: akun driver tidak ditemukan"})
-			return
-		}
-		if resolvedDriverID != "" && resolvedDriverID != callerDriverID {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: bukan pemilik klaim talangan"})
-			return
-		}
-		resolvedDriverID = callerDriverID
-	}
-	if orderID == "" || resolvedDriverID == "" || req.ClaimedAmount <= 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "order_id, driver_id, and positive claimed_amount are required"})
+	if orderID == "" || req.ClaimedAmount <= 0 {
+		writePrivateMediaError(w, http.StatusBadRequest, "order_id and positive claimed_amount are required")
 		return
-	}
-	if !strings.EqualFold(claims.Role, "ADMIN") {
-		var orderCount int
-		_ = s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM orders WHERE id = ? AND driver_id = ?`, orderID, resolvedDriverID).Scan(&orderCount)
-		if orderCount == 0 {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: order bukan milik driver ini"})
-			return
-		}
 	}
 	gPhoto := strings.TrimSpace(req.GoodsPhotoURL)
-	if gPhoto == "" {
-		gPhoto = "/uploads/talangan/goods-placeholder.jpg"
-	}
 	rPhoto := strings.TrimSpace(req.ReceiptPhotoURL)
-	if rPhoto == "" {
-		rPhoto = "/uploads/talangan/receipt-placeholder.jpg"
-	}
-
-	id := newUUIDv4()
-	_, err := s.db.ExecContext(r.Context(), `
-		INSERT INTO talangan_claims (id, order_id, driver_id, claimed_amount, goods_photo_url, receipt_photo_url, status)
-		VALUES (?, ?, ?, ?, ?, ?, 'SUBMITTED_STEP1')
-	`, id, orderID, resolvedDriverID, req.ClaimedAmount, gPhoto, rPhoto)
+	ctx := r.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		privateMediaServerError(w, err)
 		return
 	}
-	_, _ = s.db.ExecContext(r.Context(), `UPDATE orders SET status = 'TALANGAN_CLAIMED' WHERE id = ?`, orderID)
+	defer tx.Rollback()
+	driverID, err := lockMediaOrderDriver(ctx, tx, orderID, actor.userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		writePrivateMediaError(w, http.StatusNotFound, "order not found")
+		return
+	}
+	if err != nil {
+		privateMediaServerError(w, err)
+		return
+	}
+	if requested := strings.TrimSpace(req.DriverID); requested != "" && requested != driverID {
+		writePrivateMediaError(w, http.StatusForbidden, "driver_id does not match the assigned driver")
+		return
+	}
+	if err := validatePrivateMediaReference(ctx, tx, gPhoto, "talangan_goods", actor.userID, orderID); err != nil {
+		writeTalanganMediaError(w, "goods_photo_url", err)
+		return
+	}
+	if err := validatePrivateMediaReference(ctx, tx, rPhoto, "talangan_receipt", actor.userID, orderID); err != nil {
+		writeTalanganMediaError(w, "receipt_photo_url", err)
+		return
+	}
+	id := newUUIDv4()
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO talangan_claims (id, order_id, driver_id, claimed_amount, goods_photo_url, receipt_photo_url, status)
+		VALUES (?, ?, ?, ?, ?, ?, 'SUBMITTED_STEP1')
+	`, id, orderID, driverID, req.ClaimedAmount, gPhoto, rPhoto)
+	if err != nil {
+		privateMediaServerError(w, err)
+		return
+	}
+	if result, err := tx.ExecContext(ctx, `UPDATE orders SET status='TALANGAN_CLAIMED',order_version=order_version+1 WHERE id=? AND service_type='FLEX_SEND' AND status IN ('DRIVER_ASSIGNED','DRIVER_AT_PICKUP','IN_TRANSIT','DELIVERED') AND payment_status='UNPAID' AND idempotency_key IS NULL`, orderID); err == nil {
+		if n, _ := result.RowsAffected(); n != 1 {
+			authError(w, 409, "Klaim tidak sesuai status atau nilai nota")
+			return
+		}
+	} else {
+		privateMediaServerError(w, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		privateMediaServerError(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id":                id,
 		"order_id":          orderID,
-		"driver_id":         resolvedDriverID,
+		"driver_id":         driverID,
 		"claimed_amount":    req.ClaimedAmount,
 		"goods_photo_url":   gPhoto,
 		"receipt_photo_url": rPhoto,
@@ -457,31 +460,34 @@ func (s *Server) handleTalanganClaims(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleTalanganClaimSubtree(w http.ResponseWriter, r *http.Request) {
-	claims, cErr := s.extractClaims(r)
-	if cErr != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+func writeTalanganMediaError(w http.ResponseWriter, field string, err error) {
+	if errors.Is(err, errPrivateMediaReference) {
+		writePrivateMediaError(w, http.StatusBadRequest, field+" must reference matching private evidence")
 		return
 	}
+	privateMediaServerError(w, err)
+}
+
+func (s *Server) handleTalanganClaimSubtree(w http.ResponseWriter, r *http.Request) {
 	trimmed := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/talangan-claims/"), "/")
 	parts := strings.Split(trimmed, "/")
-	if len(parts) < 2 || parts[0] == "" {
+	if len(parts) != 2 || parts[0] == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "claim id and action are required"})
 		return
 	}
 	claimID := parts[0]
 	action := parts[1]
 
-	if !strings.EqualFold(claims.Role, "ADMIN") {
-		var ownerUserID string
-		_ = s.db.QueryRowContext(r.Context(), `SELECT d.user_id FROM talangan_claims tc JOIN drivers d ON d.id = tc.driver_id WHERE tc.id = ? LIMIT 1`, claimID).Scan(&ownerUserID)
-		if ownerUserID != claims.UserID {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+	if action == "donate" && (r.Method == http.MethodPut || r.Method == http.MethodPost) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		actor, ok := s.authenticatePrivateMedia(w, r)
+		if !ok {
 			return
 		}
-	}
-
-	if action == "donate" && (r.Method == http.MethodPut || r.Method == http.MethodPost) {
+		if !actor.isDriver() {
+			writePrivateMediaError(w, http.StatusForbidden, "talangan donation requires driver access")
+			return
+		}
 		var body struct {
 			OrphanageName    string `json:"orphanage_name"`
 			DonationPhotoURL string `json:"donation_photo_url"`
@@ -491,18 +497,36 @@ func (s *Server) handleTalanganClaimSubtree(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		if strings.TrimSpace(body.OrphanageName) == "" {
-			body.OrphanageName = "Panti Asuhan Muhammadiyah Lhokseumawe"
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "orphanage_name is required"})
+			return
 		}
-		if strings.TrimSpace(body.DonationPhotoURL) == "" {
-			body.DonationPhotoURL = "/uploads/talangan/donation-proof.jpg"
-		}
-		_, err := s.db.ExecContext(r.Context(), `
-			UPDATE talangan_claims
-			SET orphanage_name = ?, donation_photo_url = ?, status = 'APPROVED_FOR_DONATION'
-			WHERE id = ?
-		`, body.OrphanageName, body.DonationPhotoURL, claimID)
+		body.DonationPhotoURL = strings.TrimSpace(body.DonationPhotoURL)
+		ctx := r.Context()
+		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			privateMediaServerError(w, err)
+			return
+		}
+		defer tx.Rollback()
+		if err := lockDonationClaim(ctx, tx, claimID, actor.userID); errors.Is(err, sql.ErrNoRows) {
+			writePrivateMediaError(w, http.StatusNotFound, "approved talangan claim not found")
+			return
+		} else if err != nil {
+			privateMediaServerError(w, err)
+			return
+		}
+		if err := validatePrivateMediaReference(ctx, tx, body.DonationPhotoURL, "talangan_donation", actor.userID, claimID); err != nil {
+			writeTalanganMediaError(w, "donation_photo_url", err)
+			return
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE talangan_claims SET orphanage_name = ?, donation_photo_url = ? WHERE id = ?`,
+			body.OrphanageName, body.DonationPhotoURL, claimID)
+		if err != nil {
+			privateMediaServerError(w, err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			privateMediaServerError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -516,28 +540,48 @@ func (s *Server) handleTalanganClaimSubtree(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusNotFound, map[string]any{"error": "Endpoint not found"})
 }
 
+func (s *Server) ticketClaims(w http.ResponseWriter, r *http.Request) *auth.Claims {
+	claims, err := s.extractClaims(r)
+	if err != nil || strings.TrimSpace(claims.UserID) == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return nil
+	}
+	var active bool
+	err = s.db.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND role = ? AND status = 'ACTIVE')`, claims.UserID, claims.Role).Scan(&active)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Cannot verify account"})
+		return nil
+	}
+	if !active {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Inactive account or role"})
+		return nil
+	}
+	return claims
+}
+
+// Legacy POST accepted arbitrary owners and always stored a nonempty contact.
+const ownedTicketFilter = `channel = 'IN_APP' AND user_id IS NOT NULL AND sender_contact = ''`
+
 func (s *Server) handleSupportTickets(w http.ResponseWriter, r *http.Request) {
+	claims := s.ticketClaims(w, r)
+	if claims == nil {
+		return
+	}
+	admin := strings.EqualFold(claims.Role, "ADMIN")
 	switch r.Method {
 	case http.MethodGet:
-		claims, cErr := s.extractClaims(r)
-		if cErr != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
-			return
-		}
 		query := `
 			SELECT t.id, COALESCE(t.user_id, ''), COALESCE(u.name, 'Pengguna RideOn'),
-			       COALESCE(t.order_id, ''), COALESCE(t.driver_id, ''), t.channel, COALESCE(t.category, 'LAINNYA'),
-			       t.sender_contact, t.subject, t.body, t.status, COALESCE(t.admin_reply, ''), t.created_at
+			       COALESCE(t.order_id, ''), COALESCE(t.driver_id, ''), t.channel, t.category, t.sender_contact, t.subject, t.body,
+			       t.status, COALESCE(t.admin_reply, ''), t.created_at
 			FROM support_tickets t
-			LEFT JOIN users u ON u.id = t.user_id
-		`
+			LEFT JOIN users u ON u.id = t.user_id`
 		var args []any
-		if !strings.EqualFold(claims.Role, "ADMIN") {
-			query += ` WHERE t.user_id = ?`
+		if !admin {
+			query += ` WHERE t.user_id = ? AND ` + ownedTicketFilter
 			args = append(args, claims.UserID)
 		}
-		query += ` ORDER BY t.created_at DESC LIMIT 100`
-		rows, err := s.db.QueryContext(r.Context(), query, args...)
+		rows, err := s.db.QueryContext(r.Context(), query+` ORDER BY t.created_at DESC, t.id DESC LIMIT 100`, args...)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -546,27 +590,35 @@ func (s *Server) handleSupportTickets(w http.ResponseWriter, r *http.Request) {
 		var list []map[string]any
 		for rows.Next() {
 			var (
-				id, uID, uName, oID, dID, ch, cat, contact, subj, body, st, reply string
-				createdAt                                                         time.Time
+				id, uID, uName, oID, dID, ch, category, contact, subj, body, st, reply string
+				createdAt                                                              time.Time
 			)
-			if rows.Scan(&id, &uID, &uName, &oID, &dID, &ch, &cat, &contact, &subj, &body, &st, &reply, &createdAt) == nil {
-				list = append(list, map[string]any{
-					"id":             id,
-					"user_id":        uID,
-					"user_name":      uName,
-					"order_id":       oID,
-					"driver_id":      dID,
-					"channel":        ch,
-					"category":       cat,
-					"sender_contact": contact,
-					"subject":        subj,
-					"body":           body,
-					"status":         st,
-					"admin_reply":    reply,
-					"created_at":     createdAt.Format(time.RFC3339),
-				})
+			if err := rows.Scan(&id, &uID, &uName, &oID, &dID, &ch, &category, &contact, &subj, &body, &st, &reply, &createdAt); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Cannot read ticket"})
+				return
 			}
+			list = append(list, map[string]any{
+				"id":             id,
+				"user_id":        uID,
+				"user_name":      uName,
+				"order_id":       oID,
+				"driver_id":      dID,
+				"category":       category,
+				"channel":        ch,
+				"sender_contact": contact,
+				"subject":        subj,
+				"body":           body,
+				"status":         st,
+				"admin_reply":    reply,
+				"can_reply":      admin && uID != "" && ch == "IN_APP" && contact == "",
+				"created_at":     createdAt.Format(time.RFC3339),
+			})
 		}
+		if rows.Err() != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Cannot load tickets"})
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
 		if list == nil {
 			list = []map[string]any{}
 		}
@@ -574,14 +626,11 @@ func (s *Server) handleSupportTickets(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPost:
 		var in struct {
-			UserID        *string `json:"user_id"`
-			OrderID       *string `json:"order_id"`
-			DriverID      *string `json:"driver_id"`
-			Channel       string  `json:"channel"`
-			Category      string  `json:"category"`
-			SenderContact string  `json:"sender_contact"`
-			Subject       string  `json:"subject"`
-			Body          string  `json:"body"`
+			OrderID  string `json:"order_id"`
+			DriverID string `json:"driver_id"`
+			Category string `json:"category"`
+			Subject  string `json:"subject"`
+			Body     string `json:"body"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -591,45 +640,45 @@ func (s *Server) handleSupportTickets(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "subject and body are required"})
 			return
 		}
-		ch := strings.ToUpper(strings.TrimSpace(in.Channel))
-		if ch != "EMAIL" && ch != "WHATSAPP" {
-			ch = "IN_APP"
+		orderID, driverID := strings.TrimSpace(in.OrderID), ""
+		if orderID != "" {
+			err := s.db.QueryRowContext(r.Context(), `SELECT COALESCE(o.driver_id,'')
+				FROM orders o LEFT JOIN drivers d ON d.id=o.driver_id LEFT JOIN stores st ON st.id=o.store_id
+				WHERE o.id=? AND ? IN (o.customer_id,d.user_id,st.user_id)`, orderID, claims.UserID).Scan(&driverID)
+			if errors.Is(err, sql.ErrNoRows) {
+				authError(w, 404, "Order not found")
+				return
+			}
+			if err != nil {
+				authError(w, 500, "Cannot verify order")
+				return
+			}
 		}
-		cat := strings.ToUpper(strings.TrimSpace(in.Category))
-		switch cat {
-		case "KETERLAMBATAN", "BARANG_TIDAK_SESUAI", "SELISIH_BIAYA", "LAYANAN_KURIR", "AKUN_APLIKASI", "LAINNYA":
+		if requested := strings.TrimSpace(in.DriverID); requested != "" && requested != driverID {
+			authError(w, 400, "Driver does not match the order")
+			return
+		}
+		category := strings.ToUpper(strings.TrimSpace(in.Category))
+		switch category {
+		case "KETERLAMBATAN", "BARANG_TIDAK_SESUAI", "SELISIH_BIAYA", "LAYANAN_KURIR", "AKUN_APLIKASI":
 		default:
-			cat = "LAINNYA"
-		}
-		contact := strings.TrimSpace(in.SenderContact)
-		if contact == "" {
-			contact = "user@rideons.app"
-		}
-		var uVal, oVal, dVal any
-		if in.UserID != nil && strings.TrimSpace(*in.UserID) != "" {
-			uVal = strings.TrimSpace(*in.UserID)
-		}
-		if in.OrderID != nil && strings.TrimSpace(*in.OrderID) != "" {
-			oVal = strings.TrimSpace(*in.OrderID)
-		}
-		if in.DriverID != nil && strings.TrimSpace(*in.DriverID) != "" {
-			dVal = strings.TrimSpace(*in.DriverID)
+			category = "LAINNYA"
 		}
 
 		id := newUUIDv4()
 		_, err := s.db.ExecContext(r.Context(), `
-			INSERT INTO support_tickets (id, user_id, order_id, driver_id, channel, category, sender_contact, subject, body, status)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')
-		`, id, uVal, oVal, dVal, ch, cat, contact, strings.TrimSpace(in.Subject), strings.TrimSpace(in.Body))
+			INSERT INTO support_tickets (id,user_id,order_id,driver_id,category,channel,sender_contact,subject,body,status)
+			VALUES (?,?,NULLIF(?,''),NULLIF(?,''),?,'IN_APP','',?,?,'OPEN')
+		`, id, claims.UserID, orderID, driverID, category, strings.TrimSpace(in.Subject), strings.TrimSpace(in.Body))
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"id":       id,
-			"channel":  ch,
-			"category": cat,
-			"subject":  in.Subject,
+			"channel":  "IN_APP",
+			"category": category,
+			"subject":  strings.TrimSpace(in.Subject),
 			"status":   "OPEN",
 		})
 
@@ -653,7 +702,7 @@ func (s *Server) handleWAWebhook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
 		return
 	}
-	if s.waGatewaySecret != "" && r.Header.Get("X-Gateway-Secret") != s.waGatewaySecret {
+	if s.waGatewaySecret == "" || !hmac.Equal([]byte(r.Header.Get("X-Gateway-Secret")), []byte(s.waGatewaySecret)) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized: invalid gateway secret"})
 		return
 	}
@@ -666,7 +715,14 @@ func (s *Server) handleWAWebhook(w http.ResponseWriter, r *http.Request) {
 		Text    string `json:"text"`
 		Body    string `json:"body"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&payload)
+	if s.db == nil {
+		authError(w, 503, "Webhook unavailable")
+		return
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&payload) != nil {
+		authError(w, 400, "Invalid JSON body")
+		return
+	}
 
 	sender := strings.TrimSpace(payload.Sender)
 	if sender == "" {
@@ -774,3 +830,18 @@ func (s *Server) handleWAWebhook(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) ownsWallet(ctx context.Context, userID, ownerType, ownerID string) bool {
+	if ownerType == "CUSTOMER" || ownerType == "USER" {
+		return ownerID == userID
+	}
+	var count int
+	if ownerType == "DRIVER" {
+		_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drivers WHERE id = ? AND user_id = ?`, ownerID, userID).Scan(&count)
+		return count > 0
+	}
+	if ownerType == "STORE" {
+		_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM stores WHERE id = ? AND user_id = ?`, ownerID, userID).Scan(&count)
+		return count > 0
+	}
+	return false
+}

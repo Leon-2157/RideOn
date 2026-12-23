@@ -2,8 +2,8 @@ package finance
 
 import "testing"
 
-func TestCalculateCommission5Pct5Pct(t *testing.T) {
-	split := CalculateCommission5Pct5Pct(10000, 40000, 5.0, 5.0)
+func TestCalculateCommission(t *testing.T) {
+	split := CalculateCommission(10000, 40000, 500, 500)
 	if split.DriverCommission != 500 || split.DriverNetEarning != 9500 {
 		t.Fatalf("driver split = (%d, %d), want (500, 9500)", split.DriverCommission, split.DriverNetEarning)
 	}
@@ -12,6 +12,16 @@ func TestCalculateCommission5Pct5Pct(t *testing.T) {
 	}
 	if split.PlatformTotalShare != 2500 {
 		t.Fatalf("PlatformTotalShare = %d, want 2500", split.PlatformTotalShare)
+	}
+}
+
+func TestCalculateCommissionExactRounding(t *testing.T) {
+	if got := CalculateCommission(5000, 9999, 1, 1); got.DriverCommission != 1 || got.StoreCommission != 1 {
+		t.Fatal(got)
+	}
+	const large int64 = 9_007_199_254_740_993
+	if got := CalculateCommission(large, 0, 10000, 0); got.DriverCommission != large {
+		t.Fatal(got)
 	}
 }
 
@@ -67,4 +77,3 @@ func TestCalculateDeliveryFeeBlueprint85(t *testing.T) {
 		t.Fatalf("FLEX_SEND(3.1 km, 2 extra stops) = %d, want 21000", got)
 	}
 }
-

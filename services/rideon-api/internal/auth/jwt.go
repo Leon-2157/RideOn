@@ -13,13 +13,14 @@ import (
 )
 
 type Claims struct {
-	UserID string `json:"user_id"`
-	Role   string `json:"role"`
-	Status string `json:"status"`
-	Email  string `json:"email"`
-	Name   string `json:"name"`
-	Iat    int64  `json:"iat"`
-	Exp    int64  `json:"exp"`
+	SessionVersion int64  `json:"session_version,omitempty"`
+	UserID         string `json:"user_id"`
+	Role           string `json:"role"`
+	Status         string `json:"status"`
+	Email          string `json:"email"`
+	Name           string `json:"name"`
+	Iat            int64  `json:"iat"`
+	Exp            int64  `json:"exp"`
 }
 
 func HashPassword(plain string) (string, error) {
@@ -41,6 +42,10 @@ func CheckPassword(hash, plain string) bool {
 }
 
 func GenerateJWT(secret string, expiresHours int, userID, role, status, email, name string) (string, error) {
+	return GenerateSessionJWT(secret, expiresHours, userID, role, status, email, name, 0)
+}
+
+func GenerateSessionJWT(secret string, expiresHours int, userID, role, status, email, name string, version int64) (string, error) {
 	if secret == "" {
 		return "", errors.New("jwt secret cannot be empty")
 	}
@@ -50,7 +55,7 @@ func GenerateJWT(secret string, expiresHours int, userID, role, status, email, n
 	now := time.Now().Unix()
 	headerJSON := `{"alg":"HS256","typ":"JWT"}`
 	claims := Claims{
-		UserID: userID,
+		UserID: userID, SessionVersion: version,
 		Role:   role,
 		Status: status,
 		Email:  email,
@@ -91,9 +96,8 @@ func VerifyJWT(tokenStr, secret string) (*Claims, error) {
 	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
 		return nil, err
 	}
-	if claims.Exp <= 0 || time.Now().Unix() > claims.Exp {
+	if claims.Exp <= 0 || time.Now().Unix() >= claims.Exp {
 		return nil, errors.New("token expired")
 	}
 	return &claims, nil
 }
-
