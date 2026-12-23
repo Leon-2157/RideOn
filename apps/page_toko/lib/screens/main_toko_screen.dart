@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../services/app_update_service.dart';
 import '../services/toko_push_service.dart';
 import '../widgets/toko_bottom_nav.dart';
 import 'home/toko_home_screen.dart';
@@ -24,6 +25,9 @@ class _MainTokoScreenState extends State<MainTokoScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService().checkAndPromptUpdate(context);
+    });
     _pushSub = TokoPushService.instance.events.listen((payload) {
       if (!mounted) return;
       final title = (payload['title'] ?? 'Notifikasi Toko').toString();

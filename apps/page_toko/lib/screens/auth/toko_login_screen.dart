@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../data/toko_state.dart';
+import '../../services/app_update_service.dart';
 import '../../services/toko_api_service.dart';
 import '../../services/toko_push_service.dart';
 import '../../theme/app_colors.dart';
@@ -80,6 +81,9 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
     if (widget.initialUploadedIndices != null) {
       _uploadedIndices.addAll(widget.initialUploadedIndices!);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService().checkAndPromptUpdate(context);
+    });
   }
 
   @override
