@@ -74,6 +74,8 @@ func main() {
 	mux.HandleFunc("/pay/checkout/create", srv.handleGenerateQRIS)
 	mux.HandleFunc("/pay/qris/webhook", srv.handleWebhook)
 	mux.HandleFunc("/pay/webhook/macrodroid", srv.handleWebhook)
+	mux.HandleFunc("/pay/webhook/mutasi", srv.handleWebhook)
+	mux.HandleFunc("/pay/admin/static-qris", srv.handleSaveStaticQRIS)
 	mux.HandleFunc("/pay/qris/", srv.handleQRISStatusSubtree)
 
 	log.Printf("[PAYG] listening on 0.0.0.0:%s", port)
@@ -260,7 +262,52 @@ func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleSaveStaticQRIS(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
+		return
+	}
+	if !s.isAuthorizedWebhook(r, "") {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
+	var body struct {
+		StaticQRIS string `json:"static_qris"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
+		return
+	}
+	val := strings.TrimSpace(body.StaticQRIS)
+	if len(val) < 20 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "static_qris is invalid"})
+		return
+	}
+	_, err := s.db.ExecContext(r.Context(), `
+		INSERT INTO system_settings (`+"`key`"+`, value, updated_at)
+		VALUES ('payg_static_qris', ?, NOW())
+		ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = NOW()
+	`, val)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	s.staticQRIS = val
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "saved": true})
+}
+
 func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request) {
+	// Support POST /pay/qris/:reference_id/confirm
+	trimmed := strings.TrimPrefix(r.URL.Path, "/pay/qris/")
+	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
+	if r.Method == http.MethodPost && len(parts) >= 2 && parts[1] == "confirm" {
+		if !s.isAuthorizedWebhook(r, "") {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+			return
+		}
+		s.confirmQRISByRef(w, r, parts[0], "admin-manual")
+		return
+	}
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
 		return
@@ -272,8 +319,6 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	// Expect /pay/qris/:reference_id/status
-	trimmed := strings.TrimPrefix(r.URL.Path, "/pay/qris/")
-	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
 	if len(parts) < 1 || parts[0] == "" {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "reference_id is required"})
 		return
@@ -352,13 +397,122 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 
 type webhookRequest struct {
 	ReferenceID      string `json:"reference_id"`
+	AppName          string `json:"app_name"`
+	PackageName      string `json:"package_name"`
+	Title            string `json:"title"`
+	Content          string `json:"content"`
+	Text             string `json:"text"`
+	Message          string `json:"message"`
+	Body             string `json:"body"`
+	Description      string `json:"description"`
+	Nominal          int64  `json:"nominal"`
 	Amount           int64  `json:"amount"`
 	NotificationText string `json:"notification_text"`
 	VerifiedBy       string `json:"verified_by"`
 	Secret           string `json:"secret"`
 }
 
-var amountRegex = regexp.MustCompile(`(?i)rp\.?\s*([0-9][0-9\.]*)`)
+var amountRegex = regexp.MustCompile(`(?i)(?:rp\.?|idr)\s*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{2})?|[0-9]+)`)
+
+func parseMutasiAmount(text string) int64 {
+	matches := amountRegex.FindStringSubmatch(text)
+	if len(matches) <= 1 {
+		return 0
+	}
+	val := matches[1]
+	if strings.HasSuffix(val, ".00") || strings.HasSuffix(val, ",00") {
+		val = val[:len(val)-3]
+	}
+	val = strings.ReplaceAll(val, ".", "")
+	val = strings.ReplaceAll(val, ",", "")
+	if parsed, err := strconv.ParseInt(val, 10, 64); err == nil {
+		return parsed
+	}
+	return 0
+}
+
+func isDebitNotification(normalized string) bool {
+	keywords := []string{
+		"melakukan pembayaran", "pembayaran ke", "transfer ke", "bayar ke", "pengeluaran", "debet",
+		"debit", "pulsa berhasil", "berhasil bayar", "kamu telah bayar", "telah bayar",
+		"berhasil kirim", "kirim uang", "terpotong", "tagihan berhasil dibayar",
+	}
+	for _, kw := range keywords {
+		if strings.Contains(normalized, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) confirmQRISByRef(w http.ResponseWriter, r *http.Request, refID, verifiedBy string) {
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	defer tx.Rollback()
+
+	var qrisID, referenceID, purpose, userID, status string
+	var orderID sql.NullString
+	var amount int64
+	err = tx.QueryRowContext(r.Context(), `
+		SELECT id, reference_id, purpose, order_id, user_id, amount, status
+		FROM qris_transactions WHERE reference_id = ? FOR UPDATE
+	`, strings.TrimSpace(refID)).Scan(&qrisID, &referenceID, &purpose, &orderID, &userID, &amount, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "QRIS transaction not found"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if status == "PAID" {
+		_ = tx.Commit()
+		writeJSON(w, http.StatusOK, map[string]any{"status": "PAID", "reference_id": referenceID, "idempotent": true})
+		return
+	}
+
+	_, err = tx.ExecContext(r.Context(), `UPDATE qris_transactions SET status = 'PAID', paid_at = NOW(), verified_by = ? WHERE id = ?`, verifiedBy, qrisID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	var walletBalanceAfter *int64
+	if purpose == "DRIVER_TOPUP" {
+		walletID, balanceBefore, wErr := resolveOrCreateDriverWallet(r, tx, userID)
+		if wErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": wErr.Error()})
+			return
+		}
+		after := balanceBefore + amount
+		if _, err := tx.ExecContext(r.Context(), `UPDATE wallets SET balance = ? WHERE id = ?`, after, walletID); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		desc := fmt.Sprintf("Top-Up Saldo Deposit QRIS (%s)", referenceID)
+		if _, err := tx.ExecContext(r.Context(), `
+			INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description)
+			VALUES (?, ?, 'TOPUP_QRIS', ?, ?, ?, 'QRIS_TRANSACTION', ?, ?)
+		`, newUUIDv4(), walletID, amount, balanceBefore, after, referenceID, desc); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		walletBalanceAfter = &after
+	} else if purpose == "ORDER_PAYMENT" && orderID.Valid && orderID.String != "" {
+		if _, err := tx.ExecContext(r.Context(), `UPDATE orders SET payment_status = 'PAID' WHERE id = ?`, orderID.String); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	s.notifyRideonInternalAsync(orderID.String, referenceID, purpose, userID, amount, walletBalanceAfter)
+	writeJSON(w, http.StatusOK, map[string]any{"status": "PAID", "reference_id": referenceID, "purpose": purpose, "amount": amount})
+}
 
 func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -385,14 +539,38 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 
 	matchedAmount := req.Amount
-	if matchedAmount <= 0 && req.NotificationText != "" {
-		matches := amountRegex.FindStringSubmatch(req.NotificationText)
-		if len(matches) > 1 {
-			cleanDigits := strings.ReplaceAll(matches[1], ".", "")
-			if parsed, pErr := strconv.ParseInt(cleanDigits, 10, 64); pErr == nil {
-				matchedAmount = parsed
+	if matchedAmount <= 0 && req.Nominal > 0 {
+		matchedAmount = req.Nominal
+	}
+	rawContent := req.Content
+	if rawContent == "" {
+		for _, cand := range []string{req.NotificationText, req.Text, req.Message, req.Body, req.Description} {
+			if strings.TrimSpace(cand) != "" {
+				rawContent = cand
+				break
 			}
 		}
+	}
+	fullText := strings.TrimSpace(req.Title + " " + rawContent)
+	normalized := strings.ToLower(fullText + " " + req.PackageName + " " + req.AppName)
+
+	if strings.TrimSpace(req.ReferenceID) == "" && (isDebitNotification(normalized) || strings.Contains(fullText, "[not_text]") || strings.Contains(fullText, "[not_title]")) {
+		_, _ = tx.ExecContext(r.Context(), `
+			INSERT INTO mutasis (app_name, package_name, tipe, nominal, title, content, status, catatan, created_at, updated_at)
+			VALUES (?, ?, 'DB', ?, ?, ?, 'IGNORED', 'Diabaikan: Debit atau placeholder [not_text]', NOW(), NOW())
+		`, defaultString(req.AppName, "DANA"), nullIfEmpty(req.PackageName), matchedAmount, nullIfEmpty(req.Title), fullText)
+		_ = tx.Commit()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"matched": false,
+			"status":  "IGNORED",
+			"message": "Diabaikan: Transaksi keluar/debit atau placeholder notifikasi.",
+		})
+		return
+	}
+
+	if matchedAmount <= 0 && fullText != "" {
+		matchedAmount = parseMutasiAmount(fullText)
 	}
 
 	var (
@@ -557,16 +735,50 @@ func (s *Server) notifyRideonInternalAsync(orderID, referenceID, purpose, userID
 	}()
 }
 
+func defaultString(s, fallback string) string {
+	if strings.TrimSpace(s) != "" {
+		return strings.TrimSpace(s)
+	}
+	return fallback
+}
+
+func nullIfEmpty(s string) any {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	return strings.TrimSpace(s)
+}
+
 func ensureQRISSchema(db *sql.DB) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	for _, stmt := range []string{
 		`ALTER TABLE qris_transactions ADD COLUMN base_amount BIGINT DEFAULT NULL AFTER user_id`,
 		`ALTER TABLE qris_transactions ADD COLUMN unique_code INT DEFAULT NULL AFTER base_amount`,
+		`CREATE TABLE IF NOT EXISTS mutasis (
+			id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+			order_id VARCHAR(36) NULL,
+			qris_transaction_id VARCHAR(36) NULL,
+			app_name VARCHAR(50) NOT NULL DEFAULT 'DANA',
+			package_name VARCHAR(100) NULL,
+			tipe VARCHAR(10) NOT NULL DEFAULT 'CR',
+			nominal DECIMAL(15,2) NOT NULL DEFAULT 0,
+			sender VARCHAR(150) NULL,
+			title VARCHAR(255) NULL,
+			content TEXT NOT NULL,
+			status VARCHAR(30) NOT NULL DEFAULT 'UNMATCHED',
+			catatan TEXT NULL,
+			raw_payload JSON NULL,
+			created_at TIMESTAMP NULL,
+			updated_at TIMESTAMP NULL,
+			INDEX idx_mutasis_order_id (order_id),
+			INDEX idx_mutasis_qris_tx_id (qris_transaction_id),
+			INDEX idx_mutasis_nominal (nominal)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			msg := strings.ToLower(err.Error())
-			if !strings.Contains(msg, "duplicate column") && !strings.Contains(msg, "1060") {
+			if !strings.Contains(msg, "duplicate column") && !strings.Contains(msg, "1060") && !strings.Contains(msg, "already exists") {
 				log.Printf("[PAYG] schema check warning: %v", err)
 			}
 		}
@@ -618,20 +830,30 @@ func resolveOrCreateDriverWallet(r *http.Request, tx *sql.Tx, userOrDriverID str
 }
 
 func (s *Server) isAuthorizedWebhook(r *http.Request, bodySecret string) bool {
+	mutasiSecret := strings.TrimSpace(os.Getenv("MUTASI_WEBHOOK_SECRET"))
 	candidates := []string{
 		r.Header.Get("X-PayG-Secret"),
 		r.Header.Get("X-Webhook-Secret"),
 		bodySecret,
+		r.URL.Query().Get("secret"),
 	}
 	for _, c := range candidates {
-		if c != "" && c == s.webhookSecret {
+		if c == "" {
+			continue
+		}
+		if s.webhookSecret != "" && hmac.Equal([]byte(c), []byte(s.webhookSecret)) {
+			return true
+		}
+		if mutasiSecret != "" && hmac.Equal([]byte(c), []byte(mutasiSecret)) {
 			return true
 		}
 	}
 	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
 	if strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
 		token := strings.TrimSpace(authHeader[7:])
-		if token == s.webhookSecret || verifyHS256AdminJWT(token, s.jwtSecret) {
+		if (s.webhookSecret != "" && hmac.Equal([]byte(token), []byte(s.webhookSecret))) ||
+			(mutasiSecret != "" && hmac.Equal([]byte(token), []byte(mutasiSecret))) ||
+			verifyHS256AdminJWT(token, s.jwtSecret) {
 			return true
 		}
 	}

@@ -202,15 +202,6 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
             _otpFocusNodes[0].requestFocus();
           }
         });
-        if (sendRes.devOtp != null && sendRes.devOtp!.isNotEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Kode OTP Email Simulasi: [${sendRes.devOtp}]'),
-              backgroundColor: const Color(0xFF6B48FC),
-              duration: const Duration(seconds: 8),
-            ),
-          );
-        }
         return;
       }
 
@@ -318,11 +309,7 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
       _startCountdown();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            res.devOtp != null && res.devOtp!.isNotEmpty
-                ? 'Kode OTP Email Simulasi: [${res.devOtp}]'
-                : 'Kode OTP baru telah dikirimkan ke $_pendingEmail',
-          ),
+          content: Text('Kode OTP baru telah dikirimkan ke $_pendingEmail'),
           backgroundColor: const Color(0xFF6B48FC),
         ),
       );

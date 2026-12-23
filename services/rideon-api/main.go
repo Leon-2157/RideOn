@@ -132,7 +132,7 @@ func main() {
 	mux.HandleFunc("/health", srv.handleHealth)
 	mux.HandleFunc("/v1/app-version", srv.handleAppVersion)
 	mux.HandleFunc("/v1/upload", srv.handleUpload)
-	mux.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(uploadsDir))))
+	mux.Handle("/uploads/", srv.serveProtectedUploads(http.StripPrefix("/uploads/", http.FileServer(http.Dir(uploadsDir)))))
 	mux.HandleFunc("/v1/internal/qris-paid", srv.handleInternalQRISPaid)
 
 	// Auth & OTP
@@ -231,7 +231,10 @@ func (s *Server) handleAppVersion(w http.ResponseWriter, r *http.Request) {
 	}
 
 	app := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("app")))
-	if app != "driver" {
+	if app == "store" {
+		app = "toko"
+	}
+	if app != "driver" && app != "toko" {
 		app = "customer"
 	}
 
@@ -240,6 +243,9 @@ func (s *Server) handleAppVersion(w http.ResponseWriter, r *http.Request) {
 	if app == "driver" {
 		defaultURL = "https://play.google.com/store/apps/details?id=com.rideon.driver"
 		defaultMsg = "Pembaruan aplikasi RideOn Driver tersedia untuk pengalaman yang lebih baik."
+	} else if app == "toko" {
+		defaultURL = "https://play.google.com/store/apps/details?id=com.rideon.page_toko"
+		defaultMsg = "Pembaruan aplikasi RideOn Toko tersedia untuk pengalaman yang lebih baik."
 	}
 
 	ctx := r.Context()
@@ -358,6 +364,31 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (s *Server) serveProtectedUploads(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lowerPath := strings.ToLower(r.URL.Path)
+		isSensitiveDoc := strings.Contains(lowerPath, "/dokumen/") ||
+			strings.Contains(lowerPath, "/driver_ktp") ||
+			strings.Contains(lowerPath, "/driver_sim") ||
+			strings.Contains(lowerPath, "/driver_stnk")
+		if isSensitiveDoc {
+			claims, err := s.extractClaims(r)
+			if err != nil {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized: dokumen identitas bersifat rahasia"})
+				return
+			}
+			isMgmt := strings.EqualFold(claims.Role, "ADMIN") || strings.EqualFold(claims.Role, "OWNER")
+			isOwnerDriver := strings.EqualFold(claims.Role, "DRIVER") && claims.UserID != "" &&
+				strings.Contains(lowerPath, "/driver/"+strings.ToLower(claims.UserID)+".")
+			if !isMgmt && !isOwnerDriver {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: akses dokumen rahasia dibatasi"})
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims, err := s.extractClaims(r)
@@ -365,8 +396,8 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized: " + err.Error()})
 			return
 		}
-		if !strings.EqualFold(claims.Role, "ADMIN") {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: membutuhkan akses ADMIN"})
+		if !strings.EqualFold(claims.Role, "ADMIN") && !strings.EqualFold(claims.Role, "OWNER") {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: membutuhkan akses ADMIN atau OWNER"})
 			return
 		}
 		next(w, r)
@@ -424,7 +455,7 @@ func (s *Server) sendEmailMessage(toEmail, subject, htmlBody string) (string, er
 	if prov, ok := s.sendViaGmailSMTP(toEmail, subject, htmlBody); ok {
 		return prov, nil
 	}
-	return "simulated_local", nil
+	return "", fmt.Errorf("email provider not configured")
 }
 
 // sendTwoWaySupportEmail prioritizes Gmail SMTP for 2-way CS ticket replies
@@ -437,7 +468,7 @@ func (s *Server) sendTwoWaySupportEmail(toEmail, subject, htmlBody string) (stri
 	if prov, ok := s.sendViaResend(toEmail, subject, htmlBody, s.gmailUser); ok {
 		return prov, nil
 	}
-	return "simulated_local", nil
+	return "", fmt.Errorf("email provider not configured")
 }
 
 func (s *Server) sendViaResend(toEmail, subject, htmlBody, replyTo string) (string, bool) {

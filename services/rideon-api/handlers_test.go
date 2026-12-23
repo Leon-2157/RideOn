@@ -51,14 +51,14 @@ func TestCalculateDeliveryFeeServiceRules(t *testing.T) {
 	}
 }
 
-func TestSendTwoWaySupportEmailSimulatedFallback(t *testing.T) {
+func TestSendTwoWaySupportEmailUnconfiguredReturnsError(t *testing.T) {
 	s := &Server{}
 	prov, err := s.sendTwoWaySupportEmail("user@example.com", "Test", "<p>Hi</p>")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if err == nil {
+		t.Fatalf("expected error when email provider unconfigured, got nil (prov=%q)", prov)
 	}
-	if prov != "simulated_local" {
-		t.Fatalf("expected simulated_local when unconfigured, got %q", prov)
+	if prov != "" {
+		t.Fatalf("expected empty provider when unconfigured, got %q", prov)
 	}
 }
 

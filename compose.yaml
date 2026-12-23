@@ -101,8 +101,9 @@ services:
       DB_PASSWORD: ${MYSQL_PASSWORD:-rideon_secret}
       JWT_SECRET: ${JWT_SECRET:-change-me-rideon-jwt-secret-key-min-32-chars}
       PAYG_WEBHOOK_SECRET: ${PAYG_WEBHOOK_SECRET:-rideon-payg-internal-secret}
-      PAYG_STATIC_QRIS: ${PAYG_STATIC_QRIS:-}
-      QRIS_EXPIRE_MINUTES: ${QRIS_EXPIRE_MINUTES:-15}
+      PAYG_STATIC_QRIS: ${QRIS_BASE_STRING:-${PAYG_STATIC_QRIS:-}}
+      QRIS_EXPIRE_MINUTES: ${QRIS_EXPIRY_MINUTES:-${QRIS_EXPIRE_MINUTES:-30}}
+      MUTASI_WEBHOOK_SECRET: ${MUTASI_WEBHOOK_SECRET:-${PAYG_WEBHOOK_SECRET:-rideon-payg-internal-secret}}
       RIDEON_API_INTERNAL_URL: http://rideon-api:8080
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-your-firebase-project-id}
       FIREBASE_DATABASE_URL: ${FIREBASE_DATABASE_URL:-https://your-firebase-project-id-default-rtdb.asia-southeast1.firebasedatabase.app}
@@ -159,7 +160,6 @@ services:
       WHATSAPP_GATEWAY_PORT: "3100"
       WHATSAPP_GATEWAY_SECRET: ${WHATSAPP_GATEWAY_SECRET:-rideon-wa-internal-secret}
       WHATSAPP_WEBHOOK_URL: http://rideon-api:8080/v1/webhooks/wa
-      GATEWAY_SANDBOX_MODE: ${GATEWAY_SANDBOX_MODE:-true}
       SESSION_DIR: /app/session
       FIREBASE_SERVICE_ACCOUNT_PATH: ${FIREBASE_SERVICE_ACCOUNT_PATH:-/app/secrets/firebase-service-account.json}
       DB_HOST: mysql
@@ -208,6 +208,15 @@ services:
       JWT_SECRET: ${JWT_SECRET:-change-me-rideon-jwt-secret-key-min-32-chars}
       AI_ENCRYPTION_KEY: ${AI_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef}
       PAYG_WEBHOOK_SECRET: ${PAYG_WEBHOOK_SECRET:-rideon-payg-internal-secret}
+      QRIS_BASE_STRING: ${QRIS_BASE_STRING:-${PAYG_STATIC_QRIS:-}}
+      QRIS_MERCHANT_NAME: ${QRIS_MERCHANT_NAME:-RideOn}
+      QRIS_NMID: ${QRIS_NMID:-}
+      QRIS_ACQUIRER: ${QRIS_ACQUIRER:-DANA Bisnis}
+      QRIS_EXPIRY_MINUTES: ${QRIS_EXPIRY_MINUTES:-${QRIS_EXPIRE_MINUTES:-30}}
+      MUTASI_WEBHOOK_SECRET: ${MUTASI_WEBHOOK_SECRET:-${PAYG_WEBHOOK_SECRET:-rideon-payg-internal-secret}}
+      MUTASI_ENABLE_KODE_UNIK: ${MUTASI_ENABLE_KODE_UNIK:-true}
+      MUTASI_MATCH_WINDOW_MINUTES: ${MUTASI_MATCH_WINDOW_MINUTES:-1440}
+      MUTASI_SEND_WA_NOTIFICATION: ${MUTASI_SEND_WA_NOTIFICATION:-false}
       WHATSAPP_GATEWAY_SECRET: ${WHATSAPP_GATEWAY_SECRET:-rideon-wa-internal-secret}
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-your-firebase-project-id}
       FIREBASE_DATABASE_URL: ${FIREBASE_DATABASE_URL:-https://your-firebase-project-id-default-rtdb.asia-southeast1.firebasedatabase.app}

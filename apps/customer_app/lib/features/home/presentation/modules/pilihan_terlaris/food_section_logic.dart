@@ -52,8 +52,6 @@ class FoodSectionLogic {
 
   /// Hook untuk fetch data dinamis dari backend ketika siap.
   static Future<List<FoodItemModel>> fetchBestSellers() async {
-    // Simulasi network delay
-    await Future.delayed(const Duration(milliseconds: 300));
     return defaultItems;
   }
 }

@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../data/toko_state.dart';
+import '../../services/toko_api_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_image.dart';
 
@@ -26,6 +28,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _storeNameController;
   File? _pickedImageFile;
+  bool _isSaving = false;
   final ImagePicker _picker = ImagePicker();
 
   @override
@@ -228,7 +231,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
-  void _saveProfile() {
+  Future<void> _saveProfile() async {
+    if (_isSaving) return;
     final updatedName = _nameController.text.trim();
     final updatedStoreName = _storeNameController.text.trim();
     if (updatedStoreName.isEmpty) {
@@ -250,18 +254,49 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       return;
     }
 
-    widget.onSave?.call(updatedName);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Perubahan profil berhasil disimpan'),
-        backgroundColor: AppColors.success,
-      ),
-    );
-    Navigator.pop(context, {
-      'name': updatedName,
-      'storeName': updatedStoreName,
-      'photoPath': _pickedImageFile?.path,
-    });
+    setState(() => _isSaving = true);
+    String? uploadedUrl;
+    try {
+      final api = TokoApiService();
+      if (api.hasSession) {
+        if (_pickedImageFile != null && _pickedImageFile!.existsSync()) {
+          uploadedUrl = await api.uploadFile(
+            _pickedImageFile!.path,
+            category: 'store_profile',
+          );
+        }
+        final user = await api.updateProfile(
+          name: updatedName,
+          avatarUrl: uploadedUrl,
+        );
+        TokoState.hydrateFromUser(user);
+      }
+
+      if (!mounted) return;
+      widget.onSave?.call(updatedName);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Perubahan profil berhasil disimpan'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+      Navigator.pop(context, {
+        'name': updatedName,
+        'storeName': updatedStoreName,
+        'photoPath': _pickedImageFile?.path,
+        if (uploadedUrl != null && uploadedUrl.isNotEmpty) 'photoUrl': uploadedUrl,
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menyimpan profil: $e'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   @override
@@ -543,7 +578,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         width: double.infinity,
                         height: 48,
                         child: ElevatedButton.icon(
-                          onPressed: _saveProfile,
+                          onPressed: _isSaving ? null : _saveProfile,
                           icon: const Icon(Icons.save_rounded, size: 20),
                           label: const Text(
                             'SIMPAN PERUBAHAN',

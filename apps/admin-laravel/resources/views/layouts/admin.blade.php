@@ -343,6 +343,11 @@
 
         <div class="nav-group">
             <div class="nav-label">Utama</div>
+            @if (strtoupper((string) (auth()->user()->role ?? '')) === 'OWNER')
+                <a href="{{ route('owner.dashboard') }}" class="nav-link {{ request()->routeIs('owner.dashboard') ? 'active' : '' }}">
+                    <span>Dashboard Owner</span>
+                </a>
+            @endif
             <a href="{{ route('admin.overview') }}" class="nav-link {{ request()->routeIs('admin.overview') ? 'active' : '' }}">
                 <span>Ringkasan Eksekutif</span>
             </a>
@@ -362,6 +367,9 @@
             <a href="{{ route('admin.drivers') }}" class="nav-link {{ request()->routeIs('admin.drivers') ? 'active' : '' }}">
                 <span>Mitra Driver</span>
             </a>
+            <a href="{{ route('admin.attendance') }}" class="nav-link {{ request()->routeIs('admin.attendance') ? 'active' : '' }}">
+                <span>Presensi &amp; Piket Driver</span>
+            </a>
             <a href="{{ route('admin.stores') }}" class="nav-link {{ request()->routeIs('admin.stores') ? 'active' : '' }}">
                 <span>Mitra Toko &amp; Menu</span>
             </a>
@@ -371,9 +379,15 @@
         </div>
 
         <div class="nav-group">
-            <div class="nav-label">Finansial &amp; Sistem</div>
+            <div class="nav-label">Finansial &amp; Tata Kelola</div>
             <a href="{{ route('admin.finance') }}" class="nav-link {{ request()->routeIs('admin.finance') ? 'active' : '' }}">
                 <span>Keuangan, QRIS &amp; Klaim</span>
+            </a>
+            <a href="{{ route('admin.reports') }}" class="nav-link {{ request()->routeIs('admin.reports') ? 'active' : '' }}">
+                <span>Laporan Periodik</span>
+            </a>
+            <a href="{{ route('admin.audit_logs') }}" class="nav-link {{ request()->routeIs('admin.audit_logs') ? 'active' : '' }}">
+                <span>Audit Log</span>
             </a>
             <a href="{{ route('admin.settings') }}" class="nav-link {{ request()->routeIs('admin.settings') ? 'active' : '' }}">
                 <span>Tarif, Promo, AI &amp; CS</span>
@@ -393,7 +407,10 @@
                 <p>@yield('page_subtitle', 'Pusat kendali ekosistem RideOn terintegrasi MySQL & Firebase')</p>
             </div>
             <div class="topbar-right">
-                <span class="user-pill">{{ auth()->user()->name ?? 'Administrator' }} ({{ auth()->user()->email ?? '' }})</span>
+                <span class="user-pill">
+                    [{{ strtoupper((string) (auth()->user()->role ?? 'ADMIN')) }}]
+                    {{ auth()->user()->name ?? 'Administrator' }} ({{ auth()->user()->email ?? '' }})
+                </span>
                 <form method="POST" action="{{ route('logout') }}" style="margin:0;">
                     @csrf
                     <button type="submit" class="btn btn-outline btn-sm">Keluar</button>

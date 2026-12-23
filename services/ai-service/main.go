@@ -238,7 +238,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			Reply:        "Mohon maaf, layanan asisten pintar sedang mengalami gangguan koneksi ke penyedia model. Silakan coba kembali beberapa saat lagi atau ajukan Tiket Bantuan.",
 			ProviderUsed: "failover_exhausted",
 			LatencyMs:    0,
-			Simulated:    true,
 		}
 	}
 
@@ -266,7 +265,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		"reply":         result.Reply,
 		"provider_used": result.ProviderUsed,
 		"latency_ms":    result.LatencyMs,
-		"simulated":     result.Simulated,
 		"actions_taken": actionsTaken,
 	})
 }

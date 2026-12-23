@@ -34,7 +34,6 @@ type GenerateResult struct {
 	Reply        string
 	ProviderUsed string
 	LatencyMs    int
-	Simulated    bool
 }
 
 type InvokerFunc func(ctx context.Context, p ProviderConfig, userMessage string) (string, error)
@@ -63,7 +62,6 @@ func RouteWithFailover(ctx context.Context, providers []ProviderConfig, userMess
 			Reply:        FallbackInactiveMessage,
 			ProviderUsed: "fallback_inactive",
 			LatencyMs:    0,
-			Simulated:    true,
 		}, nil
 	}
 
@@ -81,7 +79,6 @@ func RouteWithFailover(ctx context.Context, providers []ProviderConfig, userMess
 				Reply:        strings.TrimSpace(reply),
 				ProviderUsed: p.DisplayName,
 				LatencyMs:    elapsed,
-				Simulated:    false,
 			}, nil
 		}
 		if err != nil {

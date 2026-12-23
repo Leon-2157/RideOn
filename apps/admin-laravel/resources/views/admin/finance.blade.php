@@ -7,6 +7,7 @@
 @section('content')
 <div class="tabs">
     <a href="{{ route('admin.finance', ['tab' => 'qris']) }}" class="tab-pill {{ $activeTab === 'qris' ? 'active' : '' }}">Transaksi QRIS ({{ $qrisTransactions->count() }})</a>
+    <a href="{{ route('admin.finance', ['tab' => 'mutasi']) }}" class="tab-pill {{ $activeTab === 'mutasi' ? 'active' : '' }}">Mutasi Webhook ({{ $mutasis->count() }})</a>
     <a href="{{ route('admin.finance', ['tab' => 'withdrawals']) }}" class="tab-pill {{ $activeTab === 'withdrawals' ? 'active' : '' }}">Penarikan Saldo ({{ $withdrawals->count() }})</a>
     <a href="{{ route('admin.finance', ['tab' => 'talangan']) }}" class="tab-pill {{ $activeTab === 'talangan' ? 'active' : '' }}">Klaim Talangan Donasi ({{ $talanganClaims->count() }})</a>
     <a href="{{ route('admin.finance', ['tab' => 'ledger']) }}" class="tab-pill {{ $activeTab === 'ledger' ? 'active' : '' }}">Buku Besar Dompet</a>
@@ -65,6 +66,65 @@
                     </tr>
                 @empty
                     <tr><td colspan="8" class="muted">Belum ada transaksi QRIS.</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+@elseif ($activeTab === 'mutasi')
+    <div class="card" style="margin-bottom: 18px;">
+        <h2 class="card-title" style="margin-bottom:8px;">Endpoint Webhook Auto-Detect Mutasi (MacroDroid)</h2>
+        <p class="muted">Kirim POST ke <code>{{ url('/api/webhook/mutasi') }}</code> dengan header <code>X-Webhook-Secret: &lt;MUTASI_WEBHOOK_SECRET&gt;</code> untuk verifikasi otomatis semua pembayaran QRIS (Order &amp; Top-Up Driver).</p>
+    </div>
+
+    <div class="card">
+        <h2 class="card-title" style="margin-bottom:12px;">Log Mutasi Notifikasi Masuk</h2>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Waktu</th>
+                    <th>App</th>
+                    <th>Tipe</th>
+                    <th>Nominal</th>
+                    <th>Pengirim / Isi Notifikasi</th>
+                    <th>Status</th>
+                    <th>Catatan / Manual Match</th>
+                </tr>
+                </thead>
+                <tbody>
+                @forelse ($mutasis as $m)
+                    <tr>
+                        <td>#{{ $m->id }}</td>
+                        <td class="muted">{{ optional($m->created_at)->format('d/m H:i') }}</td>
+                        <td><span class="badge badge-purple">{{ $m->app_name }}</span></td>
+                        <td><span class="badge {{ $m->tipe === 'CR' ? 'badge-success' : 'badge-warn' }}">{{ $m->tipe }}</span></td>
+                        <td><strong>Rp {{ number_format((float) $m->nominal, 0, ',', '.') }}</strong></td>
+                        <td>
+                            @if ($m->sender)<div><strong>{{ $m->sender }}</strong></div>@endif
+                            <div class="muted" style="max-width:300px;white-space:normal;">{{ $m->content }}</div>
+                        </td>
+                        <td>
+                            <span class="badge {{ $m->status === 'MATCHED' ? 'badge-success' : ($m->status === 'UNMATCHED' ? 'badge-warn' : '') }}">{{ $m->status }}</span>
+                        </td>
+                        <td>
+                            <div class="muted" style="margin-bottom:4px;">{{ $m->catatan }}</div>
+                            @if ($m->status === 'UNMATCHED' && $pendingQris->isNotEmpty())
+                                <form method="POST" action="{{ route('admin.finance.mutasi.match', $m->id) }}" style="display:flex;gap:6px;align-items:center;">
+                                    @csrf
+                                    <select name="reference_id" class="input" style="padding:4px 6px;font-size:12px;max-width:190px;">
+                                        @foreach ($pendingQris as $pq)
+                                            <option value="{{ $pq->reference_id }}">{{ $pq->reference_id }} (Rp {{ number_format($pq->amount, 0, ',', '.') }})</option>
+                                        @endforeach
+                                    </select>
+                                    <button type="submit" class="btn btn-success btn-sm">Cocokkan</button>
+                                </form>
+                            @endif
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="8" class="muted">Belum ada mutasi webhook yang masuk.</td></tr>
                 @endforelse
                 </tbody>
             </table>

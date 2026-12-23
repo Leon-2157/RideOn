@@ -51,38 +51,7 @@ class DriverTrackingSheet extends StatefulWidget {
 }
 
 class _DriverTrackingSheetState extends State<DriverTrackingSheet> {
-  bool _simulatedDestinationArrived = false;
-
-  bool get _isDestinationArrived =>
-      widget.isDestinationArrived || _simulatedDestinationArrived;
-
-  @override
-  void initState() {
-    super.initState();
-    _startCooldownIfNeeded();
-  }
-
-  @override
-  void didUpdateWidget(DriverTrackingSheet oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!oldWidget.isTripStarted && widget.isTripStarted) {
-      _startCooldownIfNeeded();
-    }
-  }
-
-  void _startCooldownIfNeeded() {
-    if (!CustomerApiService.enableLocalFallback) return;
-    if (widget.isTripStarted) {
-      _simulatedDestinationArrived = false;
-      Future.delayed(const Duration(milliseconds: 4500), () {
-        if (mounted) {
-          setState(() {
-            _simulatedDestinationArrived = true;
-          });
-        }
-      });
-    }
-  }
+  bool get _isDestinationArrived => widget.isDestinationArrived;
 
   @override
   Widget build(BuildContext context) {

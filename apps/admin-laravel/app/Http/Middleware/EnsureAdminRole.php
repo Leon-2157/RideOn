@@ -15,13 +15,14 @@ class EnsureAdminRole
         }
 
         $user = Auth::user();
-        if (strtoupper((string) $user->role) !== 'ADMIN' || strtoupper((string) $user->status) !== 'ACTIVE') {
+        $role = strtoupper((string) $user->role);
+        if (!in_array($role, ['ADMIN', 'OWNER'], true) || strtoupper((string) $user->status) !== 'ACTIVE') {
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
             return redirect()->route('login')->withErrors([
-                'email' => 'Akses ditolak. Hanya akun Administrator aktif yang diizinkan.',
+                'email' => 'Akses ditolak. Hanya akun Admin Operasional atau Owner aktif yang diizinkan.',
             ]);
         }
 

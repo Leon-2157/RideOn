@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../data/toko_state.dart';
 import '../../services/app_update_service.dart';
@@ -241,13 +243,58 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
     }
   }
 
+  static const String _googleWebClientId =
+      String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+
   Future<void> _handleGoogleLogin() async {
     setState(() {
-      _isLoading = false;
-      _hasLoginError = true;
-      _loginErrorMessage =
-          'Login Google Mitra Toko belum tersedia. Silakan masuk dengan Email/WhatsApp terdaftar.';
+      _isLoading = true;
+      _hasLoginError = false;
     });
+
+    try {
+      final googleSignIn = GoogleSignIn(
+        serverClientId:
+            _googleWebClientId.isNotEmpty ? _googleWebClientId : null,
+      );
+      final googleUser = await googleSignIn.signIn();
+      if (googleUser == null) {
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        return;
+      }
+
+      final googleAuth = await googleUser.authentication;
+      final credential = GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
+      final userCred = await FirebaseAuth.instance.signInWithCredential(credential);
+      final fbUser = userCred.user;
+      if (fbUser == null || (fbUser.email ?? '').isEmpty) {
+        throw Exception('Akun Google tidak memiliki alamat email yang valid.');
+      }
+
+      final user = await TokoApiService().loginWithGoogle(
+        email: fbUser.email!,
+        googleUid: fbUser.uid,
+        name: fbUser.displayName ?? googleUser.displayName,
+        avatarUrl: fbUser.photoURL ?? googleUser.photoUrl,
+        idToken: googleAuth.idToken,
+      );
+      TokoState.hydrateFromUser(user);
+      unawaited(TokoPushService().initAndRegister());
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      widget.onLoginSuccess();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _hasLoginError = true;
+        _loginErrorMessage = 'Login Google gagal: $e';
+      });
+    }
   }
 
   void _showTermsSheet() {
@@ -1465,18 +1512,21 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   }
                   setState(() => _isLoading = true);
                   try {
-                    var docMeta = '';
-                    if (_identityImageBytes != null) {
-                      try {
-                        final uploadedUrl = await TokoApiService().uploadBytes(
-                          _identityImageBytes!,
-                          _identityImageFile?.name ?? 'identity.jpg',
-                          category: 'store_docs',
-                        );
-                        if (uploadedUrl.isNotEmpty) {
-                          docMeta = uploadedUrl;
-                        }
-                      } catch (_) {}
+                    var docMeta = _identityType != null
+                        ? '$_identityType:${_identityNumberController.text.trim()}'
+                        : '';
+                    if (_identityImageBytes != null && _identityImageBytes!.isNotEmpty) {
+                      final fname = _identityImageFile?.name.isNotEmpty == true
+                          ? _identityImageFile!.name
+                          : 'store_identity.jpg';
+                      final uploadedDocUrl = await TokoApiService().uploadBytes(
+                        _identityImageBytes!,
+                        fname,
+                        category: 'store_doc',
+                      );
+                      if (uploadedDocUrl.isNotEmpty) {
+                        docMeta = uploadedDocUrl;
+                      }
                     }
                     final phoneDigits = regPhone.replaceAll(RegExp(r'\D'), '');
                     final registered = await TokoApiService().registerStore(
@@ -2022,20 +2072,13 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
         ),
       );
       return;
-    } catch (_) {
-      // Fallback for headless tests / emulators without camera hardware
-    }
-
-    if (mounted) {
-      setState(() {
-        _identityType = type;
-        _uploadedIndices.add(0);
-      });
+    } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Foto $type berhasil diunggah.'),
-          backgroundColor: AppColors.success,
+          content: Text('Gagal membuka ${source == ImageSource.camera ? 'kamera' : 'galeri'}: $e'),
+          backgroundColor: AppColors.danger,
         ),
       );
     }

@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Controllers\Admin\AdminMutasiController;
 use App\Http\Controllers\AdminDashboardController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\OwnerAndGovernanceController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', fn () => response()->json([
@@ -37,6 +39,7 @@ Route::middleware(['admin'])->group(function () {
     Route::get('/finance', [AdminDashboardController::class, 'finance'])->name('admin.finance');
     Route::post('/finance/qris-setting', [AdminDashboardController::class, 'saveQrisSetting'])->name('admin.finance.qris.setting');
     Route::post('/finance/qris/{referenceId}/confirm', [AdminDashboardController::class, 'confirmQris'])->name('admin.finance.qris.confirm');
+    Route::post('/finance/mutasi/{id}/match', [AdminMutasiController::class, 'manualMatch'])->name('admin.finance.mutasi.match');
     Route::post('/finance/withdrawals/{id}/decide', [AdminDashboardController::class, 'decideWithdrawal'])->name('admin.finance.withdrawals.decide');
     Route::post('/finance/talangan/{id}/decide', [AdminDashboardController::class, 'decideTalangan'])->name('admin.finance.talangan.decide');
 
@@ -54,4 +57,19 @@ Route::middleware(['admin'])->group(function () {
 
     Route::post('/settings/support-tickets/{id}/reply', [AdminDashboardController::class, 'replySupportTicket'])->name('admin.settings.tickets.reply');
     Route::post('/settings/whatsapp/restart', [AdminDashboardController::class, 'restartWhatsapp'])->name('admin.settings.wa.restart');
+
+    // MARBUN Delivery Governance & Operations: Presensi Driver, Laporan Periodik, Audit Log
+    Route::get('/attendance', [OwnerAndGovernanceController::class, 'attendance'])->name('admin.attendance');
+    Route::post('/attendance', [OwnerAndGovernanceController::class, 'storeAttendance'])->name('admin.attendance.store');
+    Route::post('/attendance/schedules', [OwnerAndGovernanceController::class, 'storeSchedule'])->name('admin.attendance.schedules.store');
+
+    Route::get('/reports', [OwnerAndGovernanceController::class, 'reports'])->name('admin.reports');
+    Route::get('/reports/export', [OwnerAndGovernanceController::class, 'exportReportsCsv'])->name('admin.reports.export');
+
+    Route::get('/audit-logs', [OwnerAndGovernanceController::class, 'auditLogs'])->name('admin.audit_logs');
+});
+
+Route::middleware(['owner'])->prefix('owner')->group(function () {
+    Route::get('/dashboard', [OwnerAndGovernanceController::class, 'ownerDashboard'])->name('owner.dashboard');
+    Route::post('/wallets/adjust', [OwnerAndGovernanceController::class, 'ownerManualWalletAdjust'])->name('owner.wallets.adjust');
 });

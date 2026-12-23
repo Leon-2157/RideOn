@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AiProvider;
 use App\Models\Driver;
+use App\Models\Mutasi;
 use App\Models\Order;
 use App\Models\PricingRule;
 use App\Models\Promotion;
@@ -338,6 +339,7 @@ class AdminDashboardController extends Controller
     {
         $driver = Driver::with('user')->findOrFail($id);
         if ($driver->user) {
+            $before = ['status' => $driver->user->status, 'is_online' => (bool) $driver->is_online];
             $next = $driver->user->status === 'SUSPENDED' ? 'ACTIVE' : 'SUSPENDED';
             $payload = ['status' => $next];
             if ($next === 'SUSPENDED') {
@@ -350,6 +352,14 @@ class AdminDashboardController extends Controller
                     $driver->update(['is_online' => 0]);
                 }
             }
+            OwnerAndGovernanceController::writeAudit(
+                'TOGGLE_DRIVER_STATUS',
+                'drivers',
+                $driver->id,
+                $before,
+                ['status' => $next, 'is_online' => (bool) $driver->fresh()->is_online],
+                'Perubahan status akun mitra driver'
+            );
         }
 
         return back()->with('status', 'Status akun driver berhasil diperbarui.');
@@ -420,11 +430,16 @@ class AdminDashboardController extends Controller
     {
         $tab = $request->query('tab', 'qris');
         $staticQris = SystemSetting::where('key', 'payg_static_qris')->value('value') ?? '';
+        $hasMutasis = \Illuminate\Support\Facades\Schema::hasTable('mutasis');
+        $mutasis = $hasMutasis ? Mutasi::with(['order', 'qrisTransaction'])->orderByDesc('created_at')->limit(60)->get() : collect([]);
+        $pendingQris = QrisTransaction::where('status', 'PENDING')->orderByDesc('created_at')->get();
 
         return view('admin.finance', [
             'activeTab' => $tab,
             'staticQris' => $staticQris,
             'qrisTransactions' => QrisTransaction::with(['user', 'order'])->orderByDesc('created_at')->limit(50)->get(),
+            'pendingQris' => $pendingQris,
+            'mutasis' => $mutasis,
             'withdrawals' => Withdrawal::with(['requester', 'wallet'])->orderByDesc('created_at')->limit(50)->get(),
             'talanganClaims' => TalanganClaim::with(['order', 'driver.user'])->orderByDesc('created_at')->limit(50)->get(),
             'walletTransactions' => WalletTransaction::with('wallet')->orderByDesc('created_at')->limit(60)->get(),
@@ -506,6 +521,8 @@ class AdminDashboardController extends Controller
                             'reference_type' => 'QRIS',
                             'reference_id' => $tx->reference_id,
                             'description' => 'Top-Up Saldo Driver via QRIS (Konfirmasi Admin)',
+                            'actor_user_id' => Auth::id(),
+                            'approved_by' => Auth::id(),
                             'created_at' => now(),
                         ]);
                     }
@@ -569,6 +586,8 @@ class AdminDashboardController extends Controller
                             'reference_type' => 'WITHDRAWAL',
                             'reference_id' => $lockedWd->id,
                             'description' => 'Pengembalian Saldo Penarikan Ditolak Admin',
+                            'actor_user_id' => $adminId,
+                            'approved_by' => $adminId,
                             'created_at' => now(),
                         ]);
                     }
@@ -581,6 +600,15 @@ class AdminDashboardController extends Controller
                 }
             });
         }
+
+        OwnerAndGovernanceController::writeAudit(
+            $action === 'approve' ? 'APPROVE_WITHDRAWAL' : 'REJECT_WITHDRAWAL',
+            'withdrawals',
+            $wd->id,
+            ['status' => 'PENDING', 'amount' => (int) $wd->amount],
+            ['status' => $action === 'approve' ? 'APPROVED' : 'REJECTED'],
+            $notes !== '' ? $notes : 'Keputusan penarikan saldo'
+        );
 
         return redirect()->route('admin.finance', ['tab' => 'withdrawals'])
             ->with('status', $action === 'approve' ? 'Penarikan saldo disetujui.' : 'Penarikan ditolak & saldo dikembalikan ke dompet.');
@@ -633,6 +661,8 @@ class AdminDashboardController extends Controller
                         'reference_type' => 'TALANGAN_CLAIM',
                         'reference_id' => $locked->id,
                         'description' => 'Penggantian Klaim Talangan Donasi Panti Asuhan',
+                        'actor_user_id' => $adminId,
+                        'approved_by' => $adminId,
                         'created_at' => now(),
                     ]);
                     $locked->update([
@@ -651,6 +681,15 @@ class AdminDashboardController extends Controller
             });
         }
 
+        OwnerAndGovernanceController::writeAudit(
+            'TALANGAN_' . strtoupper(str_replace('-', '_', $action)),
+            'talangan_claims',
+            $claim->id,
+            ['status' => $claim->status],
+            ['status' => $claim->fresh()?->status ?? $action],
+            $notes !== '' ? $notes : 'Keputusan klaim talangan'
+        );
+
         return redirect()->route('admin.finance', ['tab' => 'talangan'])
             ->with('status', 'Status klaim talangan berhasil diperbarui.');
     }
@@ -665,13 +704,34 @@ class AdminDashboardController extends Controller
         });
 
         $waSessionCount = DB::table('whatsapp_sessions')->count();
-        $waStatus = ['connected' => $waSessionCount > 0, 'qr' => null, 'session_keys' => $waSessionCount];
+        $waStatus = [
+            'connected' => $waSessionCount > 0,
+            'qr' => null,
+            'session_keys' => $waSessionCount,
+            'sandbox' => false,
+            'gateway_status' => null,
+            'user' => null,
+        ];
         $waRes = $backend->request('GET', '/wa/status', [], [
             'X-Gateway-Secret' => (string) config('services.rideon.wa_secret'),
         ]);
         if ($waRes && $waRes->successful()) {
-            $waStatus['connected'] = (bool) ($waRes->json('connected') ?? $waStatus['connected']);
+            $gatewayStatus = $waRes->json('status');
+            $paired = $waRes->json('paired');
+            $connected = $waRes->json('connected');
+            $waStatus['connected'] = $paired !== null
+                ? (bool) $paired
+                : ($connected !== null ? (bool) $connected : ($gatewayStatus === 'connected'));
             $waStatus['qr'] = $waRes->json('qr') ?? $waRes->json('qr_data_url') ?? null;
+            $waStatus['sandbox'] = (bool) ($waRes->json('sandbox') ?? false);
+            $waStatus['gateway_status'] = is_string($gatewayStatus) ? $gatewayStatus : null;
+            $waStatus['user'] = is_array($waRes->json('user')) ? $waRes->json('user') : null;
+        }
+
+        $ticketCategory = strtoupper(trim((string) $request->query('ticket_category', 'ALL')));
+        $ticketsQuery = SupportTicket::with(['driver.user', 'order'])->orderByDesc('created_at');
+        if (in_array($ticketCategory, ['KETERLAMBATAN', 'BARANG_TIDAK_SESUAI', 'SELISIH_BIAYA', 'LAYANAN_KURIR', 'AKUN_APLIKASI', 'LAINNYA'], true)) {
+            $ticketsQuery->where('category', $ticketCategory);
         }
 
         return view('admin.settings', [
@@ -679,7 +739,8 @@ class AdminDashboardController extends Controller
             'pricingRules' => PricingRule::orderBy('service_type')->get(),
             'promotions' => Promotion::orderByDesc('created_at')->get(),
             'aiProviders' => $providers,
-            'supportTickets' => SupportTicket::orderByDesc('created_at')->limit(50)->get(),
+            'supportTickets' => $ticketsQuery->limit(50)->get(),
+            'currentTicketCategory' => $ticketCategory,
             'waStatus' => $waStatus,
             'aiTestOutput' => session('ai_test_output'),
         ]);
@@ -699,6 +760,10 @@ class AdminDashboardController extends Controller
         ]);
 
         $rule = PricingRule::findOrFail($id);
+        $before = $rule->only([
+            'base_fare', 'base_distance_km', 'per_km_fare', 'min_fare',
+            'extra_stop_fee', 'platform_fee_fixed', 'driver_commission_pct', 'store_commission_pct',
+        ]);
         $payload = [
             'base_fare' => (int) $data['base_fare'],
             'base_distance_km' => (float) $data['base_distance_km'],
@@ -716,6 +781,15 @@ class AdminDashboardController extends Controller
         } else {
             $rule->update(array_merge($payload, ['updated_at' => now()]));
         }
+
+        OwnerAndGovernanceController::writeAudit(
+            'UPDATE_PRICING_RULE',
+            'pricing_rules',
+            $rule->id,
+            $before,
+            $payload,
+            "Perubahan tarif layanan {$rule->service_type}"
+        );
 
         return redirect()->route('admin.settings', ['tab' => 'tariffs'])
             ->with('status', "Tarif layanan {$rule->service_type} berhasil diperbarui.");
@@ -906,6 +980,15 @@ class AdminDashboardController extends Controller
                 'updated_at' => now(),
             ]);
         }
+
+        OwnerAndGovernanceController::writeAudit(
+            'REPLY_SUPPORT_TICKET',
+            'support_tickets',
+            $ticket->id,
+            ['status' => $ticket->status],
+            ['status' => $nextStatus, 'admin_reply' => $replyText],
+            'Tindak lanjut keluhan pelanggan'
+        );
 
         return redirect()->route('admin.settings', ['tab' => 'tickets'])
             ->with('status', "Balasan tiket CS berhasil dikirim & status diubah menjadi {$nextStatus}.");

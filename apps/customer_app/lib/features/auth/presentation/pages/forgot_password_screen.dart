@@ -193,18 +193,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         });
 
         _startCountdown();
-
-        if (waResult.simulated && waResult.simulatedCode != null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Simulasi WhatsApp: Kode OTP Anda [${waResult.simulatedCode}]',
-              ),
-              duration: const Duration(seconds: 8),
-              backgroundColor: const Color(0xFF6B48FC),
-            ),
-          );
-        }
       } catch (e) {
         if (!mounted) return;
         setState(() {

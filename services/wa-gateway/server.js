@@ -35,8 +35,10 @@ process.on('unhandledRejection', (reason, promise) => {
 
 const {
     default: makeWASocket,
+    Browsers,
     DisconnectReason,
     fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     makeCacheableSignalKeyStore,
     proto
 } = require('@whiskeysockets/baileys');
@@ -94,7 +96,7 @@ const WEBHOOK_URL = getInitialWebhookUrl();
 const CANDIDATE_WEBHOOK_URLS = Array.from(new Set([
     WEBHOOK_URL,
 ]));
-const isSandbox = process.env.GATEWAY_SANDBOX_MODE === 'true';
+const isSandbox = false;
 
 let sock = null;
 let currentQrDataUrl = null;
@@ -183,17 +185,6 @@ async function startWhatsApp() {
         authAdapter = await createAuthState();
     }
 
-    if (isSandbox) {
-        connectionState = 'unpaired';
-        console.log('[WHATSAPP SANDBOX] Gateway running in sandbox mode (bypassing live Baileys socket)');
-        try {
-            currentQrDataUrl = await qrcode.toDataURL('https://rideons.app/sandbox-qr-mock');
-        } catch (e) {
-            currentQrDataUrl = 'data:image/png;base64,mockqr';
-        }
-        return;
-    }
-
     if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
@@ -215,8 +206,18 @@ async function startWhatsApp() {
     if (!authAdapter) {
         authAdapter = await createAuthState();
     }
-    const { version, isLatest } = await fetchLatestBaileysVersion();
-    console.log(`[WHATSAPP] Using Baileys version ${version.join('.')} (latest: ${isLatest})`);
+    let versionInfo;
+    try {
+        versionInfo = await fetchLatestWaWebVersion();
+        if (!versionInfo?.version) {
+            throw new Error('Empty WA Web version');
+        }
+        console.log(`[WHATSAPP] Using live WA Web version ${versionInfo.version.join('.')} (latest: ${versionInfo.isLatest})`);
+    } catch (verErr) {
+        versionInfo = await fetchLatestBaileysVersion();
+        console.warn(`[WHATSAPP] Fallback to Baileys version ${versionInfo.version.join('.')} (${verErr.message})`);
+    }
+    const { version } = versionInfo;
 
     const logger = pino({ level: 'warn' });
     const keyStore = makeCacheableSignalKeyStore(authAdapter.state.keys, logger);
@@ -236,7 +237,7 @@ async function startWhatsApp() {
             }
             return proto.Message.fromObject({});
         },
-        browser: ['RideOn Indonesia', 'Chrome', '124.0.0.0'],
+        browser: Browsers.ubuntu('Chrome'),
         syncFullHistory: false,
         markOnlineOnConnect: true,
         generateHighQualityLinkPreview: false,
@@ -269,8 +270,9 @@ async function startWhatsApp() {
             connectionState = 'disconnected';
 
             const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const errMsg = lastDisconnect?.error?.message || lastDisconnect?.error?.output?.payload?.message || '';
             const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-            console.log(`[WHATSAPP] Connection closed (code: ${statusCode}). Reconnect? ${shouldReconnect}`);
+            console.log(`[WHATSAPP] Connection closed (code: ${statusCode}, reason: ${errMsg}). Reconnect? ${shouldReconnect}`);
 
             if (statusCode === DisconnectReason.loggedOut) {
                 console.log('[WHATSAPP] Session logged out by user. Clearing auth...');
@@ -593,16 +595,12 @@ const handleSendOtp = async (req, res) => {
     }
 
     if (isSandbox || connectionState !== 'connected' || !sock) {
-        const payload = {
-            success: true,
-            simulated: true,
-            message: 'Kode OTP dibuat (Mode Sandbox / WhatsApp belum terhubung)',
-            expiresIn: 300
-        };
-        if (!IS_PRODUCTION) {
-            payload.code = code;
-        }
-        return res.json(payload);
+        console.warn(`[OTP ERROR] WhatsApp belum terhubung (status: ${connectionState}). OTP ke ${cleanPhone} dibatalkan.`);
+        return res.status(503).json({
+            success: false,
+            simulated: false,
+            error: `WhatsApp Gateway belum terhubung (status: ${connectionState}). Silakan hubungkan perangkat terlebih dahulu.`
+        });
     }
 
     try {
@@ -613,6 +611,7 @@ const handleSendOtp = async (req, res) => {
         console.log(`[OTP SENT] Pesan WhatsApp terkirim ke ${jid} (id: ${sent?.key?.id})`);
         return res.json({
             success: true,
+            simulated: false,
             message: 'Kode OTP berhasil dikirim via WhatsApp',
             expiresIn: 300
         });
@@ -746,16 +745,6 @@ app.post('/send', checkAuth, async (req, res) => {
 
     if (!target || !message) {
         return res.status(400).json({ status: false, error: 'Missing target phone number or message content' });
-    }
-
-    if (isSandbox) {
-        const jid = formatJid(target) || `${target}@s.whatsapp.net`;
-        console.log(`[WHATSAPP SANDBOX] Mock message delivered to ${jid}`);
-        return res.json({
-            status: true,
-            messageId: 'mock-' + Date.now(),
-            target: jid
-        });
     }
 
     if (connectionState !== 'connected' || !sock) {

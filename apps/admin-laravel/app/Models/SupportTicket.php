@@ -21,4 +21,9 @@ class SupportTicket extends Model
     {
         return $this->belongsTo(Order::class, 'order_id', 'id');
     }
+
+    public function driver()
+    {
+        return $this->belongsTo(Driver::class, 'driver_id', 'id');
+    }
 }

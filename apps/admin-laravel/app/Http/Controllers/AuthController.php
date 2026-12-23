@@ -12,8 +12,14 @@ class AuthController extends Controller
 {
     public function showLogin()
     {
-        if (Auth::check() && strtoupper((string) Auth::user()->role) === 'ADMIN') {
-            return redirect()->route('admin.overview');
+        if (Auth::check()) {
+            $role = strtoupper((string) Auth::user()->role);
+            if ($role === 'OWNER') {
+                return redirect()->route('owner.dashboard');
+            }
+            if ($role === 'ADMIN') {
+                return redirect()->route('admin.overview');
+            }
         }
 
         return view('auth.login');
@@ -35,10 +41,10 @@ class AuthController extends Controller
             })
             ->first();
 
-        if (!$user || strtoupper((string) $user->role) !== 'ADMIN' || strtoupper((string) $user->status) !== 'ACTIVE') {
+        if (!$user || !in_array(strtoupper((string) $user->role), ['ADMIN', 'OWNER'], true) || strtoupper((string) $user->status) !== 'ACTIVE') {
             return back()
                 ->withInput($request->only('email'))
-                ->withErrors(['email' => 'Email/nomor telepon atau kata sandi Admin tidak sesuai.']);
+                ->withErrors(['email' => 'Email/nomor telepon atau kata sandi Admin/Owner tidak sesuai.']);
         }
 
         if (!Hash::check($password, (string) $user->password_hash)) {
@@ -60,7 +66,11 @@ class AuthController extends Controller
             session(['admin_jwt' => $backend->mintAdminJwt($user)]);
         }
 
-        return redirect()->intended(route('admin.overview'));
+        $defaultRoute = strtoupper((string) $user->role) === 'OWNER'
+            ? route('owner.dashboard')
+            : route('admin.overview');
+
+        return redirect()->intended($defaultRoute);
     }
 
     public function logout(Request $request)

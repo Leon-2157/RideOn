@@ -271,20 +271,31 @@ class _ClaimDonationScreenState extends State<ClaimDonationScreen> {
         widget.claimId != null &&
         widget.claimId!.isNotEmpty) {
       try {
-        var donationUrl = 'mock://donation.jpg';
-        if (_donationPhotoPath != null &&
-            File(_donationPhotoPath!).existsSync()) {
-          donationUrl = await DriverApiService().uploadDocument(
-            _donationPhotoPath!,
-            category: 'talangan_donation',
+        if (_donationPhotoPath == null ||
+            !File(_donationPhotoPath!).existsSync()) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Harap unggah foto bukti donasi terlebih dahulu.'),
+            ),
           );
+          return;
         }
+        final donationUrl = await DriverApiService().uploadDocument(
+          _donationPhotoPath!,
+          category: 'talangan_donation',
+        );
         await DriverApiService().submitTalanganDonation(
           claimId: widget.claimId!,
           orphanageName: widget.donationRecipient,
           donationPhotoUrl: donationUrl,
         );
-      } catch (_) {}
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal mengunggah bukti donasi: $e')),
+        );
+        return;
+      }
       if (!mounted) return;
     }
     showDialog(

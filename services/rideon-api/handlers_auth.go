@@ -308,8 +308,7 @@ func (s *Server) handleOTPSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	providerUsed := "simulated_local"
-	simulated := true
+	providerUsed := ""
 
 	if channel == "WHATSAPP" {
 		payload, _ := json.Marshal(map[string]any{
@@ -317,21 +316,31 @@ func (s *Server) handleOTPSend(w http.ResponseWriter, r *http.Request) {
 			"purpose":     strings.ToLower(purpose),
 			"code":        code,
 		})
-		client := &http.Client{Timeout: 5 * time.Second}
+		client := &http.Client{Timeout: 15 * time.Second}
 		waReq, reqErr := http.NewRequestWithContext(r.Context(), http.MethodPost, s.waGatewayURL+"/api/send-otp", bytes.NewReader(payload))
-		if reqErr == nil {
-			waReq.Header.Set("Content-Type", "application/json")
-			waReq.Header.Set("X-Gateway-Secret", s.waGatewaySecret)
-			if resp, dErr := client.Do(waReq); dErr == nil {
-				defer resp.Body.Close()
-				var waResp map[string]any
-				_ = json.NewDecoder(resp.Body).Decode(&waResp)
-				providerUsed = "wa-gateway"
-				if simVal, ok := waResp["simulated"].(bool); ok {
-					simulated = simVal
-				}
-			}
+		if reqErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": "Gagal menyiapkan permintaan OTP WhatsApp."})
+			return
 		}
+		waReq.Header.Set("Content-Type", "application/json")
+		waReq.Header.Set("X-Gateway-Secret", s.waGatewaySecret)
+		resp, dErr := client.Do(waReq)
+		if dErr != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"success": false, "error": "Tidak dapat menghubungi WhatsApp Gateway."})
+			return
+		}
+		defer resp.Body.Close()
+		var waResp map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&waResp)
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 || waResp["success"] == false {
+			errMsg := "Gagal mengirim kode OTP via WhatsApp."
+			if msg, ok := waResp["error"].(string); ok && strings.TrimSpace(msg) != "" {
+				errMsg = msg
+			}
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": errMsg})
+			return
+		}
+		providerUsed = "wa-gateway"
 	} else {
 		html := fmt.Sprintf(`<div style="font-family:sans-serif;max-width:480px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px;">
 			<h2 style="color:#6B48FC;margin-top:0;">RideOn Indonesia</h2>
@@ -339,9 +348,12 @@ func (s *Server) handleOTPSend(w http.ResponseWriter, r *http.Request) {
 			<div style="font-size:28px;font-weight:700;letter-spacing:4px;padding:12px 16px;background:#f5f3ff;color:#17152B;border-radius:8px;text-align:center;">%s</div>
 			<p style="font-size:12px;color:#6b7280;">Berlaku selama 5 menit. Jangan berikan kode ini kepada siapa pun.</p>
 		</div>`, purpose, code)
-		prov, _ := s.sendEmailMessage(target, "Kode Verifikasi OTP RideOn", html)
+		prov, sendErr := s.sendEmailMessage(target, "Kode Verifikasi OTP RideOn", html)
+		if sendErr != nil || prov == "" || prov == "simulated_local" {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": "Layanan pengiriman email OTP sedang tidak tersedia."})
+			return
+		}
 		providerUsed = prov
-		simulated = prov == "simulated_local"
 	}
 
 	resp := map[string]any{
@@ -350,11 +362,8 @@ func (s *Server) handleOTPSend(w http.ResponseWriter, r *http.Request) {
 		"channel":       channel,
 		"purpose":       purpose,
 		"provider_used": providerUsed,
-		"simulated":     simulated,
+		"simulated":     false,
 		"expires_at":    expiresAt.Format(time.RFC3339),
-	}
-	if simulated && s.appEnv != "production" {
-		resp["simulated_code"] = code
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

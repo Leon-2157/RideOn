@@ -290,6 +290,8 @@ return new class extends Migration
                 $table->string('reference_type', 64)->nullable();
                 $table->string('reference_id', 64)->nullable();
                 $table->string('description', 255);
+                $table->string('actor_user_id', 36)->nullable();
+                $table->string('approved_by', 36)->nullable();
                 $table->timestamp('created_at')->useCurrent();
             });
         }
@@ -318,7 +320,9 @@ return new class extends Migration
                 $table->string('id', 36)->primary();
                 $table->string('user_id', 36)->nullable();
                 $table->string('order_id', 36)->nullable();
+                $table->string('driver_id', 36)->nullable();
                 $table->string('channel', 32)->default('IN_APP');
+                $table->string('category', 64)->default('LAINNYA');
                 $table->string('sender_contact', 191);
                 $table->string('subject', 255);
                 $table->text('body');
@@ -355,11 +359,60 @@ return new class extends Migration
                 $table->timestamp('created_at')->useCurrent();
             });
         }
+
+        if (!Schema::hasTable('driver_schedules')) {
+            Schema::create('driver_schedules', function (Blueprint $table) {
+                $table->string('id', 36)->primary();
+                $table->string('driver_id', 36);
+                $table->unsignedTinyInteger('day_of_week');
+                $table->string('shift_name', 64)->default('Reguler');
+                $table->string('start_time', 8)->default('08:00');
+                $table->string('end_time', 8)->default('21:00');
+                $table->boolean('is_active')->default(true);
+                $table->timestamps();
+                $table->unique(['driver_id', 'day_of_week']);
+            });
+        }
+
+        if (!Schema::hasTable('driver_attendance_logs')) {
+            Schema::create('driver_attendance_logs', function (Blueprint $table) {
+                $table->string('id', 36)->primary();
+                $table->string('driver_id', 36);
+                $table->date('attendance_date');
+                $table->timestamp('online_at')->useCurrent();
+                $table->timestamp('offline_at')->nullable();
+                $table->integer('duration_minutes')->default(0);
+                $table->string('status', 32)->default('HADIR');
+                $table->string('notes', 255)->nullable();
+                $table->string('recorded_by', 36)->nullable();
+                $table->timestamps();
+            });
+        }
+
+        if (!Schema::hasTable('audit_logs')) {
+            Schema::create('audit_logs', function (Blueprint $table) {
+                $table->string('id', 36)->primary();
+                $table->string('actor_user_id', 36)->nullable();
+                $table->string('actor_role', 32);
+                $table->string('actor_name', 191);
+                $table->string('action', 64);
+                $table->string('entity_type', 64);
+                $table->string('entity_id', 64);
+                $table->text('before_json')->nullable();
+                $table->text('after_json')->nullable();
+                $table->text('reason')->nullable();
+                $table->string('evidence_url', 512)->nullable();
+                $table->timestamp('created_at')->useCurrent();
+            });
+        }
     }
 
     public function down(): void
     {
         foreach ([
+            'audit_logs',
+            'driver_attendance_logs',
+            'driver_schedules',
             'order_messages',
             'user_addresses',
             'support_tickets',

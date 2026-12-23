@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\AiProvider;
+use App\Models\AuditLog;
 use App\Models\Driver;
+use App\Models\DriverAttendanceLog;
+use App\Models\DriverSchedule;
 use App\Models\Order;
 use App\Models\PricingRule;
 use App\Models\Promotion;
@@ -14,6 +17,7 @@ use App\Models\SupportTicket;
 use App\Models\TalanganClaim;
 use App\Models\User;
 use App\Models\Wallet;
+use App\Models\WalletTransaction;
 use App\Models\Withdrawal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -308,5 +312,137 @@ class AdminDashboardTest extends TestCase
 
         $this->assertEquals('RESOLVED', $ticket->fresh()->status);
         $this->assertEquals('Sudah kami verifikasi lunas ya kak.', $ticket->fresh()->admin_reply);
+    }
+
+    public function test_marbun_owner_dashboard_attendance_reports_audit_logs_and_ticket_categories(): void
+    {
+        $admin = $this->seedAdmin();
+        $owner = User::where('email', 'owner@rideons.app')->firstOrFail();
+
+        // 1. Owner logs in and is redirected to Owner Dashboard; Admin is blocked (403)
+        $this->post('/login', [
+            'email' => 'owner@rideons.app',
+            'password' => 'RideOnOwner2026!',
+        ])->assertRedirect('/owner/dashboard');
+
+        $this->actingAs($admin)->get('/owner/dashboard')->assertStatus(403);
+        $this->actingAs($owner)->get('/owner/dashboard')->assertStatus(200)->assertSee('Dashboard Eksekutif Owner');
+
+        // Seed a driver, wallet, and completed order
+        $drvUser = User::create([
+            'id' => (string) Str::uuid(),
+            'email' => 'kurir.marbun@rideons.app',
+            'phone' => '+6285200011122',
+            'name' => 'Kurir Marbun',
+            'role' => 'DRIVER',
+            'status' => 'ACTIVE',
+        ]);
+        $driver = Driver::create([
+            'id' => (string) Str::uuid(),
+            'user_id' => $drvUser->id,
+            'vehicle_type' => 'MOTOR',
+            'vehicle_brand' => 'Honda Beat',
+            'vehicle_plate' => 'BL 9999 MB',
+            'is_online' => true,
+        ]);
+        $wallet = Wallet::create([
+            'id' => (string) Str::uuid(),
+            'owner_type' => 'DRIVER',
+            'owner_id' => $driver->id,
+            'balance' => 10000,
+            'updated_at' => now(),
+        ]);
+        $cust = User::create([
+            'id' => (string) Str::uuid(),
+            'email' => 'cust.marbun@rideons.app',
+            'name' => 'Pelanggan Marbun',
+            'role' => 'CUSTOMER',
+            'status' => 'ACTIVE',
+        ]);
+        Order::create([
+            'id' => (string) Str::uuid(),
+            'order_code' => 'ORD-MRB-001',
+            'service_type' => 'FLEX_SEND',
+            'customer_id' => $cust->id,
+            'driver_id' => $driver->id,
+            'status' => 'COMPLETED',
+            'payment_method' => 'CASH',
+            'payment_status' => 'PAID',
+            'pickup_address' => 'Toko Batuphat',
+            'pickup_lat' => 5.2039,
+            'pickup_lng' => 97.0642,
+            'dropoff_address' => 'Muara Satu',
+            'dropoff_lat' => 5.2050,
+            'dropoff_lng' => 97.0650,
+            'delivery_fee' => 10000,
+            'talangan_actual_amount' => 50000,
+            'platform_commission_driver' => 500,
+            'total_customer_pay' => 60000,
+        ]);
+
+        // 2. Attendance schedule & manual attendance logging + Audit Log
+        $this->actingAs($admin)->post('/attendance/schedules', [
+            'driver_id' => $driver->id,
+            'day_of_week' => 1,
+            'shift_name' => 'Piket Pagi',
+            'start_time' => '08:00',
+            'end_time' => '17:00',
+        ])->assertRedirect(route('admin.attendance'));
+        $this->assertEquals(1, DriverSchedule::where('driver_id', $driver->id)->count());
+
+        $this->actingAs($admin)->post('/attendance', [
+            'driver_id' => $driver->id,
+            'attendance_date' => now()->toDateString(),
+            'online_time' => '08:05',
+            'offline_time' => '17:05',
+            'status' => 'HADIR',
+            'notes' => 'Piket lengkap',
+            'reason' => 'Rekap presensi shift pagi',
+        ])->assertRedirect();
+        $this->assertEquals(540, DriverAttendanceLog::where('driver_id', $driver->id)->value('duration_minutes'));
+        $this->actingAs($admin)->get('/attendance')->assertStatus(200)->assertSee('Kurir Marbun');
+
+        // 3. Periodic reports & CSV export
+        $this->actingAs($admin)->get('/reports?period=monthly')->assertStatus(200)->assertSee('Kurir Marbun');
+        $csvRes = $this->actingAs($admin)->get('/reports/export?period=monthly');
+        $csvRes->assertStatus(200);
+        $this->assertStringContainsString('Kurir Marbun', $csvRes->getContent());
+
+        // 4. Owner-only manual wallet adjustment + wallet_transactions actor/approver + audit_logs
+        $this->actingAs($admin)->post('/owner/wallets/adjust', [
+            'driver_id' => $driver->id,
+            'amount' => 5000,
+            'reason' => 'Harus ditolak karena bukan Owner',
+        ])->assertStatus(403);
+
+        $this->actingAs($owner)->post('/owner/wallets/adjust', [
+            'driver_id' => $driver->id,
+            'amount' => 5000,
+            'reason' => 'Rekonsiliasi selisih kas tunai',
+        ])->assertRedirect(route('owner.dashboard'));
+
+        $this->assertEquals(15000, $wallet->fresh()->balance);
+        $wtx = WalletTransaction::where('wallet_id', $wallet->id)->where('tx_type', 'MANUAL_ADJUST')->firstOrFail();
+        $this->assertEquals($owner->id, $wtx->actor_user_id);
+        $this->assertEquals($owner->id, $wtx->approved_by);
+        $this->assertTrue(AuditLog::where('action', 'MANUAL_WALLET_ADJUST')->exists());
+        $this->actingAs($owner)->get('/audit-logs')->assertStatus(200)->assertSee('MANUAL_WALLET_ADJUST');
+
+        // 5. Support ticket category filter
+        SupportTicket::create([
+            'id' => (string) Str::uuid(),
+            'driver_id' => $driver->id,
+            'channel' => 'WHATSAPP',
+            'category' => 'SELISIH_BIAYA',
+            'sender_contact' => '6285299990000',
+            'subject' => 'Selisih nota belanja',
+            'body' => 'Nominal talangan berbeda Rp 2.000',
+            'status' => 'OPEN',
+        ]);
+        $this->actingAs($admin)
+            ->get('/settings?tab=tickets&ticket_category=SELISIH_BIAYA')
+            ->assertStatus(200)
+            ->assertSee('SELISIH_BIAYA')
+            ->assertSee('Selisih nota belanja');
     }
 }

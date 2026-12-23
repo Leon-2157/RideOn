@@ -26,6 +26,21 @@ class DatabaseSeeder extends Seeder
             ]);
         }
 
+        $ownerId = '00000000-0000-4000-8000-000000000002';
+        if (!DB::table('users')->where('email', 'owner@rideons.app')->exists()) {
+            DB::table('users')->insert([
+                'id' => $ownerId,
+                'email' => 'owner@rideons.app',
+                'phone' => '+628116700002',
+                'password_hash' => Hash::make('RideOnOwner2026!'),
+                'name' => 'Reza Suhendri (Owner)',
+                'role' => 'OWNER',
+                'status' => 'ACTIVE',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
         $rules = [
             ['RIDE_MOTOR', 8000, 2.00, 2500, 8000, 0, 5.00, 5.00, 2000],
             ['RIDE_MOBIL', 15000, 2.00, 4000, 15000, 0, 5.00, 5.00, 3000],
