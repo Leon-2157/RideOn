@@ -85,8 +85,8 @@ class RideOnApp extends StatelessWidget {
         builder: (context) {
           return SplashScreen(
             onAnimationComplete: () {
-              final bool isLoggedIn =
-                  CustomerApiService().hasSession || _hasFirebaseUser();
+              final bool isLoggedIn = CustomerApiService().hasSession ||
+                  (CustomerApiService.enableLocalFallback && _hasFirebaseUser());
               final Widget targetScreen =
                   isLoggedIn ? const MainScreen() : const LoginScreen();
 

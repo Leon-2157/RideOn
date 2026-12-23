@@ -179,6 +179,7 @@ class _FlexSendScreenState extends State<FlexSendScreen>
     _searchTimer?.cancel();
     _pollTimer?.cancel();
     _rtdbSub?.cancel();
+    _rtdbDriverSub?.cancel();
     _radarController.dispose();
     super.dispose();
   }

@@ -55,7 +55,12 @@ class AlamatEmailLogic {
     }
 
     final api = CustomerApiService();
-    if (!api.hasSession) {
+    if (api.hasSession) {
+      final verified = await api.verifyPassword(password);
+      if (!verified) {
+        throw 'Kata sandi akun yang Anda masukkan salah.';
+      }
+    } else {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) {
         throw 'Sesi login tidak aktif. Silakan masuk kembali.';
