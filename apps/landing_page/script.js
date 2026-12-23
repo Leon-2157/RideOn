@@ -500,32 +500,53 @@
 
   let downloadTimer = null;
 
+  const apkDownloadMap = {
+    'RideOn Customer': '/downloads/rideon-customer.apk',
+    'RideOn Driver': '/downloads/rideon-driver.apk',
+    'RideOn Toko': '/downloads/rideon-toko.apk'
+  };
+
+  function triggerRealApkDownload(url, filename) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', filename);
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
   function openDownloadModal(app, version, size) {
     if (!downloadModal) return;
     if (downloadTimer) window.clearInterval(downloadTimer);
 
+    const downloadUrl = apkDownloadMap[app] || '/downloads/rideon-customer.apk';
+    const filename = downloadUrl.split('/').pop() || 'rideon.apk';
+
     downloadModalVersion.textContent = `${version} · Android APK`;
     downloadModalTitle.textContent = `Mengunduh ${app}`;
-    downloadModalDesc.textContent = `Menyiapkan paket instalasi resmi berukuran ${size}...`;
+    downloadModalDesc.textContent = `Memulai unduhan paket instalasi resmi (${size})...`;
     downloadSizeText.textContent = size;
     downloadProgressBar.style.width = '0%';
     downloadProgressText.textContent = '0%';
     doneDownloadBtn.disabled = true;
     downloadModal.hidden = false;
 
+    triggerRealApkDownload(downloadUrl, filename);
+
     let pct = 0;
     downloadTimer = window.setInterval(() => {
-      pct += Math.floor(Math.random() * 14) + 8;
+      pct += Math.floor(Math.random() * 18) + 15;
       if (pct >= 100) {
         pct = 100;
         window.clearInterval(downloadTimer);
         downloadTimer = null;
-        downloadModalDesc.textContent = `${app} (${version}) siap dipasang di perangkat Android Anda.`;
+        downloadModalDesc.textContent = `Unduhan ${app} (${version}) telah dimulai di browser Anda. Buka file APK dari folder Download untuk memasang.`;
         doneDownloadBtn.disabled = false;
       }
       downloadProgressBar.style.width = `${pct}%`;
       downloadProgressText.textContent = `${pct}%`;
-    }, 180);
+    }, 150);
   }
 
   function closeDownload() {

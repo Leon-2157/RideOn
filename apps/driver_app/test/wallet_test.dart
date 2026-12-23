@@ -158,7 +158,7 @@ void main() {
 
       // Dialog Sukses muncul
       expect(find.text('Pengajuan Tarik Saldo Berhasil!'), findsOneWidget);
-      expect(find.text('#99401'), findsOneWidget);
+      expect(find.textContaining('#WD-'), findsOneWidget);
       expect(find.text('Selesai'), findsOneWidget);
 
       // Tekan selesai untuk kembali ke WalletScreen

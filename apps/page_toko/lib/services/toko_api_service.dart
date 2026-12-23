@@ -527,6 +527,17 @@ class TokoApiService {
     _decodeOrThrow(res);
   }
 
+  Future<void> updateOrderStatus(String orderId, String status) async {
+    final res = await _requestWithFallback(
+      (base, headers) => _client.post(
+        Uri.parse('$base/v1/orders/$orderId/status'),
+        headers: headers,
+        body: jsonEncode({'status': status}),
+      ),
+    );
+    _decodeOrThrow(res);
+  }
+
   Future<StoreWalletModel> getStoreWallet(String storeId) async {
     final res = await _requestWithFallback(
       (base, headers) => _client.get(Uri.parse('$base/v1/wallets/STORE/$storeId'), headers: headers),

@@ -1005,10 +1005,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       return SizedBox(
         width: double.infinity,
         child: ElevatedButton.icon(
-          onPressed: () {
+          onPressed: () async {
+            final messenger = ScaffoldMessenger.of(context);
+            final nav = Navigator.of(context);
+            if (TokoApiService().hasSession) {
+              try {
+                await TokoApiService().updateOrderStatus(orderId, 'READY_FOR_PICKUP');
+              } catch (e) {
+                if (context.mounted) {
+                  messenger.showSnackBar(SnackBar(content: Text('Gagal update status: $e')));
+                }
+                return;
+              }
+            }
             TokoState.completeOrder(orderId);
-            Navigator.pop(context);
-            ScaffoldMessenger.of(context).showSnackBar(
+            nav.pop();
+            messenger.showSnackBar(
               SnackBar(content: Text('Pesanan $orderId selesai diserahkan ke kurir')),
             );
           },

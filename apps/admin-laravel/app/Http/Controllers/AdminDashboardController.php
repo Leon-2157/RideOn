@@ -339,9 +339,16 @@ class AdminDashboardController extends Controller
         $driver = Driver::with('user')->findOrFail($id);
         if ($driver->user) {
             $next = $driver->user->status === 'SUSPENDED' ? 'ACTIVE' : 'SUSPENDED';
-            $driver->user->update(['status' => $next]);
+            $payload = ['status' => $next];
             if ($next === 'SUSPENDED') {
-                $driver->update(['is_online' => 0]);
+                $payload['is_online'] = false;
+            }
+            $remote = $this->backend->patch("/v1/admin/drivers/{$id}", $payload);
+            if ($remote === null) {
+                $driver->user->update(['status' => $next]);
+                if ($next === 'SUSPENDED') {
+                    $driver->update(['is_online' => 0]);
+                }
             }
         }
 
@@ -375,7 +382,11 @@ class AdminDashboardController extends Controller
     public function toggleStoreStatus(string $id)
     {
         $store = Store::findOrFail($id);
-        $store->update(['is_open' => !$store->is_open]);
+        $nextOpen = !$store->is_open;
+        $remote = $this->backend->patch("/v1/admin/stores/{$id}", ['is_open' => $nextOpen]);
+        if ($remote === null) {
+            $store->update(['is_open' => $nextOpen]);
+        }
 
         return back()->with('status', "Status operasional {$store->store_name} diperbarui.");
     }

@@ -88,18 +88,20 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
           amount: _amount,
           onPinSubmitted: () async {
             Navigator.of(dialogCtx).pop(); // Tutup dialog PIN
+            String? txRef;
             if (DriverApiService().hasSession) {
               final driverId = await DriverApiService().getSavedDriverId();
               final parsed = int.tryParse(_amount) ?? 0;
               if (driverId != null && driverId.isNotEmpty && parsed > 0) {
                 try {
-                  await DriverApiService().requestWithdrawal(
+                  final res = await DriverApiService().requestWithdrawal(
                     driverId: driverId,
                     amount: parsed,
                     bankName: widget.bankName,
                     bankAccountNumber: widget.accountNumber,
                     bankAccountHolder: widget.bankAccountHolder,
                   );
+                  txRef = (res['id'] ?? res['withdrawal_id'] ?? '').toString();
                 } on ApiException catch (e) {
                   if (!mounted) return;
                   messenger.showSnackBar(SnackBar(content: Text(e.message)));
@@ -114,15 +116,23 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
               }
             }
             if (!mounted) return;
-            _showSuccessDialog();
+            _showSuccessDialog(transactionId: txRef);
           },
         );
       },
     );
   }
 
-  void _showSuccessDialog() {
+  void _showSuccessDialog({String? transactionId}) {
     final transferTotal = _formatCurrency(_amount);
+    final bankLabel = '${widget.bankName} ${widget.accountNumber}'.trim();
+    final txLabel = (transactionId != null && transactionId.isNotEmpty)
+        ? '#${transactionId.length > 8 ? transactionId.substring(0, 8) : transactionId}'
+        : '#WD-${DateTime.now().millisecondsSinceEpoch % 100000}';
+    final now = DateTime.now();
+    final timeLabel =
+        '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year} '
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')} WIB';
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -168,7 +178,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Dana Rp $transferTotal sedang dikirimkan ke rekening BSI 8820192834. Mohon cek mutasi rekening Anda.',
+                  'Dana Rp $transferTotal sedang dikirimkan ke rekening $bankLabel. Mohon cek mutasi rekening Anda.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 13,
@@ -187,9 +197,9 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                   ),
                   child: Column(
                     children: [
-                      _buildSummaryRow('ID Transaksi', '#99401'),
+                      _buildSummaryRow('ID Transaksi', txLabel),
                       const SizedBox(height: 8),
-                      _buildSummaryRow('Tanggal & Jam', '5 Okt 2026 13:02 WIB'),
+                      _buildSummaryRow('Tanggal & Jam', timeLabel),
                       const SizedBox(height: 8),
                       _buildSummaryRow(
                         'Total Ditransfer',
