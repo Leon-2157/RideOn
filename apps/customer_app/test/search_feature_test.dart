@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
 import 'package:rideon/features/flexfood/data/flexfood_catalog.dart';
 import 'package:rideon/features/flexfood/presentation/modules/food_grid/food_grid_view.dart';
@@ -96,6 +97,14 @@ void main() {
   });
 
   group('Beranda HomeSearchBar & GlobalSearchScreen Tests', () {
+    late bool prevFallback;
+    setUp(() {
+      prevFallback = CustomerApiService.enableLocalFallback;
+      CustomerApiService.enableLocalFallback = true;
+    });
+    tearDown(() {
+      CustomerApiService.enableLocalFallback = prevFallback;
+    });
     testWidgets('Tapping HomeSearchBar opens GlobalSearchScreen cleanly',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
@@ -191,6 +200,14 @@ void main() {
   });
 
   group('FlexFood Catalog & FoodGridView Live Search Tests', () {
+    late bool prevFallback;
+    setUp(() {
+      prevFallback = CustomerApiService.enableLocalFallback;
+      CustomerApiService.enableLocalFallback = true;
+    });
+    tearDown(() {
+      CustomerApiService.enableLocalFallback = prevFallback;
+    });
     test('FlexFoodCatalog filters foods and restaurants by query and category', () {
       final allFoods = FlexFoodCatalog.createAllFoodItems();
       final pempek = FlexFoodCatalog.filterFoods(allFoods, query: 'pempek');

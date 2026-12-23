@@ -117,29 +117,9 @@ class _FoodGridViewState extends State<FoodGridView> {
       final stores = await api.getStores();
       final promos =
           await api.getPromotions().catchError((_) => <PromotionItem>[]);
-      final userPos = await OsmNominatimService.tryGetKnownUserPosition();
 
-      String formatStoreDistance(double lat, double lng) {
-        if (userPos == null || (lat == 0 && lng == 0)) return '';
-        final meters = const Distance().as(
-          LengthUnit.Meter,
-          userPos,
-          LatLng(lat, lng),
-        );
-        if (meters < 1000) return '${meters.round()} m';
-        return '${(meters / 1000).toStringAsFixed(1)} km';
-      }
-
-      String formatStoreDuration(double lat, double lng) {
-        if (userPos == null || (lat == 0 && lng == 0)) return '';
-        final km = const Distance().as(
-          LengthUnit.Kilometer,
-          userPos,
-          LatLng(lat, lng),
-        );
-        final mins = (km * 3 + 5).round().clamp(5, 60);
-        return '$mins mnt';
-      }
+      String formatStoreDistance(double lat, double lng) => '';
+      String formatStoreDuration(double lat, double lng) => '';
 
       try {
         final favs = await api.getFavorites();

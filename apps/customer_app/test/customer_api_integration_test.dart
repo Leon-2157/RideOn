@@ -299,7 +299,7 @@ void main() {
           return http.Response(
             jsonEncode({
               'token': 'tok-qris',
-              'user': {'id': 'u1', 'name': 'Cut', 'email': 'c@r.app', 'phone': '628'},
+              'user': {'id': 'u1', 'name': 'Cut', 'email': 'c@r.app', 'phone': '628', 'has_password': true},
             }),
             200,
           );
@@ -382,7 +382,7 @@ void main() {
       expect(createdOrderId, 'ord-qris-1');
       expect(find.text('Base: Rp 35000 • Kode Unik: +123'), findsOneWidget);
       expect(find.text('Transfer Tepat: Rp 35123'), findsOneWidget);
-      expect(find.byKey(const ValueKey('btn_copy_qris_payload')), findsOneWidget);
+      expect(find.text('Ref: PAYG-01'), findsOneWidget);
       expect(find.byKey(const ValueKey('btn_check_qris_status')), findsOneWidget);
 
       statusPaid = true;
@@ -414,6 +414,10 @@ void main() {
     });
 
     testWidgets('BerandaScreen wisata tap navigates to FlexRideScreen', (tester) async {
+      final prevFallback = CustomerApiService.enableLocalFallback;
+      CustomerApiService.enableLocalFallback = true;
+      addTearDown(() => CustomerApiService.enableLocalFallback = prevFallback);
+
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.5;
       addTearDown(tester.view.resetPhysicalSize);
@@ -432,6 +436,9 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.tap(find.text('Gunung Rinjani'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('btn_order_flexride_wisata')));
       await tester.pumpAndSettle();
 
       expect(find.byType(FlexRideScreen), findsOneWidget);
