@@ -890,6 +890,40 @@ func (s *Server) handleAuthPassword(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "updated": true})
 }
 
+func (s *Server) handleVerifyPassword(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
+		return
+	}
+	claims, err := s.extractClaims(r)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": err.Error()})
+		return
+	}
+	var body struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
+		return
+	}
+	var existingHash sql.NullString
+	err = s.db.QueryRowContext(r.Context(), `SELECT password_hash FROM users WHERE id = ? LIMIT 1`, claims.UserID).Scan(&existingHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "user not found"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if !existingHash.Valid || strings.TrimSpace(existingHash.String) == "" || !auth.CheckPassword(existingHash.String, body.Password) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"verified": false, "error": "Kata sandi tidak sesuai"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"verified": true})
+}
+
 func (s *Server) handleAuthAddresses(w http.ResponseWriter, r *http.Request) {
 	claims, err := s.extractClaims(r)
 	if err != nil {

@@ -334,7 +334,7 @@ class AdminDashboardController extends Controller
         ]);
     }
 
-    public function toggleDriverStatus(string $id)
+    public function toggleDriverStatus(string $id, RideOnBackendService $backend)
     {
         $driver = Driver::with('user')->findOrFail($id);
         if ($driver->user) {
@@ -343,8 +343,8 @@ class AdminDashboardController extends Controller
             if ($next === 'SUSPENDED') {
                 $payload['is_online'] = false;
             }
-            $remote = $this->backend->patch("/v1/admin/drivers/{$id}", $payload);
-            if ($remote === null) {
+            $remote = $backend->request('PATCH', "/v1/admin/drivers/{$id}", $payload);
+            if (!$remote || !$remote->successful()) {
                 $driver->user->update(['status' => $next]);
                 if ($next === 'SUSPENDED') {
                     $driver->update(['is_online' => 0]);
@@ -379,12 +379,12 @@ class AdminDashboardController extends Controller
         ]);
     }
 
-    public function toggleStoreStatus(string $id)
+    public function toggleStoreStatus(string $id, RideOnBackendService $backend)
     {
         $store = Store::findOrFail($id);
         $nextOpen = !$store->is_open;
-        $remote = $this->backend->patch("/v1/admin/stores/{$id}", ['is_open' => $nextOpen]);
-        if ($remote === null) {
+        $remote = $backend->request('PATCH', "/v1/admin/stores/{$id}", ['is_open' => $nextOpen]);
+        if (!$remote || !$remote->successful()) {
             $store->update(['is_open' => $nextOpen]);
         }
 

@@ -41,6 +41,9 @@ class AuthService {
     return clean;
   }
 
+  /// Token ID Google terbaru hasil `signInWithGoogle()` untuk verifikasi backend.
+  String? lastGoogleIdToken;
+
   /// Sign In dengan Google
   Future<UserCredential?> signInWithGoogle() async {
     try {
@@ -51,6 +54,7 @@ class AuthService {
 
       final GoogleSignInAuthentication googleAuth =
           await googleUser.authentication;
+      lastGoogleIdToken = googleAuth.idToken;
 
       final AuthCredential credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,

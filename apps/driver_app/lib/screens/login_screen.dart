@@ -62,7 +62,8 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleGoogleLogin() async {
-    if (_isLoading || _hasLoginError) {
+    if (_isLoading) return;
+    if (_hasLoginError) {
       setState(() {
         _hasLoginError = false;
       });
@@ -74,7 +75,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
     setState(() => _isLoading = true);
     try {
-      final cred = await DriverService().signInWithGoogle();
+      final driverSvc = widget.driverService ?? DriverService();
+      final cred = await driverSvc.signInWithGoogle();
       final fbUser = cred?.user;
       if (fbUser == null || (fbUser.email ?? '').isEmpty) {
         if (!mounted) return;
@@ -88,22 +90,42 @@ class _LoginScreenState extends State<LoginScreen> {
       final result = await DriverApiService().loginWithGoogle(
         email: fbUser.email!,
         googleUid: fbUser.uid,
+        idToken: driverSvc.lastGoogleIdToken,
         name: fbUser.displayName,
         avatarUrl: fbUser.photoURL,
       );
-      await DriverPushService.instance.initAndRegister();
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      if (result.user.status != 'ACTIVE') {
+      if (result.user.role.toUpperCase() != 'DRIVER') {
+        await DriverApiService().logout();
+        if (!mounted) return;
         setState(() {
+          _isLoading = false;
           _hasLoginError = true;
-          _errorMessage = 'Akun mitra (${result.user.status}) menunggu verifikasi Admin.';
+          _errorMessage =
+              'Akun ini bukan akun Mitra Driver (${result.user.role}).';
         });
         return;
       }
+      if (result.user.status != 'ACTIVE') {
+        await DriverApiService().logout();
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _hasLoginError = true;
+          _errorMessage =
+              'Akun mitra (${result.user.status}) menunggu verifikasi Admin.';
+        });
+        return;
+      }
+      unawaited(DriverPushService.instance.initAndRegister());
+      if (!mounted) return;
+      setState(() => _isLoading = false);
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (context) => const RadarScreen(
+          builder: (context) => RadarScreen(
+            driverName: result.user.name,
+            plateNumber: result.user.driver?.vehiclePlate ?? '',
+            driverId: result.user.driver?.id,
+            userStatus: result.user.status,
             initialIsOnline: false,
             initialOrderState: RadarOrderState.dashboard,
           ),

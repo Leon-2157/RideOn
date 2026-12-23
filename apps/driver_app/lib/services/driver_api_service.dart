@@ -262,7 +262,9 @@ class DriverApiService {
           _resolvedBaseUrl = base;
           if (res.statusCode == 401 &&
               !path.startsWith('/v1/auth/login') &&
-              !path.startsWith('/v1/auth/register')) {
+              !path.startsWith('/v1/auth/register') &&
+              !path.startsWith('/v1/auth/password') &&
+              !path.startsWith('/v1/auth/verify-password')) {
             await logout();
           }
           return _decodeJson(res);

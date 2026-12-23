@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
+import '../../services/driver_api_service.dart';
 import '../../services/driver_service.dart';
 import '../../services/theme_service.dart';
 import '../login_screen.dart';
@@ -75,6 +76,16 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       context,
       onConfirm: () async {
         try {
+          final api = DriverApiService();
+          if (api.hasSession) {
+            final drvId = api.cachedDriverId;
+            if (drvId != null && drvId.isNotEmpty) {
+              try {
+                await api.updateDriverStatus(drvId, isOnline: false);
+              } catch (_) {}
+            }
+            await api.logout();
+          }
           await _driverService.signOut();
         } catch (_) {
           // Abaikan error saat testing atau offline

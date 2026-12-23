@@ -1008,20 +1008,27 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           onPressed: () async {
             final messenger = ScaffoldMessenger.of(context);
             final nav = Navigator.of(context);
-            if (TokoApiService().hasSession) {
+            final apiId = widget.order['apiId'] as String?;
+            final isLiveOrder =
+                TokoApiService().hasSession && apiId != null && apiId.isNotEmpty;
+            if (isLiveOrder) {
               try {
-                await TokoApiService().updateOrderStatus(orderId, 'READY_FOR_PICKUP');
+                await TokoApiService()
+                    .updateOrderStatus(apiId, 'SEARCHING_DRIVER');
               } catch (e) {
                 if (context.mounted) {
-                  messenger.showSnackBar(SnackBar(content: Text('Gagal update status: $e')));
+                  messenger.showSnackBar(
+                      SnackBar(content: Text('Gagal update status: $e')));
                 }
                 return;
               }
+            } else {
+              TokoState.completeOrder(orderId);
             }
-            TokoState.completeOrder(orderId);
             nav.pop();
             messenger.showSnackBar(
-              SnackBar(content: Text('Pesanan $orderId selesai diserahkan ke kurir')),
+              SnackBar(
+                  content: Text('Pesanan $orderId selesai diserahkan ke kurir')),
             );
           },
           icon: const Icon(Icons.check_circle_outline_rounded, size: 20),

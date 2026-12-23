@@ -107,7 +107,8 @@ class OrderModel {
       dropoffLat: (j['dropoff_lat'] as num?)?.toDouble() ?? 0.0,
       dropoffLng: (j['dropoff_lng'] as num?)?.toDouble() ?? 0.0,
       storeName: (j['store_name'] ?? store?['name'] ?? '').toString(),
-      subtotal: (j['subtotal_items'] as num?)?.toInt() ??
+      subtotal: (j['items_subtotal'] as num?)?.toInt() ??
+          (j['subtotal_items'] as num?)?.toInt() ??
           (j['subtotal'] as num?)?.toInt() ??
           0,
       deliveryFee: (j['delivery_fee'] as num?)?.toInt() ?? 0,

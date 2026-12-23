@@ -78,9 +78,25 @@ class _SplashScreenLoginState extends State<SplashScreenLogin>
     if (widget.onCompleted != null) {
       widget.onCompleted!();
     } else if (DriverApiService().hasSession) {
+      final api = DriverApiService();
+      final status = api.cachedUserStatus ?? 'ACTIVE';
+      if (status == 'REJECTED' || status == 'SUSPENDED') {
+        unawaited(api.logout());
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (context) => const LoginScreen(),
+          ),
+        );
+        return;
+      }
+      final name = api.cachedUserName;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (context) => const RadarScreen(
+          builder: (context) => RadarScreen(
+            driverId: api.cachedDriverId,
+            driverName:
+                (name != null && name.isNotEmpty) ? name : 'Mitra Driver',
+            userStatus: status,
             initialIsOnline: false,
             initialOrderState: RadarOrderState.dashboard,
           ),

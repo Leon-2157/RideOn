@@ -131,7 +131,7 @@ func main() {
 	mux.HandleFunc("/v1/health", srv.handleHealth)
 	mux.HandleFunc("/health", srv.handleHealth)
 	mux.HandleFunc("/v1/app-version", srv.handleAppVersion)
-	mux.HandleFunc("/v1/upload", srv.requireAuth(srv.handleUpload))
+	mux.HandleFunc("/v1/upload", srv.handleUpload)
 	mux.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(uploadsDir))))
 	mux.HandleFunc("/v1/internal/qris-paid", srv.handleInternalQRISPaid)
 
@@ -143,6 +143,7 @@ func main() {
 	mux.HandleFunc("/v1/auth/register", srv.handleRegister)
 	mux.HandleFunc("/v1/auth/me", srv.handleAuthMe)
 	mux.HandleFunc("/v1/auth/password", srv.handleAuthPassword)
+	mux.HandleFunc("/v1/auth/verify-password", srv.handleVerifyPassword)
 	mux.HandleFunc("/v1/auth/addresses", srv.handleAuthAddresses)
 	mux.HandleFunc("/v1/auth/addresses/", srv.handleAuthAddressByID)
 
@@ -288,6 +289,15 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	category := sanitizeSegment(r.FormValue("category"))
 	if category == "" {
 		category = "general"
+	}
+	switch category {
+	case "driver", "driver_docs", "store", "store_docs", "pending":
+		// Pre-registration document uploads are permitted without an existing JWT.
+	default:
+		if _, err := s.extractClaims(r); err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+			return
+		}
 	}
 	targetDir := filepath.Join(s.uploadsDir, category)
 	_ = os.MkdirAll(targetDir, 0755)

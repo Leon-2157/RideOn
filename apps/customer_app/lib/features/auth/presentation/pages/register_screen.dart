@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/models/country_code.dart';
 import '../../../../core/services/customer_api_service.dart';
+import '../../../../core/services/customer_push_service.dart';
 import '../../../main/presentation/pages/main_screen.dart';
 import '../../data/auth_service.dart';
 import '../../data/wa_gateway_service.dart';
@@ -512,9 +513,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
         await CustomerApiService().loginWithGoogle(
           email: gUser.email!,
           googleUid: gUser.uid,
+          idToken: _authService.lastGoogleIdToken,
           name: gUser.displayName,
           avatarUrl: gUser.photoURL,
         );
+        unawaited(CustomerPushService.instance.initAndSync());
         if (!mounted) return;
         Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(builder: (context) => const MainScreen()),

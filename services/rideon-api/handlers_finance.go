@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -388,15 +389,42 @@ func (s *Server) handleTalanganClaims(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
 		return
 	}
+	if !strings.EqualFold(claims.Role, "ADMIN") && !strings.EqualFold(claims.Role, "DRIVER") {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+		return
+	}
 
 	var req talanganCreateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
 		return
 	}
-	if strings.TrimSpace(req.OrderID) == "" || strings.TrimSpace(req.DriverID) == "" || req.ClaimedAmount <= 0 {
+	orderID := strings.TrimSpace(req.OrderID)
+	resolvedDriverID := strings.TrimSpace(req.DriverID)
+	if !strings.EqualFold(claims.Role, "ADMIN") {
+		var callerDriverID string
+		_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&callerDriverID)
+		if callerDriverID == "" {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: akun driver tidak ditemukan"})
+			return
+		}
+		if resolvedDriverID != "" && resolvedDriverID != callerDriverID {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: bukan pemilik klaim talangan"})
+			return
+		}
+		resolvedDriverID = callerDriverID
+	}
+	if orderID == "" || resolvedDriverID == "" || req.ClaimedAmount <= 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "order_id, driver_id, and positive claimed_amount are required"})
 		return
+	}
+	if !strings.EqualFold(claims.Role, "ADMIN") {
+		var orderCount int
+		_ = s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM orders WHERE id = ? AND driver_id = ?`, orderID, resolvedDriverID).Scan(&orderCount)
+		if orderCount == 0 {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: order bukan milik driver ini"})
+			return
+		}
 	}
 	gPhoto := strings.TrimSpace(req.GoodsPhotoURL)
 	if gPhoto == "" {
@@ -411,17 +439,17 @@ func (s *Server) handleTalanganClaims(w http.ResponseWriter, r *http.Request) {
 	_, err := s.db.ExecContext(r.Context(), `
 		INSERT INTO talangan_claims (id, order_id, driver_id, claimed_amount, goods_photo_url, receipt_photo_url, status)
 		VALUES (?, ?, ?, ?, ?, ?, 'SUBMITTED_STEP1')
-	`, id, strings.TrimSpace(req.OrderID), strings.TrimSpace(req.DriverID), req.ClaimedAmount, gPhoto, rPhoto)
+	`, id, orderID, resolvedDriverID, req.ClaimedAmount, gPhoto, rPhoto)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	_, _ = s.db.ExecContext(r.Context(), `UPDATE orders SET status = 'TALANGAN_CLAIMED' WHERE id = ?`, strings.TrimSpace(req.OrderID))
+	_, _ = s.db.ExecContext(r.Context(), `UPDATE orders SET status = 'TALANGAN_CLAIMED' WHERE id = ?`, orderID)
 
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id":                id,
-		"order_id":          req.OrderID,
-		"driver_id":         req.DriverID,
+		"order_id":          orderID,
+		"driver_id":         resolvedDriverID,
 		"claimed_amount":    req.ClaimedAmount,
 		"goods_photo_url":   gPhoto,
 		"receipt_photo_url": rPhoto,

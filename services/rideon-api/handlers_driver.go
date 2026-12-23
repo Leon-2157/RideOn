@@ -123,11 +123,6 @@ func (s *Server) handleUpdateDriverStatus(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	if !strings.EqualFold(claims.Role, "ADMIN") && userID != claims.UserID {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
-		return
-	}
-
 	if !strings.EqualFold(claims.Role, "ADMIN") && claims.UserID != ownerUserID {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: bukan pemilik akun driver"})
 		return
@@ -180,10 +175,6 @@ func (s *Server) handleUpdateDriverStatus(w http.ResponseWriter, r *http.Request
 	`, isOnlineVal, curCashFloat, curLat, curLng, resolvedDriverID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
-	}
-	if !strings.EqualFold(claims.Role, "ADMIN") && userID != claims.UserID {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
 		return
 	}
 

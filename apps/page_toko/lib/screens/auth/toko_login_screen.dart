@@ -1398,9 +1398,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   }
                   setState(() => _isLoading = true);
                   try {
-                    var docMeta = _identityType != null
-                        ? '$_identityType:${_identityNumberController.text.trim()}'
-                        : '';
+                    var docMeta = '';
                     if (_identityImageBytes != null) {
                       try {
                         final uploadedUrl = await TokoApiService().uploadBytes(
@@ -1409,7 +1407,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                           category: 'store_docs',
                         );
                         if (uploadedUrl.isNotEmpty) {
-                          docMeta = docMeta.isNotEmpty ? '$docMeta|$uploadedUrl' : uploadedUrl;
+                          docMeta = uploadedUrl;
                         }
                       } catch (_) {}
                     }

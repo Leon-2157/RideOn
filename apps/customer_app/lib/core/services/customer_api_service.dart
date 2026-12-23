@@ -263,7 +263,8 @@ class CustomerApiService {
         if (e.statusCode == 401 &&
             hasSession &&
             path != '/v1/auth/login' &&
-            path != '/v1/auth/verify-password') {
+            path != '/v1/auth/verify-password' &&
+            path != '/v1/auth/password') {
           await logout();
           unauthorizedSessionNotifier.value++;
         }
@@ -322,6 +323,7 @@ class CustomerApiService {
   Future<({String token, CustomerUser user})> loginWithGoogle({
     required String email,
     String? googleUid,
+    String? idToken,
     String? name,
     String? avatarUrl,
   }) async {
@@ -331,6 +333,9 @@ class CustomerApiService {
     };
     if (googleUid != null && googleUid.isNotEmpty) {
       body['google_uid'] = googleUid;
+    }
+    if (idToken != null && idToken.isNotEmpty) {
+      body['id_token'] = idToken;
     }
     if (name != null && name.isNotEmpty) body['name'] = name;
     if (avatarUrl != null && avatarUrl.isNotEmpty) {
@@ -457,6 +462,7 @@ class CustomerApiService {
         'note': note.trim(),
         'lat': lat,
         'lng': lng,
+        'is_primary': isDefault,
         'is_default': isDefault,
       },
     );

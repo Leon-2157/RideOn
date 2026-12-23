@@ -165,6 +165,39 @@ func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 	if baseAmount <= 0 {
 		baseAmount = req.Amount
 	}
+	if purpose == "ORDER_PAYMENT" && !isInternal && !strings.EqualFold(jwtRole, "ADMIN") {
+		if req.OrderID == nil || strings.TrimSpace(*req.OrderID) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "order_id is required for ORDER_PAYMENT"})
+			return
+		}
+		targetOrderID := strings.TrimSpace(*req.OrderID)
+		var (
+			customerID       string
+			totalCustomerPay int64
+			paymentStatus    string
+		)
+		err := s.db.QueryRowContext(r.Context(), `
+			SELECT customer_id, total_customer_pay, payment_status
+			FROM orders WHERE id = ? LIMIT 1
+		`, targetOrderID).Scan(&customerID, &totalCustomerPay, &paymentStatus)
+		if errors.Is(err, sql.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "Order not found"})
+			return
+		}
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		if customerID != jwtUserID {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+			return
+		}
+		if strings.EqualFold(paymentStatus, "PAID") {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "Order already paid"})
+			return
+		}
+		baseAmount = totalCustomerPay
+	}
 	if baseAmount <= 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "base_amount or amount must be greater than zero"})
 		return

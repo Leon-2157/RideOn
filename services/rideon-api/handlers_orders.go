@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"rideon-api/internal/auth"
 	"rideon-api/internal/finance"
 )
 
@@ -66,11 +67,14 @@ func (s *Server) handleOrderEstimate(w http.ResponseWriter, r *http.Request) {
 				qty = 1
 			}
 			unitPrice := it.UnitPrice
-			if serviceType == "FLEX_FOOD" && strings.TrimSpace(it.MenuItemID) != "" {
+			if serviceType == "FLEX_FOOD" && it.MenuID != nil && strings.TrimSpace(*it.MenuID) != "" {
+				menuID := strings.TrimSpace(*it.MenuID)
 				var dbPrice int64
-				if pErr := s.db.QueryRowContext(r.Context(), `SELECT price FROM store_menus WHERE id = ? LIMIT 1`, strings.TrimSpace(it.MenuItemID)).Scan(&dbPrice); pErr == nil && dbPrice > 0 {
-					unitPrice = dbPrice
-					req.Items[idx].UnitPrice = dbPrice
+				if pErr := s.db.QueryRowContext(r.Context(), `SELECT price FROM store_menus WHERE id = ? LIMIT 1`, menuID).Scan(&dbPrice); pErr == nil && dbPrice > 0 {
+					if dbPrice > unitPrice {
+						unitPrice = dbPrice
+						req.Items[idx].UnitPrice = dbPrice
+					}
 				}
 			}
 			if unitPrice > 0 {
@@ -78,7 +82,7 @@ func (s *Server) handleOrderEstimate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if itemsSubtotal == 0 && serviceType != "FLEX_FOOD" {
+	if itemsSubtotal == 0 {
 		itemsSubtotal = req.ItemsSubtotal
 	}
 
@@ -549,11 +553,14 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 				qty = 1
 			}
 			unitPrice := it.UnitPrice
-			if serviceType == "FLEX_FOOD" && strings.TrimSpace(it.MenuItemID) != "" {
+			if serviceType == "FLEX_FOOD" && it.MenuID != nil && strings.TrimSpace(*it.MenuID) != "" {
+				menuID := strings.TrimSpace(*it.MenuID)
 				var dbPrice int64
-				if pErr := s.db.QueryRowContext(r.Context(), `SELECT price FROM store_menus WHERE id = ? LIMIT 1`, strings.TrimSpace(it.MenuItemID)).Scan(&dbPrice); pErr == nil && dbPrice > 0 {
-					unitPrice = dbPrice
-					req.Items[idx].UnitPrice = dbPrice
+				if pErr := s.db.QueryRowContext(r.Context(), `SELECT price FROM store_menus WHERE id = ? LIMIT 1`, menuID).Scan(&dbPrice); pErr == nil && dbPrice > 0 {
+					if dbPrice > unitPrice {
+						unitPrice = dbPrice
+						req.Items[idx].UnitPrice = dbPrice
+					}
 				}
 			}
 			if unitPrice > 0 {
@@ -818,7 +825,7 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
 				return
 			}
-			s.handleUpdateOrderStatus(w, r, orderID)
+			s.handleUpdateOrderStatus(w, r, orderID, claims, participants)
 			return
 		}
 		if r.Method == http.MethodPost {
@@ -874,8 +881,8 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
 					return
 				}
-				if !participants.allowsUser(claims.UserID, claims.Role) {
-					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+				if !strings.EqualFold(claims.Role, "ADMIN") && claims.UserID != participants.DriverUserID {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: hanya driver atau admin yang dapat menyelesaikan order"})
 					return
 				}
 				s.handleCompleteOrder(w, r, orderID)
@@ -1042,14 +1049,19 @@ func (s *Server) handleAcceptDriverOrder(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	driverID := strings.TrimSpace(body.DriverID)
-	if driverID == "" && strings.TrimSpace(body.UserID) != "" {
-		_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, strings.TrimSpace(body.UserID)).Scan(&driverID)
+	var driverID string
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
 	}
-	if driverID == "" {
-		if claims, err := s.extractClaims(r); err == nil {
-			_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&driverID)
+	if strings.EqualFold(claims.Role, "ADMIN") {
+		driverID = strings.TrimSpace(body.DriverID)
+		if driverID == "" && strings.TrimSpace(body.UserID) != "" {
+			_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, strings.TrimSpace(body.UserID)).Scan(&driverID)
 		}
+	} else {
+		_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&driverID)
 	}
 	if driverID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "driver_id is required"})
@@ -1149,11 +1161,16 @@ func (s *Server) handleRejectDriverOrder(w http.ResponseWriter, r *http.Request,
 		DriverID string `json:"driver_id"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	driverID := strings.TrimSpace(body.DriverID)
-	if driverID == "" {
-		if claims, err := s.extractClaims(r); err == nil {
-			_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&driverID)
-		}
+	var driverID string
+	claims, cErr := s.extractClaims(r)
+	if cErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
+	if strings.EqualFold(claims.Role, "ADMIN") {
+		driverID = strings.TrimSpace(body.DriverID)
+	} else {
+		_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&driverID)
 	}
 	if driverID != "" && s.firebase != nil {
 		go func(dID, oID string) {
@@ -1177,12 +1194,14 @@ func normalizeOrderStatusTransition(raw string) string {
 		return "DRIVER_AT_PICKUP"
 	case "DRIVER_PICKED_UP":
 		return "IN_TRANSIT"
+	case "READY_FOR_PICKUP":
+		return "SEARCHING_DRIVER"
 	default:
 		return st
 	}
 }
 
-func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request, orderID string) {
+func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request, orderID string, claims *auth.Claims, participants *orderParticipants) {
 	var body struct {
 		Status       string `json:"status"`
 		CancelReason string `json:"cancel_reason"`
@@ -1196,6 +1215,24 @@ func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request,
 	case "STORE_PREPARING", "SEARCHING_DRIVER", "DRIVER_ASSIGNED", "DRIVER_AT_PICKUP", "IN_TRANSIT", "DELIVERED", "CANCELLED":
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid order status transition"})
+		return
+	}
+	allowed := strings.EqualFold(claims.Role, "ADMIN")
+	if !allowed && claims.UserID == participants.CustomerUserID && st == "CANCELLED" {
+		allowed = true
+	}
+	if !allowed && claims.UserID == participants.StoreUserID {
+		if st == "STORE_PREPARING" || st == "SEARCHING_DRIVER" || st == "CANCELLED" {
+			allowed = true
+		}
+	}
+	if !allowed && claims.UserID == participants.DriverUserID {
+		if st == "DRIVER_ASSIGNED" || st == "DRIVER_AT_PICKUP" || st == "IN_TRANSIT" || st == "DELIVERED" || st == "CANCELLED" {
+			allowed = true
+		}
+	}
+	if !allowed {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: status transition not allowed for role"})
 		return
 	}
 	_, err := s.db.ExecContext(r.Context(), `
@@ -1274,6 +1311,7 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 		storeID        sql.NullString
 		status         string
 		paymentMethod  string
+		paymentStatus  string
 		deliveryFee    int64
 		itemsSubtotal  int64
 		talanganActual int64
@@ -1281,11 +1319,11 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 	)
 
 	err = tx.QueryRowContext(r.Context(), `
-		SELECT order_code, service_type, driver_id, store_id, status, payment_method,
+		SELECT order_code, service_type, driver_id, store_id, status, payment_method, payment_status,
 		       delivery_fee, items_subtotal, talangan_actual_amount, parking_fee
 		FROM orders WHERE id = ? FOR UPDATE
 	`, orderID).Scan(
-		&orderCode, &serviceType, &driverID, &storeID, &status, &paymentMethod,
+		&orderCode, &serviceType, &driverID, &storeID, &status, &paymentMethod, &paymentStatus,
 		&deliveryFee, &itemsSubtotal, &talanganActual, &parkingFee,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1299,6 +1337,14 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 	if status == "COMPLETED" {
 		_ = tx.Commit()
 		writeJSON(w, http.StatusOK, map[string]any{"id": orderID, "status": "COMPLETED", "idempotent": true})
+		return
+	}
+	if status == "CANCELLED" || status == "CREATED" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Order belum aktif atau sudah dibatalkan"})
+		return
+	}
+	if strings.EqualFold(paymentMethod, "QRIS") && !strings.EqualFold(paymentStatus, "PAID") {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Pembayaran QRIS belum lunas"})
 		return
 	}
 

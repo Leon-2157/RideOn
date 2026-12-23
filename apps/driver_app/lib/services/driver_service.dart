@@ -57,6 +57,9 @@ class DriverService {
     return currentDriver?.uid;
   }
 
+  /// Token ID Google terbaru hasil `signInWithGoogle()` untuk verifikasi backend.
+  String? lastGoogleIdToken;
+
   /// Sign In Google untuk Driver
   Future<UserCredential?> signInWithGoogle() async {
     final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
@@ -64,6 +67,7 @@ class DriverService {
 
     final GoogleSignInAuthentication googleAuth =
         await googleUser.authentication;
+    lastGoogleIdToken = googleAuth.idToken;
 
     final AuthCredential credential = GoogleAuthProvider.credential(
       accessToken: googleAuth.accessToken,

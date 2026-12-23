@@ -69,7 +69,10 @@ class SavedAddress {
         note: (j['note'] ?? '').toString(),
         lat: (j['lat'] as num?)?.toDouble() ?? 0,
         lng: (j['lng'] as num?)?.toDouble() ?? 0,
-        isDefault: j['is_default'] == true,
+        isDefault: j['is_primary'] == true ||
+            j['is_primary'] == 1 ||
+            j['is_default'] == true ||
+            j['is_default'] == 1,
       );
 
   Map<String, dynamic> toJson() => {
