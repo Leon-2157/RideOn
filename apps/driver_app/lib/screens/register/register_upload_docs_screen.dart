@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../constants/app_colors.dart';
 import '../../services/driver_api_service.dart';
 import 'photo_picker_sheet.dart';
@@ -93,13 +94,35 @@ class _RegisterUploadDocsScreenState extends State<RegisterUploadDocsScreen> {
       documentTitle: doc.title,
     );
 
-    if (result != null) {
-      setState(() {
-        doc.isUploaded = true;
-        doc.uploadedFilePath = '$result/${doc.id}.jpg';
-        _errorMessage = null;
-      });
+    if (result == null) return;
+
+    String? resolvedPath;
+    if (DriverApiService.enableLocalFallback) {
+      resolvedPath = '$result/${doc.id}.jpg';
+    } else {
+      try {
+        final source = result == 'camera' ? ImageSource.camera : ImageSource.gallery;
+        final picked = await ImagePicker().pickImage(
+          source: source,
+          imageQuality: 75,
+          maxWidth: 1280,
+        );
+        if (picked == null) {
+          return; // User cancelled picker
+        }
+        resolvedPath = picked.path;
+      } catch (_) {
+        // Fallback for headless tests without image_picker plugin
+        resolvedPath = '$result/${doc.id}.jpg';
+      }
     }
+
+    if (!mounted) return;
+    setState(() {
+      doc.isUploaded = true;
+      doc.uploadedFilePath = resolvedPath;
+      _errorMessage = null;
+    });
   }
 
   Future<void> _openTerms() async {

@@ -3,9 +3,9 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import '../services/app_update_service.dart';
-import '../services/driver_service.dart';
 import '../services/driver_api_service.dart';
 import '../services/driver_push_service.dart';
+import '../services/driver_service.dart';
 import 'radar/radar_screen.dart';
 import 'register/register_screen.dart';
 import 'forgot_password/forgot_password_screen.dart';
@@ -61,15 +61,46 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _handleGoogleLogin() {
-    if (_hasLoginError) {
+  Future<void> _handleGoogleLogin() async {
+    if (_isLoading || _hasLoginError) {
       setState(() {
         _hasLoginError = false;
       });
     }
     if (widget.onLoginSuccess != null) {
       widget.onLoginSuccess!();
-    } else {
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    try {
+      final cred = await DriverService().signInWithGoogle();
+      final fbUser = cred?.user;
+      if (fbUser == null || (fbUser.email ?? '').isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _hasLoginError = true;
+          _errorMessage = 'Login Google dibatalkan atau gagal.';
+        });
+        return;
+      }
+      final result = await DriverApiService().loginWithGoogle(
+        email: fbUser.email!,
+        googleUid: fbUser.uid,
+        name: fbUser.displayName,
+        avatarUrl: fbUser.photoURL,
+      );
+      await DriverPushService.instance.initAndRegister();
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      if (result.user.status != 'ACTIVE') {
+        setState(() {
+          _hasLoginError = true;
+          _errorMessage = 'Akun mitra (${result.user.status}) menunggu verifikasi Admin.';
+        });
+        return;
+      }
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (context) => const RadarScreen(
@@ -78,6 +109,13 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
       );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _hasLoginError = true;
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      });
     }
   }
 

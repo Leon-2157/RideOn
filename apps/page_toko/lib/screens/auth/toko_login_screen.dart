@@ -71,7 +71,6 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
   int _otpSecondsLeft = 300;
   double _regLat = 5.1801;
   double _regLng = 97.1507;
-  bool _detectingGps = false;
 
   @override
   void initState() {
@@ -1399,9 +1398,21 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   }
                   setState(() => _isLoading = true);
                   try {
-                    final docMeta = _identityType != null
+                    var docMeta = _identityType != null
                         ? '$_identityType:${_identityNumberController.text.trim()}'
                         : '';
+                    if (_identityImageBytes != null) {
+                      try {
+                        final uploadedUrl = await TokoApiService().uploadBytes(
+                          _identityImageBytes!,
+                          _identityImageFile?.name ?? 'identity.jpg',
+                          category: 'store_docs',
+                        );
+                        if (uploadedUrl.isNotEmpty) {
+                          docMeta = docMeta.isNotEmpty ? '$docMeta|$uploadedUrl' : uploadedUrl;
+                        }
+                      } catch (_) {}
+                    }
                     final phoneDigits = regPhone.replaceAll(RegExp(r'\D'), '');
                     final registered = await TokoApiService().registerStore(
                       ownerName: _ownerNameController.text.trim().isNotEmpty

@@ -30,19 +30,25 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final identifier = _identifierController.text.trim();
     if (widget.onOtpRequested != null) {
       widget.onOtpRequested!(identifier);
-    } else {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (context) => OtpVerificationScreen(
-            identifier: identifier,
-          ),
-        ),
-      );
+      return;
     }
+    if (identifier.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Masukkan nomor WhatsApp atau email akun.')),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => OtpVerificationScreen(
+          identifier: identifier,
+        ),
+      ),
+    );
   }
 
   void _handleBack() {

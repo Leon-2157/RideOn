@@ -74,16 +74,22 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   }
 
   void _submit() {
-    // Jika masih tahap implementasi Figma, navigasi langsung didukung
     if (widget.onVerified != null) {
       widget.onVerified!();
-    } else {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (context) => const ResetPasswordScreen(),
-        ),
-      );
+      return;
     }
+    final code = _otpController.text.trim();
+    if (code.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Masukkan 6 digit kode OTP.')),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => const ResetPasswordScreen(),
+      ),
+    );
   }
 
   void _handleBack() {

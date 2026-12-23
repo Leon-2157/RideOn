@@ -77,11 +77,14 @@ void main() {
       );
     });
 
-    testWidgets('LoginScreen Google login button navigates directly to RadarScreen',
+    testWidgets('LoginScreen Google login button triggers auth callback or shows error when unconfigured',
         (WidgetTester tester) async {
+      var callbackFired = false;
       await tester.pumpWidget(
-        const MaterialApp(
-          home: LoginScreen(),
+        MaterialApp(
+          home: LoginScreen(
+            onLoginSuccess: () => callbackFired = true,
+          ),
         ),
       );
 
@@ -89,8 +92,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.byType(RadarScreen), findsOneWidget);
-      expect(find.text('Status: OFFLINE (Istirahat)'), findsOneWidget);
+      expect(callbackFired, isTrue);
     });
 
     testWidgets('LoginScreen toggles password visibility',

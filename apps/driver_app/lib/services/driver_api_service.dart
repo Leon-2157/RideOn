@@ -260,6 +260,11 @@ class DriverApiService {
               throw ArgumentError('Unsupported HTTP method: $method');
           }
           _resolvedBaseUrl = base;
+          if (res.statusCode == 401 &&
+              !path.startsWith('/v1/auth/login') &&
+              !path.startsWith('/v1/auth/register')) {
+            await logout();
+          }
           return _decodeJson(res);
         } finally {
           if (clientOverride == null) client.close();
@@ -284,6 +289,32 @@ class DriverApiService {
       'POST',
       '/v1/auth/login',
       body: {'identifier': identifier, 'password': password},
+    );
+    final token = (data['token'] ?? '').toString();
+    final userMap = data['user'] as Map<String, dynamic>? ?? {};
+    final user = DriverModel.fromJson(userMap);
+    await _persistSession(token: token, user: user);
+    return (token: token, user: user);
+  }
+
+  Future<({String token, DriverModel user})> loginWithGoogle({
+    required String email,
+    required String googleUid,
+    String? idToken,
+    String? name,
+    String? avatarUrl,
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/v1/auth/google',
+      body: {
+        'email': email,
+        'google_uid': googleUid,
+        if (idToken != null && idToken.isNotEmpty) 'id_token': idToken,
+        if (name != null && name.isNotEmpty) 'name': name,
+        if (avatarUrl != null && avatarUrl.isNotEmpty) 'avatar_url': avatarUrl,
+        'role': 'DRIVER',
+      },
     );
     final token = (data['token'] ?? '').toString();
     final userMap = data['user'] as Map<String, dynamic>? ?? {};

@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../constants/app_colors.dart';
+import '../services/driver_api_service.dart';
 import 'login_screen.dart';
+import 'radar/radar_screen.dart';
 
 /// [SplashScreenLogin]
 /// Implementasi SplashScreen flow menuju Halaman Login (Figma Node: 28:2085 -> 28:2089)
@@ -75,6 +77,15 @@ class _SplashScreenLoginState extends State<SplashScreenLogin>
 
     if (widget.onCompleted != null) {
       widget.onCompleted!();
+    } else if (DriverApiService().hasSession) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (context) => const RadarScreen(
+            initialIsOnline: false,
+            initialOrderState: RadarOrderState.dashboard,
+          ),
+        ),
+      );
     } else {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
