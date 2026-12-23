@@ -512,3 +512,21 @@ CREATE TABLE IF NOT EXISTS `order_messages` (
   CONSTRAINT `fk_order_messages_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_order_messages_sender` FOREIGN KEY (`sender_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `tourism_destinations` (
+  `id` VARCHAR(36) NOT NULL,
+  `title` VARCHAR(191) NOT NULL,
+  `subtitle` VARCHAR(191) DEFAULT NULL,
+  `location_label` VARCHAR(191) DEFAULT NULL,
+  `description` TEXT DEFAULT NULL,
+  `image_url` VARCHAR(512) DEFAULT NULL,
+  `lat` DECIMAL(10,7) NOT NULL DEFAULT 0,
+  `lng` DECIMAL(10,7) NOT NULL DEFAULT 0,
+  `is_bestseller` TINYINT(1) NOT NULL DEFAULT 1,
+  `sort_order` INT NOT NULL DEFAULT 0,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_tourism_active_sort` (`is_active`, `sort_order`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

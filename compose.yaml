@@ -161,6 +161,7 @@ services:
       WHATSAPP_WEBHOOK_URL: http://rideon-api:8080/v1/webhooks/wa
       GATEWAY_SANDBOX_MODE: ${GATEWAY_SANDBOX_MODE:-true}
       SESSION_DIR: /app/session
+      FIREBASE_SERVICE_ACCOUNT_PATH: ${FIREBASE_SERVICE_ACCOUNT_PATH:-/app/secrets/firebase-service-account.json}
       DB_HOST: mysql
       DB_PORT: "3306"
       DB_DATABASE: ${MYSQL_DATABASE:-rideon_db}
@@ -169,6 +170,7 @@ services:
       DB_SSL: "false"
     volumes:
       - wa_session_data:/app/session
+      - ./secrets:/app/secrets:ro,z
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/health || exit 1"]
       interval: 10s

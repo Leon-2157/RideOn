@@ -62,7 +62,10 @@ const fs = require('fs');
 
 // Firebase Admin SDK Initialization (Optional, for Reset Password via Admin API)
 let firebaseAdmin = null;
-const serviceAccountPath = path.resolve(__dirname, 'serviceAccountKey.json');
+const envServiceAccountPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
+const serviceAccountPath = (envServiceAccountPath && fs.existsSync(envServiceAccountPath))
+    ? envServiceAccountPath
+    : path.resolve(__dirname, 'serviceAccountKey.json');
 if (fs.existsSync(serviceAccountPath)) {
     try {
         const admin = require('firebase-admin');

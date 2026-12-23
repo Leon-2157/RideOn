@@ -27,10 +27,13 @@ import (
 )
 
 type Server struct {
-	db                   *sql.DB
-	jwtSecret            string
-	jwtExpiresHours      int
-	uploadsDir           string
+	db                    *sql.DB
+	appEnv                string
+	jwtSecret             string
+	jwtExpiresHours       int
+	googleWebClientID     string
+	googleAndroidClientID string
+	uploadsDir            string
 	publicBaseURL        string
 	waGatewayURL         string
 	waGatewaySecret      string
@@ -67,6 +70,7 @@ func main() {
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(5 * time.Minute)
 	ensureRideOnSchema(db)
+	ensureSchemaMigrations(db)
 
 	uploadsDir := getEnv("UPLOADS_DIR", "/app/uploads")
 	_ = os.MkdirAll(uploadsDir, 0755)
@@ -88,11 +92,20 @@ func main() {
 		withdrawFee = 2000
 	}
 
+	jwtSecret := getEnv("JWT_SECRET", "change-me-rideon-jwt-secret-key-min-32-chars")
+	appEnv := strings.ToLower(getEnv("APP_ENV", "development"))
+	if appEnv == "production" && jwtSecret == "change-me-rideon-jwt-secret-key-min-32-chars" {
+		log.Fatal("[RIDEON-API] JWT_SECRET must be changed from default placeholder in production")
+	}
+
 	srv := &Server{
-		db:                   db,
-		jwtSecret:            getEnv("JWT_SECRET", "change-me-rideon-jwt-secret-key-min-32-chars"),
-		jwtExpiresHours:      jwtHours,
-		uploadsDir:           uploadsDir,
+		db:                    db,
+		appEnv:                appEnv,
+		jwtSecret:             jwtSecret,
+		jwtExpiresHours:       jwtHours,
+		googleWebClientID:     strings.TrimSpace(os.Getenv("GOOGLE_WEB_CLIENT_ID")),
+		googleAndroidClientID: strings.TrimSpace(os.Getenv("GOOGLE_ANDROID_CLIENT_ID")),
+		uploadsDir:            uploadsDir,
 		publicBaseURL:        getEnv("PUBLIC_BASE_URL", "http://localhost:8088"),
 		waGatewayURL:         strings.TrimRight(getEnv("WA_GATEWAY_URL", "http://wa-gateway:3100"), "/"),
 		waGatewaySecret:      getEnv("WHATSAPP_GATEWAY_SECRET", "rideon-wa-internal-secret"),
@@ -141,6 +154,7 @@ func main() {
 	mux.HandleFunc("/v1/promotions/", srv.handlePromotionByID)
 	mux.HandleFunc("/v1/favorites", srv.handleFavorites)
 	mux.HandleFunc("/v1/favorites/", srv.handleFavoriteByID)
+	mux.HandleFunc("/v1/tourism", srv.handleTourism)
 
 	// Orders & Drivers
 	mux.HandleFunc("/v1/drivers/", srv.handleDriverSubtree)
@@ -174,6 +188,8 @@ func main() {
 	mux.HandleFunc("/v1/admin/pricing-rules", srv.requireAdmin(srv.handleAdminPricingRules))
 	mux.HandleFunc("/v1/admin/pricing-rules/", srv.requireAdmin(srv.handleAdminPricingRuleByID))
 	mux.HandleFunc("/v1/admin/support-tickets/", srv.requireAdmin(srv.handleAdminSupportTicketReply))
+	mux.HandleFunc("/v1/admin/tourism", srv.requireAdmin(srv.handleAdminTourism))
+	mux.HandleFunc("/v1/admin/tourism/", srv.requireAdmin(srv.handleAdminTourismByID))
 
 	log.Printf("[RIDEON-API] listening on 0.0.0.0:%s", port)
 	if err := http.ListenAndServe("0.0.0.0:"+port, corsMiddleware(mux)); err != nil {

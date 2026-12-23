@@ -29,24 +29,25 @@ func ensureSchemaMigrations(db *sql.DB) {
 			note VARCHAR(255) DEFAULT NULL,
 			lat DECIMAL(10,7) NOT NULL DEFAULT 0,
 			lng DECIMAL(10,7) NOT NULL DEFAULT 0,
-			is_default TINYINT(1) NOT NULL DEFAULT 0,
+			is_primary TINYINT(1) NOT NULL DEFAULT 0,
 			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 			PRIMARY KEY (id),
-			KEY idx_user_addresses_user_default (user_id, is_default),
+			KEY idx_user_addresses_user (user_id, is_primary),
 			CONSTRAINT fk_user_addresses_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 		`CREATE TABLE IF NOT EXISTS order_messages (
 			id VARCHAR(36) NOT NULL,
 			order_id VARCHAR(36) NOT NULL,
-			sender_id VARCHAR(36) NOT NULL,
-			sender_role VARCHAR(32) NOT NULL DEFAULT 'CUSTOMER',
+			sender_user_id VARCHAR(36) NOT NULL,
+			sender_role ENUM('CUSTOMER', 'DRIVER', 'STORE', 'ADMIN') NOT NULL DEFAULT 'CUSTOMER',
 			sender_name VARCHAR(191) NOT NULL DEFAULT '',
 			message_text TEXT NOT NULL,
 			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			PRIMARY KEY (id),
 			KEY idx_order_messages_order_created (order_id, created_at),
-			CONSTRAINT fk_order_messages_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE
+			CONSTRAINT fk_order_messages_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE,
+			CONSTRAINT fk_order_messages_sender FOREIGN KEY (sender_user_id) REFERENCES users (id) ON DELETE CASCADE
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 		`CREATE TABLE IF NOT EXISTS tourism_destinations (
 			id VARCHAR(36) NOT NULL,
