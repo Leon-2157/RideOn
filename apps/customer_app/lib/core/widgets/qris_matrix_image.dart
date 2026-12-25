@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -28,8 +29,9 @@ class QrisMatrixImage extends StatefulWidget {
 }
 
 class _QrisMatrixImageState extends State<QrisMatrixImage> {
-  static const MethodChannel _mediaChannel =
-      MethodChannel('com.rideon.customer/media');
+  static const MethodChannel _mediaChannel = MethodChannel(
+    'com.rideon.customer/media',
+  );
   final GlobalKey _qrBoundaryKey = GlobalKey();
   bool _isSaving = false;
 
@@ -48,8 +50,8 @@ class _QrisMatrixImageState extends State<QrisMatrixImage> {
   _ParsedQrSvg? _tryParseSvg() {
     final cleaned = widget.qrSvg.trim();
     if (cleaned.isEmpty) return null;
-    final viewBoxMatch =
-        RegExp(r'viewBox="0 0 (\d+) (\d+)"').firstMatch(cleaned);
+    final viewBoxMatch = RegExp(r'viewBox="0 0 (\d+) (\d+)"')
+        .firstMatch(cleaned);
     final gridSize = int.tryParse(viewBoxMatch?.group(1) ?? '') ?? 0;
     if (gridSize <= 0) return null;
 
@@ -71,12 +73,12 @@ class _QrisMatrixImageState extends State<QrisMatrixImage> {
 
   Future<Uint8List?> _captureQrPngBytes(Uint8List? directPngBytes) async {
     try {
-      final boundary = _qrBoundaryKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
+      final boundary =
+          _qrBoundaryKey.currentContext?.findRenderObject()
+              as RenderRepaintBoundary?;
       if (boundary != null) {
         final image = await boundary.toImage(pixelRatio: 3.0);
-        final byteData =
-            await image.toByteData(format: ui.ImageByteFormat.png);
+        final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
         if (byteData != null) {
           return byteData.buffer.asUint8List();
         }
@@ -133,9 +135,8 @@ class _QrisMatrixImageState extends State<QrisMatrixImage> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal mengunduh QRIS: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Gagal mengunduh QRIS: $e')));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -181,7 +182,7 @@ class _QrisMatrixImageState extends State<QrisMatrixImage> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Menyiapkan kode QRIS dari server pembayaran...',
+                  'Menyiapkan kode QRIS…',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.roboto(
                     fontSize: 12,

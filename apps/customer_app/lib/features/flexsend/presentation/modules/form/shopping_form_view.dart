@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/models/checkout_availability.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/checkout_availability_notice.dart';
 
 import '../header/flexsend_header.dart';
 import '../models/flexsend_item_model.dart';
@@ -124,6 +126,9 @@ class ShoppingFormView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const CheckoutAvailabilityNotice(
+                    service: CheckoutService.send,
+                  ),
                   // Title: FlexSend Titip Belanja Manual
                   Row(
                     children: [

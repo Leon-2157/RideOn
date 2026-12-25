@@ -46,7 +46,7 @@ class NomorWaOtpSection extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Kode verifikasi telah dikirim ke $targetNormalizedPhone',
+            'Masukkan kode verifikasi untuk $targetNormalizedPhone',
             textAlign: TextAlign.center,
             style: GoogleFonts.roboto(
               fontSize: 11.5,
@@ -153,8 +153,8 @@ class NomorWaOtpSection extends StatelessWidget {
               color: hasError
                   ? Colors.red
                   : otpControllers[index].text.isNotEmpty
-                      ? const Color(0xFF6B48FC)
-                      : Colors.white,
+                  ? const Color(0xFF6B48FC)
+                  : Colors.white,
               width: 1.5,
             ),
             boxShadow: [
@@ -203,4 +203,3 @@ class NomorWaOtpSection extends StatelessWidget {
     );
   }
 }
-

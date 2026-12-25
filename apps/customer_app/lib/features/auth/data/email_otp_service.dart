@@ -61,7 +61,7 @@ class EmailOtpService {
           success: true,
           message: simulation == null
               ? 'Kode verifikasi telah dikirimkan ke email Anda.'
-              : 'OTP simulasi QA.',
+              : 'Masukkan kode verifikasi untuk melanjutkan.',
           devOtp: simulation,
         );
       } catch (_) {
@@ -100,7 +100,7 @@ class EmailOtpService {
           return EmailOtpSendResult(
             success: true,
             message: simulation != null
-                ? 'OTP simulasi QA.'
+                ? 'Masukkan kode verifikasi untuk melanjutkan.'
                 : data['message'] ??
                       'Kode verifikasi telah dikirimkan ke email Anda.',
             devOtp: simulation,

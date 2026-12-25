@@ -90,7 +90,9 @@ void main() {
       expect(result.devOtp, CustomerEnvironment.qa ? '654321' : null);
       expect(
         result.message,
-        CustomerEnvironment.qa ? 'OTP simulasi QA.' : null,
+        CustomerEnvironment.qa
+            ? 'Masukkan kode verifikasi untuk melanjutkan.'
+            : null,
       );
       response = _reply({..._reset, ..._verified});
       expect(await _delivery.verify('654321'), CustomerEnvironment.qa);
@@ -206,7 +208,7 @@ void main() {
         expect(sent.success, isTrue);
         expect(sent.simulated, isTrue);
         expect(sent.simulatedCode, '654321');
-        expect(sent.message, 'OTP simulasi QA.');
+        expect(sent.message, 'Masukkan kode verifikasi untuk melanjutkan.');
         for (final wrong in [
           '+$_phone',
           '6281234567891',

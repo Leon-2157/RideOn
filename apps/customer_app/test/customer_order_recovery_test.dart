@@ -72,6 +72,11 @@ void main() {
     client = MockClient((req) async {
       final path = req.url.path;
       if (path == '/v1/health') return reply(qaFinanceHealth);
+      if (path == '/v1/orders/capabilities') {
+        expect(req.method, 'GET');
+        expect(req.headers['authorization'], isNull);
+        return reply(qaCheckoutCapabilities(cash: false, qris: false));
+      }
       if (path == '/v1/auth/login') {
         final owner = jsonDecode(req.body)['identifier'];
         return reply({
@@ -653,6 +658,14 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      expect(
+        find.text(
+          CustomerEnvironment.qa
+              ? 'Pesanan baru belum tersedia'
+              : 'Pesanan baru belum dapat dibuat',
+        ),
+        findsOneWidget,
+      );
       await tap('Lanjutkan pesanan aktif');
       expect(find.byType(RangkumanAktivitasScreen), findsOneWidget);
       expect(find.text('Transaksi RDN-ord-1'), findsOneWidget);

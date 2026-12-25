@@ -5,8 +5,8 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../../core/constants/app_colors.dart';
 
-void showForgotSuccessDialog(BuildContext context) {
-  showDialog(
+Future<void> showForgotSuccessDialog(BuildContext context) {
+  return showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (context) {
@@ -17,10 +17,7 @@ void showForgotSuccessDialog(BuildContext context) {
         buttonKey: const Key('btn_masuk_sekarang_reset_success'),
         buttonIcon: Icons.login_rounded,
         buttonLabel: 'MASUK SEKARANG',
-        onPressed: () {
-          Navigator.of(context).pop();
-          Navigator.of(context).pop();
-        },
+        onPressed: () => Navigator.of(context).pop(),
       );
     },
   );

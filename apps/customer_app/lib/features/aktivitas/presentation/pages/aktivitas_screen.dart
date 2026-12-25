@@ -291,7 +291,9 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
                 ? '${o.pickupAddress} -> ${o.dropoffAddress}'
                 : 'Pesanan $service'),
       'items': o.isActive
-          ? 'Lanjutkan pesanan • ${o.status}'
+          ? o.status == 'CREATED' && o.paymentMethod == 'QRIS'
+                ? 'Cek pembayaran'
+                : 'Lanjutkan pesanan • ${o.status}'
           : o.items.isNotEmpty
           ? o.items.map((i) => '${i.qty}x ${i.itemName}').join(', ')
           : o.status,

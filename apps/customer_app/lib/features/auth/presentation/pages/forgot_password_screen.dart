@@ -1,13 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 
 import '../../data/otp_delivery.dart';
 
 import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/customer_api_service.dart';
 import '../modules/forgot_password/forgot_password_logic.dart';
 import '../modules/forgot_password/forgot_password_dialogs.dart';
 import '../modules/forgot_password/forgot_password_step_cards.dart';
+import 'login_screen.dart';
 
 enum ForgotPasswordStep { requestOtp, verifyOtp, resetPassword }
 
@@ -92,6 +95,24 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     });
   }
 
+  void _returnToRequest({String? message}) {
+    _countdownTimer?.cancel();
+    for (final controller in _otpControllers) {
+      controller.clear();
+    }
+    _newPasswordController.clear();
+    _confirmPasswordController.clear();
+    setState(() {
+      _currentStep = ForgotPasswordStep.requestOtp;
+      _isLoading = false;
+      _hasOtpError = false;
+      _hasPasswordError = false;
+      _obscureNewPassword = true;
+      _obscureConfirmPassword = true;
+      _errorMessage = message;
+    });
+  }
+
   Future<void> _sendOtp({bool isResend = false}) async {
     if (_isLoading || (isResend && _resendCountdown > 0)) return;
     if (!isResend) {
@@ -105,13 +126,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       }
       _delivery = delivery;
     }
+    FocusScope.of(context).unfocus();
     setState(() {
       _isLoading = true;
       _errorMessage = null;
       _hasOtpError = false;
     });
     try {
-      final simulation = await _logic.sendOtp(_delivery);
+      await _logic.sendOtp(_delivery);
       if (!mounted) return;
       for (final c in _otpControllers) {
         c.clear();
@@ -119,16 +141,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       setState(() => _currentStep = ForgotPasswordStep.verifyOtp);
       _startCountdown();
       _otpFocusNodes.first.requestFocus();
-      if (simulation != null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('OTP simulasi QA: $simulation')));
-      }
     } catch (_) {
       if (mounted) {
         setState(() {
           _hasOtpError = isResend;
-          _errorMessage = 'Kode OTP tidak dapat dikirim. Coba lagi nanti.';
+          _errorMessage =
+              'Kode verifikasi tidak dapat diminta. Coba lagi nanti.';
         });
       }
     } finally {
@@ -170,10 +188,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final p1 = _newPasswordController.text;
     final p2 = _confirmPasswordController.text;
 
-    if (p1.length < 8) {
+    if (p1.trim().length < 8) {
       setState(() {
         _hasPasswordError = true;
         _errorMessage = 'Kata sandi minimal 8 karakter.';
+      });
+      return;
+    }
+
+    if (utf8.encode(p1).length > 72) {
+      setState(() {
+        _hasPasswordError = true;
+        _errorMessage =
+            'Kata sandi terlalu panjang. Gunakan kata sandi yang lebih pendek.';
       });
       return;
     }
@@ -192,17 +219,32 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     });
     try {
       await _logic.resetPassword(_delivery, p1);
-      if (mounted) showForgotSuccessDialog(context);
     } catch (_) {
       if (mounted) {
-        setState(() {
-          _hasPasswordError = true;
-          _errorMessage = 'Kata sandi gagal diubah. Jika kode kedaluwarsa, ulangi pemulihan.';
-        });
+        // Submitting uses the proof once, even if the response is inconclusive.
+        _returnToRequest(
+          message: 'Perubahan kata sandi belum dikonfirmasi. Minta kode baru untuk mencoba lagi.',
+        );
       }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      return;
     }
+    if (!mounted) return;
+    _returnToRequest();
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final api = CustomerApiService();
+    final generation = api.sessionGeneration;
+    await showForgotSuccessDialog(context);
+    if (!mounted ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        api.sessionGeneration != generation) {
+      return;
+    }
+    Navigator.of(context).pushAndRemoveUntil<void>(
+      MaterialPageRoute(
+        builder: (_) => LoginScreen(initialIdentifier: _delivery.target),
+      ),
+      (_) => false,
+    );
   }
 
   @override
@@ -260,7 +302,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           isLoading: _isLoading,
           onVerifyOtp: _verifyOtp,
           onResendOtp: () => _sendOtp(isResend: true),
-          onBackToLogin: () => Navigator.of(context).pop(),
+          onChangeContact: _returnToRequest,
         );
       case ForgotPasswordStep.resetPassword:
         return ForgotResetPasswordCard(

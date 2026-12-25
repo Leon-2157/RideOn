@@ -296,7 +296,7 @@ void main() {
       isA<CustomerApiException>().having(
         (e) => e.message,
         'message',
-        'Pesanan baru hanya tersedia di simulasi QA.',
+        'Pesanan baru belum tersedia. Buka Aktivitas untuk melihat pesanan sebelumnya.',
       ),
     );
     // The mock advertises finance even outside QA; the client must still refuse it.

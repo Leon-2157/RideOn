@@ -142,7 +142,7 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay>
         title: Text(widget.peerName ?? 'Panggilan suara'),
         content: Text(
           !_simulation && !WebRtcCallService.available
-              ? 'Panggilan suara belum tersedia. Kontrol mikrofon belum diverifikasi di perangkat. Silakan gunakan chat.'
+              ? 'Panggilan suara belum tersedia. Gunakan chat untuk menghubungi pengemudi.'
               : switch (_terminalStatus) {
                   'REJECTED' => 'Panggilan ditolak.',
                   'ENDED' => 'Panggilan berakhir.',
@@ -214,7 +214,9 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay>
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${_simulation ? 'Simulasi • ' : ''}${_timer == null ? 'Menghubungkan…' : _formatDuration(_secondsElapsed)}',
+                                _timer == null
+                                    ? 'Menghubungkan…'
+                                    : _formatDuration(_secondsElapsed),
                                 style: TextStyle(
                                   fontSize: 13,
                                   color: Colors.white.withValues(alpha: 0.8),

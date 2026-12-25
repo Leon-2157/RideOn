@@ -124,7 +124,7 @@ class _OrderPaymentPanelState extends State<OrderPaymentPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Simulasi QA • tidak dapat digunakan untuk pembayaran.'),
+        const Text('Tagihan ini tidak dapat dibayar. Jangan transfer dana.'),
         Text(
           r?.message ??
               (busy
@@ -132,11 +132,11 @@ class _OrderPaymentPanelState extends State<OrderPaymentPanel> {
                   : 'Gagal memverifikasi pembayaran. Jangan bayar lagi.'),
         ),
         if (r?.reference != null) ...[
-          Text('Referensi simulasi: ${r!.reference}'),
+          Text('Referensi tagihan: ${r!.reference}'),
           Text(
             'Nominal dasar: Rp ${r.order.totalCustomerPay} • Kode unik: ${r.uniqueCode}',
           ),
-          Text('Total simulasi: Rp ${r.payable}'),
+          Text('Total tagihan: Rp ${r.payable}'),
         ],
         TextButton(
           key: const ValueKey('btn_check_qris_status'),
@@ -157,7 +157,7 @@ class _OrderPaymentPanelState extends State<OrderPaymentPanel> {
         if (r?.status == 'NOT_AVAILABLE')
           TextButton(
             onPressed: () => _check(prepare: true),
-            child: const Text('Siapkan simulasi'),
+            child: const Text('Siapkan tagihan'),
           ),
         if (r?.forwarded == true && widget.onContinue != null)
           TextButton(

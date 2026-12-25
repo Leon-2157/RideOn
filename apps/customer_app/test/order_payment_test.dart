@@ -160,7 +160,7 @@ void main() {
     await t.tap(find.text('Buka pembayaran'));
     await t.pumpAndSettle();
     expect(find.text('Percobaan pembayaran kedaluwarsa.'), findsOneWidget);
-    expect(find.textContaining('Total simulasi:'), findsNothing);
+    expect(find.textContaining('Total tagihan:'), findsNothing);
     payment = (_) async => reply({}, 503);
     await t.tap(find.byKey(const ValueKey('btn_check_qris_status')));
     await t.pumpAndSettle();
@@ -197,7 +197,7 @@ void main() {
       expect(find.text('Percobaan pembayaran kedaluwarsa.'), findsOneWidget);
       expect(find.textContaining('QA-ref-1'), findsNothing);
       expect(find.textContaining('Transfer'), findsNothing);
-      expect(find.text('Siapkan simulasi'), findsNothing);
+      expect(find.text('Siapkan tagihan'), findsNothing);
       expect(posts, 0);
     },
     skip: !qa,

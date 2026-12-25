@@ -96,9 +96,11 @@ androidComponents.onVariants { variant ->
 tasks.matching { it.name == "preDebugBuild" }.configureEach {
     doFirst {
         val apiDefines = defines.filter { it.startsWith("API_BASE_URL=") }
-        check((qaDebug || environments.isEmpty() || environments == listOf("APP_ENV=development")) &&
-            apiDefines == listOf("API_BASE_URL=http://127.0.0.1:$debugPort")) {
-            "Debug requires a single loopback API_BASE_URL: development 8088, QA 18088."
+        val development = environments.isEmpty() || environments == listOf("APP_ENV=development")
+        val explicitLoopback = apiDefines == listOf("API_BASE_URL=http://127.0.0.1:$debugPort")
+        // CustomerEnvironment already defaults to loopback 8088 for development.
+        check((development || qaDebug) && (explicitLoopback || development && apiDefines.isEmpty())) {
+            "Development defaults to http://127.0.0.1:8088; QA requires explicit http://127.0.0.1:18088. Duplicate or non-loopback defines are not allowed."
         }
     }
 }

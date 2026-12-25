@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rideon/core/models/checkout_availability.dart';
+import 'package:rideon/core/widgets/checkout_availability_notice.dart';
 import "package:rideon/core/models/order_location.dart";
 import "package:rideon/core/widgets/order_pin_sheet.dart";
 import 'package:google_fonts/google_fonts.dart';
@@ -337,6 +339,7 @@ class _LocationPickerModuleState extends State<LocationPickerModule> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const CheckoutAvailabilityNotice(service: CheckoutService.ride),
           const LocationPickerHeaderIllustration(),
           LocationPickerInputsCard(
             pickupController: widget.pickupController,

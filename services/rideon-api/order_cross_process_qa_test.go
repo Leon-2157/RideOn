@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -132,12 +133,33 @@ func TestStage3CrossProcess(t *testing.T) {
 			t.Fatal("actual API did not start with QA identity")
 		}
 	}
-	start(&payProc, paygBinary, "^TestStage3PayGChild$", "PORT="+payPort, "RIDEON_PAYG_CHILD=1", "PAYG_WEBHOOK_SECRET="+secret, "PAYG_SIMULATOR_SECRET="+simSecret, "RIDEON_API_INTERNAL_URL="+apiURL)
-	if !ready(5*time.Second, func() bool { return call("GET", payURL+"/pay/health", "", nil).code == 200 }) {
-		t.Fatal("actual PayG simulator did not start")
+	startPayG := func() {
+		start(&payProc, paygBinary, "^TestStage3PayGChild$", "PORT="+payPort, "RIDEON_PAYG_CHILD=1", "PAYG_WEBHOOK_SECRET="+secret, "PAYG_SIMULATOR_SECRET="+simSecret, "RIDEON_API_INTERNAL_URL="+apiURL)
+		if !ready(5*time.Second, func() bool { return call("GET", payURL+"/pay/health", "", nil).code == 200 }) {
+			t.Fatal("actual PayG simulator did not start")
+		}
 	}
 	startAPI()
 	q.exec(`INSERT INTO wallets(id,owner_type,owner_id,balance) VALUES(?,'PLATFORM','stage3-qa',0) ON DUPLICATE KEY UPDATE id=id`, newUUIDv4())
+	assertMethods := func(qris bool) {
+		t.Helper()
+		ride, food := []any{"CASH"}, []any{}
+		if qris {
+			ride, food = append(ride, "QRIS"), append(food, "QRIS")
+		}
+		want := map[string]any{"RIDE_MOTOR": ride, "RIDE_MOBIL": ride, "FLEX_FOOD": food, "FLEX_SEND": []any{"CASH"}}
+		r := call("GET", apiURL+"/v1/orders/capabilities", "", nil)
+		if r.code != 200 || r.m["checkout_contract"] != float64(1) || r.m["environment"] != "qa" || !reflect.DeepEqual(r.m["payment_methods"], want) {
+			t.Fatalf("unexpected checkout capability while QRIS ready=%t: HTTP %d", qris, r.code)
+		}
+	}
+	assertMethods(false)
+	startPayG()
+	assertMethods(true)
+	stop(&payProc)
+	assertMethods(false)
+	startPayG()
+	assertMethods(true)
 	body := rideRequest()
 	body["payment_method"] = "QRIS"
 	created := call("POST", apiURL+"/v1/orders", token, body)

@@ -205,7 +205,7 @@ void main() {
             'message',
             CustomerEnvironment.qa
                 ? 'Metode pembayaran tidak tersedia untuk layanan ini.'
-                : 'Pesanan baru hanya tersedia di simulasi QA.',
+                : 'Pesanan baru belum tersedia. Buka Aktivitas untuk melihat pesanan sebelumnya.',
           ),
         ),
       );
@@ -235,7 +235,7 @@ void main() {
             isA<CustomerApiException>().having(
               (e) => e.message,
               'message',
-              'Pesanan baru hanya tersedia di simulasi QA.',
+              'Pesanan baru belum tersedia. Buka Aktivitas untuk melihat pesanan sebelumnya.',
             ),
           ),
         );

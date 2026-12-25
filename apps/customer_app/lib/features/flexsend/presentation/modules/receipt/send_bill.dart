@@ -248,18 +248,18 @@ class _SendBillState extends State<SendBill> {
             ],
             if (CustomerEnvironment.qa && o.canReviewReceipt) ...[
               const Text(
-                'Menunggu tidak berarti setuju. Total tidak berubah otomatis. Jika terkendala, minta bantuan QA tanpa mengirim foto atau data pribadi.',
+                'Menunggu tidak berarti setuju. Total tidak berubah otomatis. Jika terkendala, minta bantuan tanpa mengirim foto atau data pribadi.',
               ),
               if (_ticketConfirmed)
                 const Text(
-                  'Tiket bantuan QA tercatat. Status nota tidak berubah.',
+                  'Permintaan bantuan tercatat. Status nota tidak berubah.',
                 )
               else
                 TextButton(
                   onPressed: _busy
                       ? null
                       : () => _review(o, api.escalateReceipt, help: true),
-                  child: const Text('Minta bantuan QA'),
+                  child: const Text('Minta bantuan'),
                 ),
             ],
             if (_error != null) Text(_error!),

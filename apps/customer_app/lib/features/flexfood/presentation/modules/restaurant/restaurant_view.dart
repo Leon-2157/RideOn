@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:rideon/features/flexride/presentation/modules/shared/order_flow.dart';
+import 'package:rideon/core/models/checkout_availability.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/models/order_location.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
+import 'package:rideon/core/widgets/checkout_availability_notice.dart';
 import 'package:rideon/core/widgets/rideon_network_image.dart';
 
 import '../header/flexfood_header.dart';
@@ -217,12 +219,21 @@ class _RestaurantViewState extends State<RestaurantView> {
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: isFallback
-                  ? RestaurantFallbackContent(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const CheckoutAvailabilityNotice(
+                    service: CheckoutService.food,
+                  ),
+                  if (isFallback)
+                    RestaurantFallbackContent(
                       restaurantName: widget.restaurantName,
                       onOpenCustomization: widget.onOpenCustomization,
                     )
-                  : _buildLiveContent(displayTitle),
+                  else
+                    _buildLiveContent(displayTitle),
+                ],
+              ),
             ),
           ),
           if (widget.cartQuantity > 0)

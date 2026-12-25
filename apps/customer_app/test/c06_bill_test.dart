@@ -76,7 +76,7 @@ void main() {
         tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed,
         isNotNull,
       );
-      expect(find.text('Minta bantuan QA'), findsOneWidget);
+      expect(find.text('Minta bantuan'), findsOneWidget);
       raw.addAll({'receipt_status': 'REJECTED', 'order_version': 5});
       await show();
       expect(find.textContaining('Tunggu revisi driver'), findsOneWidget);

@@ -439,8 +439,10 @@ class CustomerOrder {
     paymentMethod: (j['payment_method'] ?? '').toString(),
     refundStatus: switch (j['refund_status']) {
       'REVIEW' => 'memerlukan pemeriksaan',
-      'PARTIAL_SIMULATED' => 'simulasi sebagian (tanpa dana nyata)',
-      'SUCCESS_SIMULATED' => 'simulasi selesai (tanpa dana nyata)',
+      'PARTIAL_SIMULATED' =>
+        'Sebagian tercatat. Tidak ada dana yang dikembalikan.',
+      'SUCCESS_SIMULATED' =>
+        'Permintaan selesai. Tidak ada dana yang dikembalikan.',
       'PENDING' => 'menunggu',
       'PROCESSING' => 'diproses',
       'REFUNDED' || 'COMPLETED' => 'tercatat selesai',

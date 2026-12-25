@@ -270,27 +270,7 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
       } else {
         detailed = await api.getOrder(id);
       }
-      if (!mounted || !_current || id != _orderId) return;
-      if (detailed.customerId.isNotEmpty &&
-          detailed.customerId != api.cachedUserId) {
-        return;
-      }
-      if (_order != null && !detailed.supersedes(_order!)) return;
-      final prevStoreId = _storeId;
-      final nextStoreId = detailed.storeId.trim();
-      setState(() {
-        _order = detailed;
-        if (nextStoreId != prevStoreId) {
-          _isStoreFavorite = false;
-          _storeFavoriteId = null;
-          _favoriteLoadedForStoreId = null;
-          _isLoadingFavorite = nextStoreId.isNotEmpty;
-          _favoriteRequestSeq++;
-        }
-      });
-      if (nextStoreId.isNotEmpty) {
-        _loadStoreFavoriteState(nextStoreId);
-      }
+      _applyOrderDetail(detailed);
     } catch (_) {
       if (!mounted || !_current || id != _orderId) return;
       final latest = api.latestOrder(id);
@@ -306,6 +286,33 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
       if (mounted && _current && id == _orderId) {
         setState(() => _checking = false);
       }
+    }
+  }
+
+  void _applyOrderDetail(CustomerOrder detailed) {
+    if (!mounted || !_current || detailed.id != _orderId) return;
+    final api = CustomerApiService();
+    if (!api.hasSession ||
+        (detailed.customerId.isNotEmpty &&
+            detailed.customerId != api.cachedUserId) ||
+        (_order != null && !detailed.supersedes(_order!))) {
+      return;
+    }
+    final prevStoreId = _storeId;
+    final nextStoreId = detailed.storeId.trim();
+    setState(() {
+      _order = detailed;
+      _orderError = null;
+      if (nextStoreId != prevStoreId) {
+        _isStoreFavorite = false;
+        _storeFavoriteId = null;
+        _favoriteLoadedForStoreId = null;
+        _isLoadingFavorite = nextStoreId.isNotEmpty;
+        _favoriteRequestSeq++;
+      }
+    });
+    if (nextStoreId.isNotEmpty) {
+      _loadStoreFavoriteState(nextStoreId);
     }
   }
 
@@ -746,7 +753,7 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                       )),
                       bill: snapshot,
                       service: snapshot.serviceType,
-                      onBillChanged: (_) => _refreshOrderDetailIfNeeded(),
+                      onBillChanged: _applyOrderDetail,
                     ),
                   ActivityPaymentDetails(
                     paymentMethod: (widget.activity['metode'] ?? '').toString(),

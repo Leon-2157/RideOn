@@ -157,7 +157,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('Berdering'), findsNothing);
-      expect(find.textContaining('Simulasi'), findsNothing);
+      expect(find.textContaining('Panggilan uji'), findsNothing);
       expect(find.byIcon(Icons.mic_rounded), findsNothing);
     }
   });
@@ -186,7 +186,8 @@ void main() {
       );
       await tester.tap(find.text('Buka'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Simulasi'), findsOneWidget);
+      expect(find.text('Menghubungkan…'), findsOneWidget);
+      expect(find.textContaining('Panggilan uji'), findsNothing);
       await tester.tap(find.byIcon(Icons.mic_rounded));
       await tester.pump();
       expect(f.service.isMuted, isTrue);

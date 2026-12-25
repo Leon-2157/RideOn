@@ -172,7 +172,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (CustomerApiService().sessionGeneration != _generation) {
         throw StateError('Sesi telah berubah.');
       }
-      final simulation = await _delivery.send();
+      await _delivery.send();
       if (!mounted) return;
       for (final c in _otpControllers) {
         c.clear();
@@ -180,11 +180,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       setState(() => _currentStep = RegisterStep.verifyOtp);
       _startCountdown();
       _otpFocusNodes.first.requestFocus();
-      if (simulation != null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('OTP simulasi QA: $simulation')));
-      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -193,7 +188,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           _errorMessage = _otpErrorMessage =
               e is CustomerApiException && e.statusCode == 409
               ? 'Nomor atau email sudah terdaftar. Silakan masuk.'
-              : 'Kode OTP tidak dapat dikirim. Coba lagi nanti.';
+              : 'Kode verifikasi tidak dapat diminta. Coba lagi nanti.';
         });
       }
     } finally {

@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rideon/core/models/checkout_availability.dart';
 import 'package:rideon/core/models/order_location.dart';
+import 'package:rideon/core/widgets/checkout_availability_notice.dart';
 import 'package:rideon/core/widgets/catalog_load_error.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
@@ -437,6 +439,9 @@ class _FoodGridViewState extends State<FoodGridView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const CheckoutAvailabilityNotice(
+                    service: CheckoutService.food,
+                  ),
                   const SizedBox(height: 12),
                   FoodGridSearchBar(
                     controller: _searchController,

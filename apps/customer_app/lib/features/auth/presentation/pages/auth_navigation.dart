@@ -17,8 +17,8 @@ void showGoogleFailure(BuildContext context) {
     const SnackBar(
       content: Text(
         CustomerEnvironment.firebase
-            ? 'Gagal masuk dengan Google. Pastikan verifikasi akun dan persetujuan sudah lengkap.'
-            : 'Masuk dengan Google tidak tersedia di lingkungan ini.',
+            ? 'Tidak dapat masuk dengan Google. Coba lagi atau masuk dengan email atau nomor WhatsApp.'
+            : 'Masuk dengan Google belum tersedia. Gunakan email atau nomor WhatsApp.',
       ),
       backgroundColor: Colors.red,
     ),

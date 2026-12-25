@@ -97,7 +97,7 @@ class CheckoutPaymentMethodCard extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            'Tunai belum tersedia untuk FlexFood. Gunakan QRIS simulasi QA.',
+                            'Tunai belum tersedia untuk FlexFood. Lihat opsi lainnya di bawah.',
                             style: GoogleFonts.poppins(
                               fontSize: 9.5,
                               color: const Color(0xFF8E88A8),
@@ -168,7 +168,7 @@ class CheckoutPaymentMethodCard extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'Simulasi QA, tanpa pembayaran nyata',
+                          'Tidak perlu melakukan transfer.',
                           style: GoogleFonts.poppins(
                             fontSize: 9.5,
                             color: const Color(0xFF8E88A8),

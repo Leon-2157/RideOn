@@ -276,7 +276,7 @@ void main() {
         'PAID',
         'PARTIAL_SIMULATED',
         'Tercatat lunas',
-        'simulasi sebagian (tanpa dana nyata)',
+        'Sebagian tercatat. Tidak ada dana yang dikembalikan.',
       ),
       ('CANCELLED', 'UNPAID', null, 'Belum lunas', 'tidak tercatat'),
       ('CREATED', 'PENDING', null, 'Menunggu konfirmasi', 'tidak tercatat'),
@@ -292,8 +292,8 @@ void main() {
         'CREATED',
         'PAID',
         'SUCCESS_SIMULATED',
-        'Lunas (simulasi QA)',
-        'simulasi selesai (tanpa dana nyata)',
+        'Konfirmasi tercatat. Tidak ada dana yang ditagihkan.',
+        'Permintaan selesai. Tidak ada dana yang dikembalikan.',
       ),
     ];
     for (final (status, paid, refund, settlement, refundLabel) in variants) {
@@ -324,7 +324,7 @@ void main() {
       expect(find.text(refundLabel), findsOneWidget);
       expect(find.text('QRIS'), findsOneWidget);
       if (refund == 'SUCCESS_SIMULATED') {
-        expect(find.text('Dana tercatat (simulasi QA)'), findsOneWidget);
+        expect(find.text('Nominal tercatat'), findsOneWidget);
         expect(find.text('Rp 11.045'), findsOneWidget);
       }
     }

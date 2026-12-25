@@ -49,7 +49,7 @@ class RegisterOtpVerificationSection extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          'Masukkan 6 digit kode yang kami kirimkan ke nomor WhatsApp Anda $fullPhone',
+          'Masukkan 6 digit kode verifikasi untuk nomor WhatsApp $fullPhone.',
           textAlign: TextAlign.center,
           style: GoogleFonts.roboto(
             fontSize: 11,

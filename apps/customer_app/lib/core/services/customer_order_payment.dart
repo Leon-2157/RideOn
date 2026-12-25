@@ -43,12 +43,11 @@ class PaymentCheck {
       forwarded
           ? 'Pembayaran tercatat.'
           : 'Pembayaran tercatat; pesanan belum diteruskan. Jangan bayar lagi.',
-    'CASH' => 'Metode pembayaran tunai. Pelunasan mengikuti konfirmasi server.',
+    'CASH' => 'Metode pembayaran tunai. Status lunas muncul setelah pembayaran dikonfirmasi.',
     'RECEIVED' =>
       'Pembayaran diterima, belum dikonfirmasi lunas. Jangan bayar lagi.',
-    'DISABLED' =>
-      'Simulasi pembayaran QA belum tersedia. Cek status di Aktivitas.',
-    'PENDING' => 'Menunggu konfirmasi simulasi.',
+    'DISABLED' => 'Pembayaran belum tersedia. Cek status di Aktivitas.',
+    'PENDING' => 'Menunggu konfirmasi pembayaran.',
     'EXPIRED' => 'Percobaan pembayaran kedaluwarsa.',
     'REVIEW' => 'Pembayaran sedang ditinjau. Jangan bayar lagi.',
     'NOT_AVAILABLE' => 'Belum ada percobaan pembayaran.',
@@ -82,15 +81,8 @@ extension CustomerOrderPayment on CustomerApiService {
         final latest = session._latest[id];
         if (!current() ||
             latest == null ||
-            latest.orderVersion != order.orderVersion ||
-            latest.totalCustomerPay != order.totalCustomerPay ||
-            !latest.hasCustomerTotal ||
-            latest.paymentMethod != order.paymentMethod ||
-            latest.serviceType != service ||
-            latest.customerId != session.owner ||
-            latest.orderCode != order.orderCode ||
-            latest.paymentStatus != order.paymentStatus ||
-            latest.status != order.status) {
+            _OrderSession._paymentSnapshot(latest) !=
+                _OrderSession._paymentSnapshot(order)) {
           throw invalid;
         }
       }
@@ -197,6 +189,29 @@ extension CustomerOrderPayment on CustomerApiService {
         p = payload();
         validateProvided();
       }
+      Future<PaymentCheck> reconcilePaid() async {
+        // Settlement can commit between reading the order and its payment.
+        // A payment response alone never authorizes advancing the order.
+        try {
+          final latest = await session.detail(id, requireFresh: true);
+          if (!current()) throw invalid;
+          if (latest.orderVersion > order.orderVersion &&
+              latest.customerId == session.owner &&
+              latest.orderCode == order.orderCode &&
+              latest.serviceType == service &&
+              latest.paymentMethod == 'QRIS' &&
+              latest.hasCustomerTotal &&
+              latest.totalCustomerPay == order.totalCustomerPay &&
+              latest.paymentStatus == 'PAID') {
+            return PaymentCheck(latest, latest.isTerminal ? 'ENDED' : 'PAID');
+          }
+        } catch (_) {
+          session._guard();
+          if (!current()) throw invalid;
+        }
+        return PaymentCheck(order, 'REVIEW');
+      }
+
       final status = p['status'];
       if (const {
             'UNKNOWN',
@@ -208,13 +223,10 @@ extension CustomerOrderPayment on CustomerApiService {
           }.contains(status) &&
           p['id'] == null &&
           p['reference_id'] == null) {
-        // Summary only: never use this to advance the order or create an attempt.
-        return PaymentCheck(
-          order,
-          status == 'PAID' && order.paymentStatus != 'PAID'
-              ? 'REVIEW'
-              : status as String,
-        );
+        if (status == 'PAID' && order.paymentStatus != 'PAID') {
+          return await reconcilePaid();
+        }
+        return PaymentCheck(order, status as String);
       }
       final attempt = p['id'];
       final ref = p['reference_id'];
@@ -260,7 +272,7 @@ extension CustomerOrderPayment on CustomerApiService {
         );
       }
       if (status == 'PAID' && order.paymentStatus != 'PAID') {
-        return PaymentCheck(order, 'REVIEW');
+        return await reconcilePaid();
       }
       final left = expires.difference(server) - clock.elapsed;
       if (status != 'PENDING' || !eligible || left <= Duration.zero) {

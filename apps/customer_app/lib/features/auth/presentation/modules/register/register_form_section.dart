@@ -1,3 +1,4 @@
+import '../../../../../core/services/customer_environment.dart';
 import '../../../../../core/services/customer_policy.dart';
 
 import 'package:flutter/material.dart';
@@ -124,10 +125,12 @@ class RegisterFormSection extends StatelessWidget {
           const SizedBox(height: 12),
         ],
 
-        _buildGoogleButton(),
-        const SizedBox(height: 10),
-        _buildOrDivider(),
-        const SizedBox(height: 10),
+        if (CustomerEnvironment.firebase) ...[
+          _buildGoogleButton(),
+          const SizedBox(height: 10),
+          _buildOrDivider(),
+          const SizedBox(height: 10),
+        ],
 
         _buildInputField(
           controller: fullNameController,

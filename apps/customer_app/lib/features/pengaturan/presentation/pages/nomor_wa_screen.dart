@@ -176,10 +176,10 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
       if (!mounted) return;
       final simulatedCode = res.simulatedCode;
       if (!CustomerEnvironment.qa && (res.simulated || simulatedCode != null)) {
-        throw 'Layanan OTP belum tersedia. Coba lagi nanti.';
+        throw 'Verifikasi belum dapat dilanjutkan. Coba lagi nanti.';
       }
       if (!res.success) {
-        throw 'Gagal mengirim kode OTP. Silakan coba lagi.';
+        throw 'Kode verifikasi tidak dapat diminta. Coba lagi.';
       }
       for (final controller in _otpControllers) {
         controller.clear();
@@ -191,15 +191,10 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
       });
       _startCountdown();
       _otpFocusNodes.first.requestFocus();
-      final showCode = CustomerEnvironment.qa && simulatedCode != null;
-      if (showCode || isResend) {
+      if (isResend) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              showCode
-                  ? 'Kode OTP Simulasi: [$simulatedCode]'
-                  : 'Kode OTP baru telah dikirimkan ke $target',
-            ),
+            content: Text('Masukkan kode verifikasi untuk melanjutkan.'),
             backgroundColor: const Color(0xFF6B48FC),
           ),
         );
@@ -289,7 +284,7 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
                     ),
                     child: Text(
                       _isOtpSent
-                          ? 'Kode OTP telah dikirimkan ke nomor WhatsApp $_targetNormalizedPhone. Silakan masukkan 6 digit kode untuk verifikasi.'
+                          ? 'Masukkan 6 digit kode untuk memverifikasi nomor WhatsApp $_targetNormalizedPhone.'
                           : _hasCurrentPhone
                           ? _hasPassword
                                 ? 'Nomor WhatsApp terdaftar saat ini: $_effectiveCurrentPhone\n'

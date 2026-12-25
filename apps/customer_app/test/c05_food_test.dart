@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/features/aktivitas/presentation/pages/aktivitas_screen.dart';
 import 'package:rideon/core/services/customer_environment.dart';
 import 'package:rideon/features/favorit/presentation/pages/favorit_screen.dart';
 import 'package:rideon/features/home/presentation/pages/global_search_screen.dart';
@@ -315,7 +316,7 @@ void main() {
             'message',
             CustomerEnvironment.qa
                 ? 'Periksa restoran, menu, jumlah dan harga pesanan.'
-                : 'Pesanan baru hanya tersedia di simulasi QA.',
+                : 'Pesanan baru belum tersedia. Buka Aktivitas untuk melihat pesanan sebelumnya.',
           ),
         ),
       );
@@ -573,10 +574,7 @@ void main() {
       await tap(t, find.text('+Tambah').last);
       await confirm(t);
       expect(purchase(t).onPressed, isNull);
-      expect(
-        find.textContaining('Pembayaran QA belum tersedia'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Pembayaran belum tersedia'), findsOneWidget);
       finance = true;
       for (final invalid in [
         {'discount_amount': 500},
@@ -611,7 +609,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Ganti ke tunai'), findsNothing);
       await tap(t, find.text('Ganti QRIS kedaluwarsa'));
-      expect(find.text('Referensi simulasi: QA-next'), findsOneWidget);
+      expect(find.text('Referensi tagihan: QA-next'), findsOneWidget);
       expect(find.byType(FoodTrackingView), findsNothing);
       expect(api.activeOrder.value?.id, 'o');
       expect(api.activeOrder.value?.orderVersion, 2);
@@ -668,6 +666,143 @@ void main() {
       expect(posts.length, 2);
       expect(posts.last['expected_total'], 9500);
       expect(posts.last['items'].single['unit_price'], 6500);
+      await t.pumpWidget(const SizedBox());
+    },
+    skip: !CustomerEnvironment.qa,
+  );
+
+  testWidgets(
+    'Checkout QRIS → restart → Aktivitas: recover the same bill after lost response',
+    (t) async {
+      const ordersPath = '/v1/orders';
+      const detailPath = '$ordersPath/o';
+      const paymentPath = '$detailPath/payment';
+      final requests = <String>[];
+      var created = false;
+      var prepared = false;
+      var settleOnRead = false;
+      final server = MockClient((req) async {
+        final path = req.url.path;
+        requests.add('${req.method} $path');
+        switch (path) {
+          case '/v1/health':
+            return reply(qaFinanceHealth);
+          case '/v1/auth/me':
+            return reply({
+              'user': {'id': 'me', 'role': 'CUSTOMER', 'status': 'ACTIVE'},
+            });
+          case ordersPath:
+            if (req.method == 'POST') {
+              final data = jsonDecode(req.body) as Map<String, dynamic>;
+              if (created) return reply({'error': 'Duplicate order'}, 409);
+              created = true;
+              order['idempotency_key'] = data['idempotency_key'];
+              order['total_customer_pay'] = data['expected_total'];
+              return reply({'order': order}, 201);
+            }
+            return reply({
+              'orders': [if (created) order],
+              'next_cursor': null,
+            });
+          case detailPath:
+            return reply({'order': order});
+          case paymentPath:
+            if (req.method == 'POST') {
+              if (prepared) return reply({'error': 'Duplicate attempt'}, 409);
+              prepared = true;
+              throw http.ClientException('Response lost after commit');
+            }
+            if (settleOnRead) {
+              order.addAll({
+                'status': 'WAITING_STORE_CONFIRM',
+                'payment_status': 'PAID',
+                'order_version': 2,
+              });
+            }
+            if (order['payment_status'] == 'PAID') {
+              return reply(qaPaymentSummary('PAID'));
+            }
+            return reply(
+              prepared
+                  ? qaPayment(order, reference: 'REF-EXISTING')
+                  : qaPaymentSummary('NOT_AVAILABLE'),
+            );
+          default:
+            return reply({});
+        }
+      });
+      api.resetForTest(client: server);
+      await api.restoreSession();
+      await open(
+        t,
+        CheckoutView(
+          storeId: 's',
+          menuId: 'a',
+          foodTitle: 'Nasi',
+          restaurantName: 'Warung',
+          pickupLat: 5,
+          pickupLng: 97,
+          dropoffLat: 5.01,
+          dropoffLng: 97,
+          deliveryAddress: 'Alamat A',
+          deliveryNotes: '-',
+          cartQuantity: 1,
+          subtotalPrice: 15000,
+          estimate: OrderEstimate(
+            serviceType: 'FLEX_FOOD',
+            vehicleType: 'MOTOR',
+            routeSource: 'route',
+            itemsSubtotal: 15000,
+            totalCustomerPay: 18000,
+          ),
+          deliveryFee: 2000,
+          serviceFee: 1000,
+          totalPrice: 18000,
+          onBack: () {},
+          onAddMoreItems: () {},
+          onPlaceOrder: () => fail('Do not start tracking before confirmation'),
+        ),
+      );
+      await tap(t, find.textContaining('Pesan Makanan Sekarang'));
+      expect(created, isTrue);
+      expect(prepared, isTrue);
+      expect(
+        find.textContaining('Gagal memverifikasi pembayaran'),
+        findsOneWidget,
+      );
+      final writes = requests.where((r) => r.startsWith('POST')).toList();
+      expect(writes, ['POST $ordersPath', 'POST $paymentPath']);
+
+      await t.pumpWidget(const SizedBox());
+      api.resetForTest(client: server);
+      expect(api.activeOrder.value, isNull);
+      await api.restoreSession();
+      await open(t, const AktivitasScreen());
+      expect(api.activeOrder.value?.id, 'o');
+      await tap(t, find.text('Cek pembayaran'));
+      expect(find.text('Transaksi QA-FLEXFOOD'), findsOneWidget);
+      expect(
+        find.text('Referensi tagihan: REF-EXISTING'),
+        findsOneWidget,
+        reason:
+            'Requests: $requests. Payment error: ${find.textContaining('Gagal memverifikasi pembayaran').evaluate().isNotEmpty}',
+      );
+      expect(find.text('Siapkan tagihan'), findsNothing);
+      expect(find.text('Lanjutkan pelacakan'), findsNothing);
+
+      // The detail GET still sees PENDING; the payment GET sees the commit.
+      final since = requests.length;
+      settleOnRead = true;
+      await tap(t, find.byKey(const ValueKey('btn_check_qris_status')));
+      expect(
+        requests.skip(since).where((r) => r.startsWith('GET $detailPath')),
+        ['GET $detailPath', 'GET $paymentPath', 'GET $detailPath'],
+      );
+      expect(api.activeOrder.value?.id, 'o');
+      expect(api.activeOrder.value?.paymentStatus, 'PAID');
+      expect(find.text('Referensi tagihan: REF-EXISTING'), findsNothing);
+      expect(find.text('Lanjutkan pelacakan'), findsOneWidget);
+      expect(requests.where((r) => !r.startsWith('GET ')), writes);
       await t.pumpWidget(const SizedBox());
     },
     skip: !CustomerEnvironment.qa,
@@ -746,7 +881,7 @@ void main() {
         expect(cancels, 1);
         expect(cancelled, paid ? 0 : 1);
         expect(payment(t).isQrScannedAndPaid, paid);
-        expect(find.text('Referensi simulasi: r'), findsNothing);
+        expect(find.text('Referensi tagihan: r'), findsNothing);
         expect(
           t
               .widget<CheckoutAddressCard>(find.byType(CheckoutAddressCard))

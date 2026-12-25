@@ -89,7 +89,9 @@ extension CustomerApiOrdersExt on CustomerApiService {
 
   void _checkNewPayment(String service, String method, String? promoCode) {
     if (!CustomerEnvironment.qa) {
-      throw CustomerApiException('Pesanan baru hanya tersedia di simulasi QA.');
+      throw CustomerApiException(
+        'Pesanan baru belum tersedia. Buka Aktivitas untuk melihat pesanan sebelumnya.',
+      );
     }
     if (promoCode != null && promoCode.isNotEmpty) {
       throw CustomerApiException('Promo belum tersedia untuk pesanan baru.');

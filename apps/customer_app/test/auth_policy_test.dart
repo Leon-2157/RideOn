@@ -5,7 +5,13 @@ import 'package:rideon/core/services/customer_policy.dart';
 void main() {
   test('QA policy is not available in other environments', () {
     expect(CustomerPolicy.available, CustomerEnvironment.qa);
-    expect(CustomerPolicy.description.contains('qa-1'), CustomerEnvironment.qa);
+    expect(CustomerPolicy.version, 'qa-1');
+    expect(
+      CustomerPolicy.description,
+      CustomerEnvironment.qa
+          ? 'Ketentuan akses terbatas'
+          : CustomerPolicy.unavailable,
+    );
   });
 
   test('email supports aliases and long TLDs, rejects malformed addresses', () {

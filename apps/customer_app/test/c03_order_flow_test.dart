@@ -425,7 +425,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(payment(tester).selectedPaymentMethod, 'qris');
-      expect(find.text('Referensi simulasi: ref-1'), findsOneWidget);
+      expect(find.text('Referensi tagihan: ref-1'), findsOneWidget);
       order.addAll({'status': 'CANCELLED', 'order_version': 2});
       await tester.tap(find.text('Cek ulang'));
       await tester.pump();
@@ -559,27 +559,34 @@ void main() {
     }, skip: !CustomerEnvironment.qa);
   }
 
-  testWidgets('F4 Ride switching to QRIS invalidates both cash quotes before submit', (tester) async {
-    await api.login('A', 'test');
-    await open(tester, ride);
-    expect(estimates.map((q) => q['payment_method']), ['CASH', 'CASH']);
-    expect(vehicles(tester).selectedVehiclePrice, 18000);
-    quoteGate = Completer<void>();
-    vehicles(tester).onSelectPaymentMethod!('qris');
-    vehicles(tester).onOrder();
-    await tester.pump();
-    expect(vehicles(tester).selectedVehiclePrice, isNull);
-    expect(estimates.skip(2).map((q) => q['payment_method']), ['QRIS', 'QRIS']);
-    expect(getCount('POST /v1/orders'), 0);
-    quoteGate!.complete();
-    await tester.pump();
-    expect(vehicles(tester).selectedVehiclePrice, 18000);
-    vehicles(tester).onOrder();
-    await tester.pump();
-    expect(order['payment_method'], 'QRIS');
-    expect(getCount('POST /v1/orders'), 1);
-    await tester.pumpWidget(const SizedBox());
-  }, skip: !CustomerEnvironment.qa);
+  testWidgets(
+    'F4 Ride switching to QRIS invalidates both cash quotes before submit',
+    (tester) async {
+      await api.login('A', 'test');
+      await open(tester, ride);
+      expect(estimates.map((q) => q['payment_method']), ['CASH', 'CASH']);
+      expect(vehicles(tester).selectedVehiclePrice, 18000);
+      quoteGate = Completer<void>();
+      vehicles(tester).onSelectPaymentMethod!('qris');
+      vehicles(tester).onOrder();
+      await tester.pump();
+      expect(vehicles(tester).selectedVehiclePrice, isNull);
+      expect(estimates.skip(2).map((q) => q['payment_method']), [
+        'QRIS',
+        'QRIS',
+      ]);
+      expect(getCount('POST /v1/orders'), 0);
+      quoteGate!.complete();
+      await tester.pump();
+      expect(vehicles(tester).selectedVehiclePrice, 18000);
+      vehicles(tester).onOrder();
+      await tester.pump();
+      expect(order['payment_method'], 'QRIS');
+      expect(getCount('POST /v1/orders'), 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+    skip: !CustomerEnvironment.qa,
+  );
 
   testWidgets('Ride closing QRIS is not a cancellation or another order', (
     tester,

@@ -190,6 +190,24 @@ class _OrderSession {
     return orders;
   }
 
+  // Activity reads the order and checks payment in parallel. A newer object
+  // for the same bill isn't stale; a changed payment snapshot still is.
+  static Object _paymentSnapshot(CustomerOrder order) => (
+    order.id,
+    order.customerId,
+    order.orderCode,
+    order.idempotencyKey,
+    order.orderVersion,
+    order.serviceType,
+    order.status,
+    order.driverId,
+    order.paymentMethod,
+    order.paymentStatus,
+    order.paymentOutcome,
+    order.hasCustomerTotal,
+    order.totalCustomerPay,
+  );
+
   Future<CustomerOrder> detail(String id, {bool requireFresh = false}) async {
     await _ready;
     _guard();
@@ -199,7 +217,7 @@ class _OrderSession {
     );
     final read = _read(data, id: id);
     final observed = await _observe(read);
-    if (requireFresh && !identical(read, observed)) {
+    if (requireFresh && _paymentSnapshot(read) != _paymentSnapshot(observed)) {
       throw CustomerApiException('Versi tagihan belum mutakhir.');
     }
     return observed;

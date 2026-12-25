@@ -505,10 +505,7 @@ void main() {
         await tester.pumpWidget(
           const MaterialApp(home: Scaffold(body: QrisMatrixImage())),
         );
-        expect(
-          find.text('Menyiapkan kode QRIS dari server pembayaran...'),
-          findsOneWidget,
-        );
+        expect(find.text('Menyiapkan kode QRIS…'), findsOneWidget);
         expect(find.byIcon(Icons.qr_code_2_rounded), findsNothing);
       },
     );

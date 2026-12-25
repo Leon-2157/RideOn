@@ -16,6 +16,8 @@ import 'package:rideon/features/home/presentation/modules/header_banner/header_b
 import 'package:rideon/features/home/presentation/pages/global_search_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'payment_qa_fixture.dart';
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -354,6 +356,10 @@ void main() {
       final client = MockClient((request) async {
         requests.add(request.url);
         switch (request.url.path) {
+          case '/v1/health':
+            return http.Response(jsonEncode(qaFinanceHealth), 200);
+          case '/v1/orders/capabilities':
+            return http.Response(jsonEncode(qaCheckoutCapabilities()), 200);
           case '/v1/menus':
             return http.Response('{"menus":[]}', 200);
           case '/v1/stores':
@@ -382,7 +388,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(storeLoadedBeforePromos, 1);
-      expect(requests.first.queryParameters['sort'], 'weekly');
+      expect(
+        requests
+            .singleWhere((r) => r.path == '/v1/menus')
+            .queryParameters['sort'],
+        'weekly',
+      );
       expect(find.text('Promo toko gagal dimuat.'), findsOneWidget);
       expect(find.text('Toko REST'), findsOneWidget);
       expect(find.text('Katalog FlexFood gagal dimuat.'), findsNothing);

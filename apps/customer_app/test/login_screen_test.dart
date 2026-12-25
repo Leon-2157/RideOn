@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rideon/features/auth/presentation/pages/forgot_password_screen.dart';
 import 'package:rideon/features/auth/presentation/pages/login_screen.dart';
 import 'package:rideon/features/auth/presentation/pages/register_screen.dart';
+import 'package:rideon/features/pengaturan/presentation/pages/keamanan_akun_screen.dart';
 
 void main() {
   group('LoginScreen Tests', () {
@@ -35,7 +36,12 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('btn_masuk_login')));
       await tester.pumpAndSettle();
-      expect(find.text('Server tidak dapat dijangkau'), findsOneWidget);
+      expect(
+        find.text(
+          'Tidak dapat terhubung. Periksa koneksi internet Anda dan coba lagi.',
+        ),
+        findsOneWidget,
+      );
       expect(api.hasSession, isFalse);
     });
     testWidgets('LoginScreen renders card, inputs, and buttons', (
@@ -48,8 +54,8 @@ void main() {
       expect(find.text('Kata Sandi'), findsOneWidget);
       expect(find.text('Lupa kata sandi?'), findsOneWidget);
       expect(find.text('MASUK'), findsOneWidget);
-      expect(find.text('ATAU'), findsOneWidget);
-      expect(find.text('Lanjutkan Dengan Google'), findsOneWidget);
+      expect(find.text('ATAU'), findsNothing);
+      expect(find.byKey(const Key('btn_google_login')), findsNothing);
       expect(
         find.byWidgetPredicate(
           (w) =>
@@ -140,7 +146,8 @@ void main() {
           );
           return;
         }
-        expect(find.textContaining('qa-1'), findsOneWidget);
+        expect(find.text('Ketentuan akses terbatas'), findsOneWidget);
+        expect(find.textContaining('qa-1'), findsNothing);
         // Agree to terms -> closes modal and checks checkbox (figma: ceklis.png)
         await tester.tap(find.byKey(const Key('btn_agree_terms')));
         await tester.pumpAndSettle();
@@ -211,7 +218,9 @@ void main() {
   });
 
   for (final signup in [false, true]) {
-    testWidgets('Google disabled: signup=$signup', (tester) async {
+    testWidgets('Google is hidden when unavailable: signup=$signup', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: signup ? const RegisterScreen() : const LoginScreen(),
@@ -220,10 +229,8 @@ void main() {
       final button = find.byKey(
         Key(signup ? 'btn_google_signup' : 'btn_google_login'),
       );
-      await tester.ensureVisible(button);
-      await tester.tap(button);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Google tidak tersedia'), findsOneWidget);
+      expect(button, findsNothing);
+      expect(find.text('ATAU'), findsNothing);
       expect(CustomerApiService().hasSession, isFalse);
     });
   }
@@ -262,7 +269,7 @@ void main() {
               200,
             );
           }
-          return http.Response(jsonEncode({'success': true}), 200);
+          return http.Response('{"success":true,"updated":true}', 200);
         }),
       );
       addTearDown(() => CustomerApiService().resetForTest());
@@ -282,17 +289,31 @@ void main() {
       if (!CustomerEnvironment.qa) {
         expect(calls, isEmpty);
         expect(
-          find.textContaining('Kode OTP tidak dapat dikirim'),
+          find.textContaining('Kode verifikasi tidak dapat diminta'),
           findsOneWidget,
         );
         expect(find.byKey(const Key('otp_box_0')), findsNothing);
         return;
       }
-      expect(find.text('OTP simulasi QA: 111111'), findsOneWidget);
+      expect(find.textContaining('111111'), findsNothing);
       expect(
         find.text(email ? 'Verifikasi Email' : 'Verifikasi WhatsApp'),
         findsOneWidget,
       );
+      const resendKey = Key('btn_kirim_ulang_kode_pemulihan');
+      expect(find.byKey(resendKey), findsNothing);
+      expect(find.textContaining('Kirim ulang dalam'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 61));
+      expect(
+        find.widgetWithText(
+          TextButton,
+          email ? 'KIRIM ULANG KE EMAIL' : 'KIRIM ULANG KE WHATSAPP',
+        ),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.byKey(resendKey));
+      await tester.tap(find.byKey(resendKey));
+      await tester.pumpAndSettle();
       for (int i = 0; i < 6; i++) {
         await tester.enterText(find.byKey(Key('otp_box_$i')), '1');
       }
@@ -304,9 +325,12 @@ void main() {
       await tester.tap(find.byKey(const Key('btn_simpan_sandi_baru')));
       await tester.pumpAndSettle();
       expect(find.text('Berhasil Diubah!'), findsOneWidget);
-      expect(calls, hasLength(3));
-      expect(calls.first.url.path, '/v1/auth/otp/send');
-      expect(calls[1].url.path, '/v1/auth/otp/verify');
+      expect(calls.map((request) => request.url.path), [
+        '/v1/auth/otp/send',
+        '/v1/auth/otp/send',
+        '/v1/auth/otp/verify',
+        '/v1/auth/reset-password',
+      ]);
       for (final request in calls) {
         final body = jsonDecode(request.body);
         expect(body['target'], target);
@@ -317,5 +341,168 @@ void main() {
       expect(jsonDecode(calls.last.body)['new_password'], 'passwordBaru123');
       expect(jsonDecode(calls.last.body)['verification_token'], 'qa-proof');
     });
+  }
+
+  for (final resetStatus in [400, 200]) {
+    testWidgets('Unconfirmed reset ($resetStatus) requires a new code', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final requests = <(String, Map<String, dynamic>)>[];
+      var generation = 0;
+      final api = CustomerApiService()
+        ..resetForTest(
+          client: MockClient((request) async {
+            final path = request.url.path;
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            requests.add((path, body));
+            final scope = {
+              'target': body['target'],
+              'channel': body['channel'],
+              'purpose': 'RESET_PASSWORD',
+              'success': true,
+            };
+            if (path == '/v1/auth/otp/send') {
+              generation++;
+              return http.Response(
+                jsonEncode({
+                  ...scope,
+                  'provider_used': 'simulated_local',
+                  'simulated': true,
+                  'simulated_code': '738296',
+                }),
+                200,
+              );
+            }
+            if (path == '/v1/auth/otp/verify') {
+              return http.Response(
+                jsonEncode({
+                  ...scope,
+                  'verified': true,
+                  'verification_token': 'fixture-proof-$generation',
+                }),
+                200,
+              );
+            }
+            if (generation == 2) {
+              return resetStatus == 400
+                  ? http.Response(
+                      '{"error":"Bukti verifikasi kedaluwarsa"}',
+                      400,
+                    )
+                  : http.Response('{"success":true,"updated":false}', 200);
+            }
+            return http.Response('{"success":true,"updated":true}', 200);
+          }),
+        );
+      addTearDown(() => api.resetForTest());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: resetStatus == 400
+              ? const KeamananAkunScreen(hasPasswordOverride: true)
+              : const LoginScreen(),
+        ),
+      );
+
+      Future<void> press(String key) async {
+        final button = find.byKey(Key(key));
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> verify() async {
+        const code = '738296';
+        for (var i = 0; i < code.length; i++) {
+          await tester.enterText(find.byKey(Key('otp_box_$i')), code[i]);
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        expect(requests.last.$1, '/v1/auth/otp/verify');
+        expect(requests.last.$2['code'], code);
+        expect(find.text('Buat Kata Sandi Baru'), findsOneWidget);
+      }
+
+      Future<void> password(String value) async {
+        for (final key in [
+          'input_new_password',
+          'input_confirm_new_password',
+        ]) {
+          await tester.enterText(find.byKey(Key(key)), value);
+        }
+        await press('btn_simpan_sandi_baru');
+      }
+
+      const email = 'recovery@example.test';
+      final identifier = find.byKey(const Key('input_forgot_identifier'));
+      await press('link_lupa_kata_sandi');
+      await tester.enterText(identifier, 'old@example.test');
+      await press('btn_kirim_kode_otp');
+      await press('btn_ganti_kontak_pemulihan');
+      expect(
+        tester.widget<TextField>(identifier).controller!.text,
+        'old@example.test',
+      );
+      await tester.enterText(identifier, email);
+      await press('btn_kirim_kode_otp');
+      await verify();
+
+      await password('é' * 37);
+      expect(find.textContaining('Kata sandi terlalu panjang'), findsOneWidget);
+      expect(requests.map((r) => r.$1), [
+        '/v1/auth/otp/send',
+        '/v1/auth/otp/send',
+        '/v1/auth/otp/verify',
+      ]);
+      final sessionBeforeReset = api.sessionGeneration;
+      await password('passwordBaru123');
+      expect(find.text('Berhasil Diubah!'), findsNothing);
+      expect(find.byKey(const Key('btn_simpan_sandi_baru')), findsNothing);
+      expect(find.textContaining('Minta kode baru'), findsOneWidget);
+      expect(tester.widget<TextField>(identifier).controller!.text, email);
+      expect(api.sessionGeneration, sessionBeforeReset);
+
+      await press('btn_kirim_kode_otp');
+      await verify();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('input_new_password')))
+            .controller!
+            .text,
+        isEmpty,
+      );
+      await password('passwordBaru123');
+      expect(find.text('Berhasil Diubah!'), findsOneWidget);
+      await press('btn_masuk_sekarang_reset_success');
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.byType(ForgotPasswordScreen), findsNothing);
+      expect(
+        Navigator.of(tester.element(find.byType(LoginScreen))).canPop(),
+        isFalse,
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('input_login_identifier')))
+            .controller!
+            .text,
+        email,
+      );
+      expect(requests.map((r) => r.$1), [
+        '/v1/auth/otp/send',
+        '/v1/auth/otp/send',
+        '/v1/auth/otp/verify',
+        '/v1/auth/reset-password',
+        '/v1/auth/otp/send',
+        '/v1/auth/otp/verify',
+        '/v1/auth/reset-password',
+      ]);
+      expect(requests.skip(1).map((r) => r.$2['target']), everyElement(email));
+      expect(
+        requests
+            .where((r) => r.$1 == '/v1/auth/reset-password')
+            .map((r) => r.$2['verification_token']),
+        ['fixture-proof-2', 'fixture-proof-3'],
+      );
+    }, skip: !CustomerEnvironment.qa);
   }
 }

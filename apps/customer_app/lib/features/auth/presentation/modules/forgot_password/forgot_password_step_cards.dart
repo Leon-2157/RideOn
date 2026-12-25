@@ -120,7 +120,7 @@ class ForgotVerifyOtpCard extends StatelessWidget {
   final bool isLoading;
   final VoidCallback onVerifyOtp;
   final VoidCallback onResendOtp;
-  final VoidCallback onBackToLogin;
+  final VoidCallback onChangeContact;
 
   const ForgotVerifyOtpCard({
     super.key,
@@ -134,7 +134,7 @@ class ForgotVerifyOtpCard extends StatelessWidget {
     required this.isLoading,
     required this.onVerifyOtp,
     required this.onResendOtp,
-    required this.onBackToLogin,
+    required this.onChangeContact,
   });
 
   @override
@@ -153,7 +153,7 @@ class ForgotVerifyOtpCard extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          'Masukkan 6 digit kode OTP yang kami kirimkan ke $target.',
+          'Masukkan 6 digit kode verifikasi untuk $target.',
           textAlign: TextAlign.center,
           style: GoogleFonts.roboto(
             fontSize: 11.5,
@@ -237,7 +237,7 @@ class ForgotVerifyOtpCard extends StatelessWidget {
         const SizedBox(height: 12),
         if (resendCountdown > 0)
           Text(
-            'Kode kadaluarsa dalam 0:${resendCountdown.toString().padLeft(2, '0')}',
+            'Kirim ulang dalam 0:${resendCountdown.toString().padLeft(2, '0')}',
             textAlign: TextAlign.center,
             style: GoogleFonts.roboto(
               fontSize: 11,
@@ -246,10 +246,11 @@ class ForgotVerifyOtpCard extends StatelessWidget {
             ),
           )
         else
-          GestureDetector(
-            onTap: isLoading ? null : onResendOtp,
+          TextButton(
+            key: const Key('btn_kirim_ulang_kode_pemulihan'),
+            onPressed: isLoading ? null : onResendOtp,
             child: Text(
-              'KIRIM ULANG KODE OTP VIA WA',
+              isEmail ? 'KIRIM ULANG KE EMAIL' : 'KIRIM ULANG KE WHATSAPP',
               style: GoogleFonts.roboto(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
@@ -294,7 +295,11 @@ class ForgotVerifyOtpCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 20),
-        _ForgotBackToLoginLink(onTap: onBackToLogin),
+        TextButton(
+          key: const Key('btn_ganti_kontak_pemulihan'),
+          onPressed: isLoading ? null : onChangeContact,
+          child: const Text('Ganti email atau nomor WhatsApp'),
+        ),
       ],
     );
   }

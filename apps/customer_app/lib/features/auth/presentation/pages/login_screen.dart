@@ -302,14 +302,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
               // Tombol: MASUK
               _buildPrimaryButton(),
-              const SizedBox(height: 10),
-
-              // Divider: ATAU
-              _buildOrDivider(),
-              const SizedBox(height: 10),
-
-              // Tombol: Lanjutkan Dengan Google
-              _buildGoogleButton(),
+              if (CustomerEnvironment.firebase) ...[
+                const SizedBox(height: 10),
+                _buildOrDivider(),
+                const SizedBox(height: 10),
+                _buildGoogleButton(),
+              ],
               const SizedBox(height: 24),
 
               // Footer: Belum punya akun? Daftar Sekarang

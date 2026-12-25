@@ -218,6 +218,7 @@ func (srv *Server) routes() *http.ServeMux {
 
 	// Orders & Drivers
 	mux.HandleFunc("/v1/drivers/", srv.handleDriverSubtree)
+	mux.HandleFunc("/v1/orders/capabilities", srv.handleOrderCapabilities)
 	mux.HandleFunc("/v1/orders/estimate", srv.handleOrderEstimate)
 	mux.HandleFunc("/v1/orders", srv.handleOrders)
 	mux.HandleFunc("/v1/orders/", srv.handleOrderSubtree)

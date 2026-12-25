@@ -86,7 +86,7 @@ class WaGatewayService {
           simulatedCode: simulation,
           message: simulation == null
               ? 'OTP terkirim via WhatsApp'
-              : 'OTP simulasi QA.',
+              : 'Masukkan kode verifikasi untuk melanjutkan.',
         );
       } catch (_) {
         return const WaOtpSendResult(
@@ -126,7 +126,7 @@ class WaGatewayService {
             simulated: simulation != null,
             simulatedCode: simulation,
             message: simulation != null
-                ? 'OTP simulasi QA.'
+                ? 'Masukkan kode verifikasi untuk melanjutkan.'
                 : data['message'] ?? 'OTP terkirim via WhatsApp',
           );
         } else {

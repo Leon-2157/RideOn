@@ -30,18 +30,18 @@ abstract final class CustomerPolicy {
   static const unavailable =
       'Syarat dan kebijakan privasi belum tersedia. Pendaftaran belum dibuka.';
   static const description = available
-      ? 'Dokumen uji QA · $version'
+      ? 'Ketentuan akses terbatas'
       : unavailable;
   static const sections = <String, List<String>>{
     'Syarat & Ketentuan RideOn': [
-      'Gunakan hanya data uji dan nomor simulasi. Jangan membuat pesanan atau transaksi nyata.',
-      'Jaga kerahasiaan kata sandi dan kode OTP. Jangan gunakan akun uji milik orang lain.',
+      'Jangan gunakan data pribadi atau lakukan transaksi sungguhan.',
+      'Jaga kerahasiaan kata sandi dan kode verifikasi. Jangan gunakan akun milik orang lain.',
     ],
     'Kebijakan Privasi RideOn': [
-      'RideOn menyimpan nama, nomor WhatsApp dan email opsional untuk mengelola akun uji. Kode OTP di lingkungan QA hanya simulasi dan tidak membuktikan kepemilikan kontak nyata.',
+      'RideOn menyimpan nama, nomor WhatsApp, dan email opsional untuk mengelola akses akun. Kode verifikasi belum membuktikan kepemilikan kontak pada akses ini.',
       'Email yang diisi saat daftar belum terverifikasi. Verifikasi email di pengaturan sebelum memakainya untuk memulihkan akun.',
-      'Pencarian katalog tidak mengirim teks ke penyedia tempat. RideOn memakai titik yang Anda pilih untuk alamat atau rute. Penyedia peta eksternal dan panggilan suara belum aktif di QA.',
-      'Server mencatat versi syarat dan kebijakan privasi yang Anda setujui. Hubungi pengelola QA untuk menghapus data uji.',
+      'Pencarian katalog tidak mengirim teks ke penyedia tempat. RideOn memakai titik yang Anda pilih untuk alamat atau rute. Peta jalan dan panggilan suara belum tersedia.',
+      'RideOn mencatat versi syarat dan kebijakan privasi yang Anda setujui. Hubungi tim RideOn untuk meminta penghapusan data akun.',
     ],
   };
 }

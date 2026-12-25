@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/checkout_availability.dart';
 import '../models/customer_models.dart';
 import '../models/order_location.dart';
 
@@ -406,7 +407,24 @@ class CustomerApiService {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       final msg = (map['error'] ?? map['message'] ?? 'HTTP ${res.statusCode}')
           .toString();
-      throw CustomerApiException(msg, res.statusCode);
+      // Older servers still return internal terms in these error messages.
+      final message = switch (msg) {
+        'Simulator QRIS belum siap. Pesanan baru ditahan.' ||
+        'Pembuatan tagihan QRIS hanya tersedia di simulator QA' =>
+          'QRIS belum tersedia untuk pesanan baru.',
+        'Penolakan nota hanya tersedia di QA' =>
+          'Nota belum dapat ditolak. Coba lagi nanti.',
+        'Bantuan nota hanya tersedia di QA' =>
+          'Bantuan terkait nota belum tersedia. Coba lagi nanti.',
+        'Penyelesaian memerlukan kontrak QA dan bukti transaksi' ||
+        'Wallet platform QA belum tersedia' => 'Penyelesaian pesanan belum dapat dikonfirmasi. Cek status di Aktivitas.',
+        'Simulator refund tidak aktif' => 'Pengembalian dana belum tersedia.',
+        'Konfirmasi simulator tidak lengkap' =>
+          'Konfirmasi pengembalian dana belum lengkap.',
+        'Hasil simulasi belum diketahui; ulangi permintaan yang sama' => 'Status pengembalian dana belum dapat dipastikan. Ulangi permintaan yang sama.',
+        _ => msg,
+      };
+      throw CustomerApiException(message, res.statusCode);
     }
     return map;
   }
@@ -426,7 +444,9 @@ class CustomerApiService {
         .then(http.Response.fromStream)
         .timeout(_timeout);
     if (response.statusCode != 200) {
-      throw CustomerApiException('Pemeriksaan lingkungan API gagal.');
+      throw CustomerApiException(
+        'Layanan RideOn belum dapat dihubungi. Coba lagi nanti.',
+      );
     }
     final health = _decodeJson(response);
     if (health['service'] != 'rideon-api' ||
@@ -434,13 +454,32 @@ class CustomerApiService {
         health['customer_auth_contract'] is! int ||
         health['customer_auth_contract'] != 1 ||
         health['database'] != 'connected') {
-      throw CustomerApiException('Lingkungan atau versi API tidak sesuai.');
+      throw CustomerApiException(
+        'Aplikasi belum dapat terhubung ke layanan RideOn.',
+      );
     }
     // A read-only QA server can still recover existing orders.
     return CustomerEnvironment.qa &&
         health['order_contract'] is int &&
         health['order_contract'] == 2 &&
         health['finance_qa'] == true;
+  }
+
+  /// No account, address, or order data is needed to check new-order methods.
+  Future<CheckoutAvailability?> checkoutAvailability() async {
+    if (!CustomerEnvironment.qa) return null;
+    final data = await _requestJson(
+      'GET',
+      '/v1/orders/capabilities',
+      authenticated: false,
+      onFinance: (finance) {
+        if (!finance) {
+          throw CustomerApiException('Pembayaran belum tersedia.', 503);
+        }
+      },
+      expectedStatus: 200,
+    );
+    return CheckoutAvailability.fromJson(data, CustomerEnvironment.name);
   }
 
   Future<Map<String, dynamic>> _requestJson(
@@ -455,7 +494,9 @@ class CustomerApiService {
   }) async {
     final generation = _generation;
     if (_envBaseUrl.isEmpty) {
-      throw CustomerApiException('Konfigurasi API tidak tersedia');
+      throw CustomerApiException(
+        'Layanan RideOn belum dapat diakses dari aplikasi ini.',
+      );
     }
     final headers = authenticated
         ? await _headers()
@@ -472,7 +513,7 @@ class CustomerApiService {
       _guard(generation);
       if (requireFinance && !finance) {
         throw CustomerApiException(
-          'Pembayaran QA belum tersedia. Pesanan lama tetap dapat diperiksa di Aktivitas.',
+          'Pembayaran belum tersedia. Cek pesanan sebelumnya di Aktivitas.',
           503,
         );
       }
@@ -492,7 +533,9 @@ class CustomerApiService {
       _guard(generation);
       final data = _decodeJson(response);
       if (expectedStatus != null && response.statusCode != expectedStatus) {
-        throw CustomerApiException('Respons server belum terkonfirmasi.');
+        throw CustomerApiException(
+          'Tindakan belum terkonfirmasi. Cek status sebelum mencoba lagi.',
+        );
       }
       return data;
     } on CustomerApiException catch (e) {
@@ -514,7 +557,9 @@ class CustomerApiService {
       rethrow;
     } catch (_) {
       _guard(generation);
-      throw CustomerApiException('Server tidak dapat dijangkau');
+      throw CustomerApiException(
+        'Tidak dapat terhubung. Periksa koneksi internet Anda dan coba lagi.',
+      );
     } finally {
       if (owned && _pendingClients.remove(client)) client.close();
     }
@@ -976,9 +1021,10 @@ class CustomerApiService {
     required String newPassword,
   }) async {
     final generation = _generation;
-    await _requestJson(
+    final data = await _requestJson(
       'POST',
       '/v1/auth/reset-password',
+      expectedStatus: 200,
       authenticated: false,
       body: {
         'target': target,
@@ -988,14 +1034,17 @@ class CustomerApiService {
       },
     );
     _guard(generation);
+    if (data['success'] != true ||
+        data['updated'] != true ||
+        data['error'] != null) {
+      throw CustomerApiException('Perubahan kata sandi belum dikonfirmasi.');
+    }
     await logout();
   }
 
   Future<Map<String, dynamic>> getAppVersion({String app = 'customer'}) async {
     if (!CustomerEnvironment.production && clientOverride == null) {
-      throw CustomerApiException(
-        'Pembaruan aplikasi tidak tersedia di lingkungan ini',
-      );
+      throw CustomerApiException('Pembaruan aplikasi belum dapat diperiksa.');
     }
     return _requestJson(
       'GET',

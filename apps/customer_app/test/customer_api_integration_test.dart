@@ -121,6 +121,43 @@ void main() {
   });
 
   group('CustomerApiService MockClient contracts', () {
+    test('order estimate describes unavailable QRIS without internal terms', () async {
+      final api = CustomerApiService();
+      api.resetForTest(
+        client: MockClient((request) async {
+          switch (request.url.path) {
+            case '/v1/health':
+              return http.Response(jsonEncode(qaFinanceHealth), 200);
+            case '/v1/auth/login':
+              return http.Response(
+                '{"token":"test-session","user":{"id":"test-customer","role":"CUSTOMER","status":"ACTIVE"}}',
+                200,
+              );
+            case '/v1/orders/estimate':
+              return http.Response(
+                '{"error":"Simulator QRIS belum siap. Pesanan baru ditahan."}',
+                503,
+              );
+            default:
+              fail('Unexpected request: ${request.url.path}');
+          }
+        }),
+      );
+      await api.login('mock-account', 'mock-password');
+      await expectLater(
+        api.estimateOrder(serviceType: 'RIDE_MOTOR', paymentMethod: 'QRIS'),
+        throwsA(
+          isA<CustomerApiException>()
+              .having((error) => error.statusCode, 'status code', 503)
+              .having(
+                (error) => error.message,
+                'message',
+                'QRIS belum tersedia untuk pesanan baru.',
+              ),
+        ),
+      );
+    }, skip: !CustomerEnvironment.qa);
+
     test(
       'version is public; account settings require the REST session',
       () async {
@@ -433,7 +470,7 @@ void main() {
           isA<CustomerApiException>().having(
             (e) => e.message,
             'message',
-            'Pesanan baru hanya tersedia di simulasi QA.',
+            'Pesanan baru belum tersedia. Buka Aktivitas untuk melihat pesanan sebelumnya.',
           ),
         );
         await expectLater(estimate(), qaOnly);
@@ -586,7 +623,7 @@ void main() {
         find.text('Nominal dasar: Rp 35000 • Kode unik: 123'),
         findsOneWidget,
       );
-      expect(find.text('Total simulasi: Rp 35123'), findsOneWidget);
+      expect(find.text('Total tagihan: Rp 35123'), findsOneWidget);
       expect(find.byKey(const ValueKey('btn_download_qris')), findsNothing);
       expect(
         find.byKey(const ValueKey('btn_check_qris_status')),

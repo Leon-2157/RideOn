@@ -107,6 +107,7 @@ void main() {
       await tap('checkbox_terms');
       await tap('btn_buat_akun');
       expect(calls.single.url.path, '/v1/auth/otp/send');
+      expect(find.textContaining('654321'), findsNothing);
       await verify('111111');
       expect(find.textContaining('Kode OTP tidak valid'), findsOneWidget);
       expect(calls, hasLength(2));

@@ -7,6 +7,20 @@ const qaFinanceHealth = {
   'finance_qa': true,
 };
 
+Map<String, Object> qaCheckoutCapabilities({
+  bool cash = true,
+  bool qris = true,
+}) => {
+  'checkout_contract': 1,
+  'environment': 'qa',
+  'payment_methods': <String, List<String>>{
+    'RIDE_MOTOR': [if (cash) 'CASH', if (qris) 'QRIS'],
+    'RIDE_MOBIL': [if (cash) 'CASH', if (qris) 'QRIS'],
+    'FLEX_FOOD': [if (qris) 'QRIS'],
+    'FLEX_SEND': [if (cash) 'CASH'],
+  },
+};
+
 Map<String, Object?> qaPayment(
   Map<String, dynamic> order, {
   Object attemptId = 'qa-attempt-1',

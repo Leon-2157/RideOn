@@ -145,7 +145,11 @@ void _paymentReplacement() {
       bill['service_type'] = 'FLEX_FOOD';
       await panel(t);
       expect(find.text('Ganti ke tunai'), findsNothing);
-      expect(find.textContaining('Referensi simulasi'), findsNothing);
+      expect(find.textContaining('Referensi tagihan:'), findsNothing);
+      expect(
+        find.text('Tagihan ini tidak dapat dibayar. Jangan transfer dana.'),
+        findsOneWidget,
+      );
       final button = find.widgetWithText(TextButton, 'Ganti QRIS kedaluwarsa');
       final tap = t.widget<TextButton>(button).onPressed!;
       tap();
@@ -163,9 +167,9 @@ void _paymentReplacement() {
       );
       expect(calls, isNot(contains('POST $path/payment')));
       expect(api.activeOrder.value?.orderVersion, 4);
-      await t.tap(find.text('Siapkan simulasi'));
+      await t.tap(find.text('Siapkan tagihan'));
       await t.pumpAndSettle();
-      expect(find.text('Referensi simulasi: QA-new'), findsOneWidget);
+      expect(find.text('Referensi tagihan: QA-new'), findsOneWidget);
       expect(calls.where((c) => c == 'POST $path/payment'), hasLength(1));
       await t.pumpWidget(const SizedBox());
     },
@@ -240,8 +244,8 @@ void _paymentReplacement() {
       bill['order_version'] = 4;
       await t.tap(find.text('Cek status pembayaran'));
       await t.pumpAndSettle();
-      expect(find.textContaining('QA belum tersedia'), findsOneWidget);
-      expect(find.text('Siapkan simulasi'), findsNothing);
+      expect(find.textContaining('Pembayaran belum tersedia'), findsOneWidget);
+      expect(find.text('Siapkan tagihan'), findsNothing);
       expect(calls.where((c) => c.startsWith('POST')), isEmpty);
     },
   );

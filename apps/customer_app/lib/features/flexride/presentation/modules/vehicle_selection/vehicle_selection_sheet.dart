@@ -181,7 +181,7 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
               TextButton(
                 onPressed: widget.onRetry,
                 child: const Text(
-                  "Tarif atau pembayaran QA belum tersedia • Coba lagi",
+                  "Tarif atau pembayaran belum tersedia. Coba lagi.",
                 ),
               )
             else if (widget.approximate)
@@ -403,7 +403,7 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                   ),
 
                   if (_selectedPaymentMethod == 'qris')
-                    const Text('Simulasi QA, tanpa pembayaran nyata.'),
+                    const Text('Tidak perlu melakukan transfer.'),
                 ],
               ),
             ),

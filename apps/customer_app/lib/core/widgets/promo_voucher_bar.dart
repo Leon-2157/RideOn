@@ -138,7 +138,7 @@ class _PromoVoucherBarState extends State<PromoVoucherBar> {
                   padding: const EdgeInsets.symmetric(vertical: 20),
                   child: Center(
                     child: Text(
-                      'Gagal memuat daftar promo dari server.',
+                      'Promo gagal dimuat. Coba lagi.',
                       style: GoogleFonts.roboto(
                         fontSize: 13,
                         color: const Color(0xFF6B6880),
@@ -183,9 +183,7 @@ class _PromoVoucherBarState extends State<PromoVoucherBar> {
                           decoration: BoxDecoration(
                             color: const Color(0xFFFAF9FF),
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: const Color(0xFFDCD7FF),
-                            ),
+                            border: Border.all(color: const Color(0xFFDCD7FF)),
                           ),
                           child: Row(
                             children: [
@@ -290,7 +288,10 @@ class _PromoVoucherBarState extends State<PromoVoucherBar> {
               TextButton(
                 onPressed: widget.isLoading ? null : _openPromoPicker,
                 style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),

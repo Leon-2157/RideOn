@@ -894,15 +894,19 @@ void main() {
       await tester.pumpAndSettle();
       if (!CustomerEnvironment.qa) {
         expect(requests, isEmpty);
-        expect(find.textContaining('Gagal mengirim kode OTP'), findsOneWidget);
+        expect(
+          find.textContaining('Kode verifikasi tidak dapat diminta'),
+          findsOneWidget,
+        );
         expect(find.text('Kode OTP 6 Digit'), findsNothing);
         return;
       }
       expect(find.text('Kode OTP 6 Digit'), findsOneWidget);
-      expect(find.textContaining('[123456]'), findsOneWidget);
+      expect(find.textContaining('123456'), findsNothing);
       await tester.pump(const Duration(seconds: 61));
       await tester.tap(find.text('Kirim Ulang OTP'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('123456'), findsNothing);
       for (var i = 0; i < 6; i++) {
         await tester.enterText(find.byKey(Key('email_otp_digit_$i')), '1');
       }
@@ -941,7 +945,7 @@ void main() {
             'purpose': 'UPDATE_CONTACT',
             'provider_used': 'simulated_local',
             'simulated': true,
-            'simulated_code': '123456',
+            'simulated_code': '738296',
           }),
           200,
         ),
@@ -953,10 +957,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '81234567890');
     await tester.tap(find.text('KIRIM KODE OTP WHATSAPP'));
     await tester.pumpAndSettle();
-    expect(
-      find.textContaining('[123456]'),
-      CustomerEnvironment.qa ? findsOneWidget : findsNothing,
-    );
+    expect(find.textContaining('738296'), findsNothing);
     expect(
       find.text('Verifikasi Kode OTP WhatsApp'),
       CustomerEnvironment.qa ? findsOneWidget : findsNothing,

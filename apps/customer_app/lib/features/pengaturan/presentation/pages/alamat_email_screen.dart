@@ -155,10 +155,10 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
       if (!mounted) return;
       final simulatedCode = res.devOtp;
       if (!CustomerEnvironment.qa && (simulatedCode != null)) {
-        throw 'Layanan OTP belum tersedia. Coba lagi nanti.';
+        throw 'Verifikasi belum dapat dilanjutkan. Coba lagi nanti.';
       }
       if (!res.success) {
-        throw 'Gagal mengirim kode OTP. Silakan coba lagi.';
+        throw 'Kode verifikasi tidak dapat diminta. Coba lagi.';
       }
       for (final controller in _otpControllers) {
         controller.clear();
@@ -170,15 +170,10 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
       });
       _startCountdown();
       _otpFocusNodes.first.requestFocus();
-      final showCode = CustomerEnvironment.qa && simulatedCode != null;
-      if (showCode || isResend) {
+      if (isResend) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              showCode
-                  ? 'Kode OTP Simulasi: [$simulatedCode]'
-                  : 'Kode OTP baru telah dikirimkan ke $target',
-            ),
+            content: Text('Masukkan kode verifikasi untuk melanjutkan.'),
             backgroundColor: const Color(0xFF6B48FC),
           ),
         );
@@ -302,7 +297,7 @@ class _AlamatEmailScreenState extends State<AlamatEmailScreen> {
                               const SizedBox(height: 4),
                               Text(
                                 _isOtpSent
-                                    ? 'Masukkan 6 digit kode OTP yang telah kami kirimkan ke $_pendingEmail untuk menyimpan alamat email baru Anda.'
+                                    ? 'Masukkan 6 digit kode verifikasi untuk menyimpan alamat email baru Anda.'
                                     : _hasCurrentEmail
                                     ? 'Email terdaftar saat ini: ${widget.currentEmail}\nKami akan mengirimkan 6 digit kode OTP ke alamat email baru untuk verifikasi.'
                                     : 'Tambahkan alamat email aktif untuk menerima bukti transaksi. Kami akan mengirimkan 6 digit kode OTP ke email Anda.',

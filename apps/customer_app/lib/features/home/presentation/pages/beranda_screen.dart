@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:rideon/core/constants/app_colors.dart';
+import 'package:rideon/core/widgets/checkout_availability_notice.dart';
 
 import '../modules/header_banner/header_banner_view.dart';
 import '../modules/services_header/services_header_section.dart';
@@ -92,6 +93,9 @@ class _BerandaScreenState extends State<BerandaScreen> {
                 activeServiceIndex: widget.activeServiceIndex,
                 onServiceTap: widget.onServiceTap,
               ),
+            ),
+            SliverToBoxAdapter(
+              child: CheckoutAvailabilityNotice(key: ValueKey(_refresh)),
             ),
             SliverToBoxAdapter(
               child: PilihanTerlarisSection(

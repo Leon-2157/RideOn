@@ -141,7 +141,7 @@ class ActivityPaymentDetails extends StatelessWidget {
         : switch (o.paymentStatus) {
             'PAID' =>
               evidence?.simulated == true
-                  ? 'Lunas (simulasi QA)'
+                  ? 'Konfirmasi tercatat. Tidak ada dana yang ditagihkan.'
                   : 'Tercatat lunas',
             'UNPAID' => 'Belum lunas',
             'PENDING' => 'Menunggu konfirmasi',
@@ -236,9 +236,7 @@ class ActivityPaymentDetails extends StatelessWidget {
         ),
         if (evidence != null) ...[
           _buildReceiptRow(
-            evidence.simulated
-                ? 'Dana tercatat (simulasi QA)'
-                : 'Dana diterima',
+            evidence.simulated ? 'Nominal tercatat' : 'Dana diterima',
             _formatAmount(evidence.amount),
           ),
           if (evidence.uniqueCode case final code? when code > 0)
