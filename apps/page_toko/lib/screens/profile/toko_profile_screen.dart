@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../data/toko_state.dart';
 import '../../services/toko_api_service.dart';
@@ -51,10 +52,21 @@ class _TokoProfileScreenState extends State<TokoProfileScreen> {
         days: TokoState.operationalDays.value,
         openHour: TokoState.openHour.value,
         closeHour: TokoState.closeHour.value,
-        onSave: (d, o, c) {
+        onSave: (d, o, c, autoSyncNow) async {
           TokoState.operationalDays.value = d;
           TokoState.openHour.value = o;
           TokoState.closeHour.value = c;
+          final api = TokoApiService();
+          final sid = TokoState.storeId;
+          if (api.hasSession && sid != null && sid.isNotEmpty) {
+            try {
+              await api.updateStoreHours(sid, openTime: o, closeTime: c);
+              if (autoSyncNow != null && TokoState.userStatus.value == 'ACTIVE') {
+                TokoState.isStoreOpen.value = autoSyncNow;
+                await api.setStoreOpenStatus(sid, autoSyncNow);
+              }
+            } catch (_) {}
+          }
         },
       ),
     );
@@ -493,7 +505,7 @@ class _OperationalHoursSheet extends StatefulWidget {
   final String days;
   final String openHour;
   final String closeHour;
-  final Function(String, String, String) onSave;
+  final Function(String days, String openHour, String closeHour, bool? autoSyncOpen) onSave;
 
   const _OperationalHoursSheet({
     required this.days,
@@ -507,9 +519,28 @@ class _OperationalHoursSheet extends StatefulWidget {
 }
 
 class _OperationalHoursSheetState extends State<_OperationalHoursSheet> {
+  static const List<String> _dayPresets = [
+    'Senin - Minggu',
+    'Senin - Jumat',
+    'Senin - Sabtu',
+    'Sabtu - Minggu',
+  ];
+  static const List<String> _indonesianWeekdays = [
+    'Senin',
+    'Selasa',
+    'Rabu',
+    'Kamis',
+    'Jumat',
+    'Sabtu',
+    'Minggu',
+  ];
+
   late TextEditingController _daysController;
   late TextEditingController _openController;
   late TextEditingController _closeController;
+  Timer? _clockTimer;
+  DateTime _now = DateTime.now();
+  bool _autoSyncRealtime = true;
 
   @override
   void initState() {
@@ -517,18 +548,80 @@ class _OperationalHoursSheetState extends State<_OperationalHoursSheet> {
     _daysController = TextEditingController(text: widget.days);
     _openController = TextEditingController(text: widget.openHour);
     _closeController = TextEditingController(text: widget.closeHour);
+    _clockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
   }
 
   @override
   void dispose() {
+    _clockTimer?.cancel();
     _daysController.dispose();
     _openController.dispose();
     _closeController.dispose();
     super.dispose();
   }
 
+  String _fmtTime(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}.${dt.minute.toString().padLeft(2, '0')}';
+
+  bool _isWeekdayAllowed(String daysText, int weekday) {
+    final lower = daysText.toLowerCase();
+    if (lower.contains('setiap') || lower.contains('senin - minggu') || lower.contains('senin-minggu')) {
+      return true;
+    }
+    if (lower.contains('senin - jumat') || lower.contains('senin-jumat')) {
+      return weekday >= DateTime.monday && weekday <= DateTime.friday;
+    }
+    if (lower.contains('senin - sabtu') || lower.contains('senin-sabtu')) {
+      return weekday >= DateTime.monday && weekday <= DateTime.saturday;
+    }
+    if (lower.contains('sabtu - minggu') || lower.contains('sabtu-minggu')) {
+      return weekday == DateTime.saturday || weekday == DateTime.sunday;
+    }
+    final todayName = _indonesianWeekdays[weekday - 1].toLowerCase();
+    return lower.contains(todayName) || true;
+  }
+
+  bool? _evaluateRealtimeOpen() {
+    final timePattern = RegExp(r'^([01]\d|2[0-3])[:.]([0-5]\d)$');
+    final openMatch = timePattern.firstMatch(_openController.text.trim());
+    final closeMatch = timePattern.firstMatch(_closeController.text.trim());
+    if (openMatch == null || closeMatch == null) return null;
+    final openMin = int.parse(openMatch.group(1)!) * 60 + int.parse(openMatch.group(2)!);
+    final closeMin = int.parse(closeMatch.group(1)!) * 60 + int.parse(closeMatch.group(2)!);
+    if (openMin >= closeMin) return null;
+    if (!_isWeekdayAllowed(_daysController.text.trim(), _now.weekday)) return false;
+    final nowMin = _now.hour * 60 + _now.minute;
+    return nowMin >= openMin && nowMin < closeMin;
+  }
+
+  Future<void> _pickTime(TextEditingController controller) async {
+    final timePattern = RegExp(r'^([01]\d|2[0-3])[:.]([0-5]\d)$');
+    final match = timePattern.firstMatch(controller.text.trim());
+    final initial = match != null
+        ? TimeOfDay(hour: int.parse(match.group(1)!), minute: int.parse(match.group(2)!))
+        : TimeOfDay.fromDateTime(_now);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: initial,
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child ?? const SizedBox.shrink(),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      controller.text = '${picked.hour.toString().padLeft(2, '0')}.${picked.minute.toString().padLeft(2, '0')}';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final realtimeOpen = _evaluateRealtimeOpen();
+    final dayName = _indonesianWeekdays[_now.weekday - 1];
+    final currentClock = _fmtTime(_now);
+
     return Container(
       padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(context).viewInsets.bottom + 24),
       decoration: const BoxDecoration(
@@ -553,6 +646,45 @@ class _OperationalHoursSheetState extends State<_OperationalHoursSheet> {
                 IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
               ],
             ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: realtimeOpen == true
+                    ? const Color(0xFFECFDF5)
+                    : (realtimeOpen == false ? const Color(0xFFFFFBEB) : AppColors.primarySoft.withValues(alpha: 0.4)),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: realtimeOpen == true
+                      ? const Color(0xFFA7F3D0)
+                      : (realtimeOpen == false ? const Color(0xFFFDE68A) : AppColors.borderLight),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    realtimeOpen == true ? Icons.schedule_rounded : Icons.access_time_filled_rounded,
+                    size: 18,
+                    color: realtimeOpen == true ? AppColors.success : const Color(0xFFD97706),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      realtimeOpen == null
+                          ? 'Waktu sekarang: $dayName, $currentClock'
+                          : (realtimeOpen
+                              ? 'Realtime ($dayName $currentClock): BUKA sesuai jadwal'
+                              : 'Realtime ($dayName $currentClock): TUTUP (di luar jadwal)'),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: realtimeOpen == true ? AppColors.success : const Color(0xFFB45309),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(18),
@@ -565,9 +697,25 @@ class _OperationalHoursSheetState extends State<_OperationalHoursSheet> {
                 children: [
                   const Text('Hari Buka', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
                   const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _dayPresets.map((preset) {
+                      final selected = _daysController.text.trim() == preset;
+                      return ChoiceChip(
+                        label: Text(preset, style: TextStyle(fontSize: 11, color: selected ? Colors.white : AppColors.textPrimary)),
+                        selected: selected,
+                        selectedColor: AppColors.primary,
+                        backgroundColor: Colors.white,
+                        onSelected: (_) => setState(() => _daysController.text = preset),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 8),
                   TextField(
                     key: const Key('input_op_days'),
                     controller: _daysController,
+                    onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
                       suffixIcon: const Icon(Icons.calendar_today_rounded, size: 18, color: AppColors.textPrimary),
                       filled: true,
@@ -576,13 +724,33 @@ class _OperationalHoursSheetState extends State<_OperationalHoursSheet> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  const Text('Jam Buka', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Jam Buka', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: GestureDetector(
+                          onTap: () => setState(() => _openController.text = _fmtTime(DateTime.now())),
+                          child: const Text(
+                            'Pakai Jam Sekarang',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primary),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
                   TextField(
                     key: const Key('input_op_open'),
                     controller: _openController,
+                    onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
-                      suffixIcon: const Icon(Icons.access_time_rounded, size: 18, color: AppColors.textPrimary),
+                      suffixIcon: IconButton(
+                        icon: const Icon(Icons.access_time_rounded, size: 18, color: AppColors.primary),
+                        onPressed: () => _pickTime(_openController),
+                      ),
                       filled: true,
                       fillColor: Colors.white,
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
@@ -594,12 +762,33 @@ class _OperationalHoursSheetState extends State<_OperationalHoursSheet> {
                   TextField(
                     key: const Key('input_op_close'),
                     controller: _closeController,
+                    onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
-                      suffixIcon: const Icon(Icons.access_time_rounded, size: 18, color: AppColors.textPrimary),
+                      suffixIcon: IconButton(
+                        icon: const Icon(Icons.access_time_rounded, size: 18, color: AppColors.primary),
+                        onPressed: () => _pickTime(_closeController),
+                      ),
                       filled: true,
                       fillColor: Colors.white,
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                     ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Sinkronkan status Buka/Tutup toko sesuai waktu realtime saat simpan',
+                          style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                        ),
+                      ),
+                      Switch(
+                        value: _autoSyncRealtime,
+                        onChanged: (v) => setState(() => _autoSyncRealtime = v),
+                        activeThumbColor: AppColors.primary,
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -648,7 +837,8 @@ class _OperationalHoursSheetState extends State<_OperationalHoursSheet> {
                     );
                     return;
                   }
-                  widget.onSave(days, open, close);
+                  final syncStatus = _autoSyncRealtime ? _evaluateRealtimeOpen() : null;
+                  widget.onSave(days, open, close, syncStatus);
                   Navigator.pop(context);
                 },
                 icon: const Icon(Icons.save_rounded, size: 18),

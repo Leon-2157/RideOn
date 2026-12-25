@@ -544,6 +544,24 @@ class TokoApiService {
     _decodeOrThrow(res);
   }
 
+  Future<void> updateStoreHours(
+    String storeId, {
+    required String openTime,
+    required String closeTime,
+  }) async {
+    final res = await _requestWithFallback(
+      (base, headers) => _client.put(
+        Uri.parse('$base/v1/stores/$storeId'),
+        headers: headers,
+        body: jsonEncode({
+          'open_time': openTime.replaceAll('.', ':'),
+          'close_time': closeTime.replaceAll('.', ':'),
+        }),
+      ),
+    );
+    _decodeOrThrow(res);
+  }
+
   Future<bool> setStoreOpenStatus(String storeId, bool isOpen) async {
     final res = await _requestWithFallback(
       (base, headers) => _client.patch(
