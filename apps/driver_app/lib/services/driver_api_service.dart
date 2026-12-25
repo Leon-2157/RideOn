@@ -400,6 +400,28 @@ class DriverApiService {
     return data['verified'] == true || data['success'] == true;
   }
 
+  Future<bool> resetPassword({
+    required String target,
+    required String code,
+    required String newPassword,
+    String? channel,
+  }) async {
+    final resolvedChannel = (channel != null && channel.isNotEmpty)
+        ? channel
+        : (target.contains('@') ? 'EMAIL' : 'WHATSAPP');
+    final data = await _requestJson(
+      'POST',
+      '/v1/auth/reset-password',
+      body: {
+        'target': target.trim(),
+        'channel': resolvedChannel,
+        'code': code.trim(),
+        'new_password': newPassword,
+      },
+    );
+    return data['success'] == true || data['reset'] == true;
+  }
+
   Future<String> uploadDocument(
     String filePath, {
     String category = 'driver_doc',

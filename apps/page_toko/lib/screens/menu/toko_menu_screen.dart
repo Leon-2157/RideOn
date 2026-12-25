@@ -100,6 +100,13 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
         onSave: (newItem) async {
           final api = TokoApiService();
           var storeId = TokoState.storeId;
+          if (api.hasSession && (storeId == null || storeId.isEmpty)) {
+            try {
+              final me = await api.getMe();
+              TokoState.hydrateFromUser(me);
+              storeId = TokoState.storeId;
+            } catch (_) {}
+          }
           if (api.hasSession) {
             try {
               if (storeId == null || storeId.isEmpty) {
@@ -138,14 +145,33 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
                   if (idx != -1) _menuItems[idx] = updated.toScreenMap();
                 });
               } else {
-                final created = await api.createMenu(
-                  storeId,
-                  name: newItem['name'] as String,
-                  category: newItem['category'] as String,
-                  price: newItem['price'] as int,
-                  description: (newItem['desc'] ?? '').toString(),
-                  photoUrl: photoUrl.isNotEmpty ? photoUrl : null,
-                );
+                dynamic created;
+                try {
+                  created = await api.createMenu(
+                    storeId,
+                    name: newItem['name'] as String,
+                    category: newItem['category'] as String,
+                    price: newItem['price'] as int,
+                    description: (newItem['desc'] ?? '').toString(),
+                    photoUrl: photoUrl.isNotEmpty ? photoUrl : null,
+                  );
+                } catch (firstErr) {
+                  // Refresh storeId from /v1/auth/me in case client held a stale storeId
+                  final me = await api.getMe();
+                  TokoState.hydrateFromUser(me);
+                  final freshStoreId = TokoState.storeId;
+                  if (freshStoreId == null || freshStoreId.isEmpty || freshStoreId == storeId) {
+                    rethrow;
+                  }
+                  created = await api.createMenu(
+                    freshStoreId,
+                    name: newItem['name'] as String,
+                    category: newItem['category'] as String,
+                    price: newItem['price'] as int,
+                    description: (newItem['desc'] ?? '').toString(),
+                    photoUrl: photoUrl.isNotEmpty ? photoUrl : null,
+                  );
+                }
                 if (!mounted) return;
                 setState(() {
                   _menuItems.insert(0, created.toScreenMap());

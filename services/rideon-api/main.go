@@ -114,7 +114,7 @@ func main() {
 		aiServiceURL:         strings.TrimRight(getEnv("AI_SERVICE_URL", "http://ai-service:8083"), "/"),
 		osrmBaseURL:          strings.TrimRight(getEnv("OSRM_BASE_URL", "https://router.project-osrm.org"), "/"),
 		resendAPIKey:         strings.TrimSpace(os.Getenv("RESEND_API_KEY")),
-		resendFromEmail:      getEnv("RESEND_FROM_EMAIL", "noreply@rideons.app"),
+		resendFromEmail:      getEnv("RESEND_FROM_EMAIL", "noreply@rideon.my.id"),
 		gmailUser:            strings.TrimSpace(os.Getenv("GMAIL_USER")),
 		gmailAppPassword:     strings.TrimSpace(os.Getenv("GMAIL_APP_PASSWORD")),
 		offerSeconds:         offerSec,
@@ -144,6 +144,7 @@ func main() {
 	mux.HandleFunc("/v1/auth/me", srv.handleAuthMe)
 	mux.HandleFunc("/v1/auth/password", srv.handleAuthPassword)
 	mux.HandleFunc("/v1/auth/verify-password", srv.handleVerifyPassword)
+	mux.HandleFunc("/v1/auth/reset-password", srv.handleResetPassword)
 	mux.HandleFunc("/v1/auth/addresses", srv.handleAuthAddresses)
 	mux.HandleFunc("/v1/auth/addresses/", srv.handleAuthAddressByID)
 

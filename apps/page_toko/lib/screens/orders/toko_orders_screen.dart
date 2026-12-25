@@ -16,6 +16,8 @@ class TokoOrdersScreen extends StatefulWidget {
 class _TokoOrdersScreenState extends State<TokoOrdersScreen> {
   int _selectedTabIndex = 1; // Default to 'Diproses'
   Timer? _pollTimer;
+  Timer? _rtdbDebounce;
+  bool _isFetchingOrders = false;
   StreamSubscription<DatabaseEvent>? _rtdbSub;
 
   @override
@@ -30,26 +32,37 @@ class _TokoOrdersScreenState extends State<TokoOrdersScreen> {
     _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) => _fetchOrders());
     try {
       _rtdbSub = FirebaseDatabase.instance.ref('live_orders').onValue.listen(
-        (_) => _fetchOrders(),
+        (_) {
+          _rtdbDebounce?.cancel();
+          _rtdbDebounce = Timer(const Duration(milliseconds: 1500), () {
+            if (mounted) _fetchOrders();
+          });
+        },
         onError: (_) {},
       );
     } catch (_) {}
   }
 
   Future<void> _fetchOrders() async {
+    if (_isFetchingOrders) return;
     final api = TokoApiService();
     final storeId = TokoState.storeId;
     if (!api.hasSession || storeId == null || storeId.isEmpty) return;
+    _isFetchingOrders = true;
     try {
       final list = await api.getStoreOrders(storeId);
       if (!mounted) return;
       TokoState.orders.value = list.map((o) => o.toScreenMap()).toList();
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _isFetchingOrders = false;
+    }
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _rtdbDebounce?.cancel();
     _rtdbSub?.cancel();
     super.dispose();
   }

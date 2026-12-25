@@ -53,6 +53,21 @@ class TokoApiService {
   String? get savedUserId => _userId;
   String? get savedStoreId => _storeId;
   String get savedUserStatus => _userStatus;
+  String get activeBaseUrl => _activeBaseUrl;
+
+  String resolveUrl(String path) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('blob:') ||
+        trimmed.startsWith('assets/')) {
+      return trimmed;
+    }
+    return trimmed.startsWith('/')
+        ? '$_activeBaseUrl$trimmed'
+        : '$_activeBaseUrl/$trimmed';
+  }
 
   String resolveUrl(String path) {
     final trimmed = path.trim();
@@ -190,6 +205,7 @@ class TokoApiService {
     String? idToken,
     String? name,
     String? avatarUrl,
+    String? idToken,
   }) async {
     final res = await _requestWithFallback(
       (base, headers) => _client.post(
@@ -202,6 +218,7 @@ class TokoApiService {
           'name': name ?? '',
           'avatar_url': avatarUrl ?? '',
           'role': 'STORE',
+          if (idToken != null && idToken.isNotEmpty) 'id_token': idToken,
         }),
       ),
     );
@@ -299,6 +316,31 @@ class TokoApiService {
     return data['verified'] == true || data['success'] == true;
   }
 
+  Future<bool> resetPassword({
+    required String target,
+    required String code,
+    required String newPassword,
+    String? channel,
+  }) async {
+    final resolvedChannel = (channel != null && channel.isNotEmpty)
+        ? channel
+        : (target.contains('@') ? 'EMAIL' : 'WHATSAPP');
+    final res = await _requestWithFallback(
+      (base, headers) => _client.post(
+        Uri.parse('$base/v1/auth/reset-password'),
+        headers: headers,
+        body: jsonEncode({
+          'target': target.trim(),
+          'channel': resolvedChannel,
+          'code': code.trim(),
+          'new_password': newPassword,
+        }),
+      ),
+    );
+    final data = _decodeOrThrow(res);
+    return data['success'] == true || data['reset'] == true;
+  }
+
   Future<String> uploadFile(String filePath, {String category = 'store'}) async {
     final file = File(filePath);
     if (!await file.exists()) {
@@ -328,7 +370,9 @@ class TokoApiService {
         final res = await http.Response.fromStream(streamed);
         final data = _decodeOrThrow(res);
         _activeBaseUrl = base;
-        return (data['url'] ?? data['full_url'] ?? '').toString();
+        final fullUrl = (data['full_url'] ?? '').toString().trim();
+        if (fullUrl.isNotEmpty) return fullUrl;
+        return resolveUrl((data['url'] ?? '').toString());
       } on TokoApiException {
         rethrow;
       } catch (e) {
@@ -450,6 +494,7 @@ class TokoApiService {
     String closeTime = '22:00',
     String storePin = '123456',
     String businessDocUrl = '',
+    String ktpNumber = '',
   }) async {
     final body = <String, dynamic>{
       'role': 'STORE',
@@ -469,6 +514,9 @@ class TokoApiService {
     };
     if (businessDocUrl.isNotEmpty) {
       body['business_doc_url'] = businessDocUrl;
+    }
+    if (ktpNumber.isNotEmpty) {
+      body['ktp_number'] = ktpNumber;
     }
     final res = await _requestWithFallback(
       (base, headers) => _client.post(
@@ -492,6 +540,44 @@ class TokoApiService {
     );
     final data = _decodeOrThrow(res);
     return StoreProfile.fromJson(data['store'] as Map<String, dynamic>? ?? data);
+  }
+
+  Future<void> updateStoreLocation(
+    String storeId, {
+    required String address,
+    required double lat,
+    required double lng,
+  }) async {
+    final res = await _requestWithFallback(
+      (base, headers) => _client.put(
+        Uri.parse('$base/v1/stores/$storeId'),
+        headers: headers,
+        body: jsonEncode({
+          'address': address,
+          'lat': lat,
+          'lng': lng,
+        }),
+      ),
+    );
+    _decodeOrThrow(res);
+  }
+
+  Future<void> updateStoreHours(
+    String storeId, {
+    required String openTime,
+    required String closeTime,
+  }) async {
+    final res = await _requestWithFallback(
+      (base, headers) => _client.put(
+        Uri.parse('$base/v1/stores/$storeId'),
+        headers: headers,
+        body: jsonEncode({
+          'open_time': openTime.replaceAll('.', ':'),
+          'close_time': closeTime.replaceAll('.', ':'),
+        }),
+      ),
+    );
+    _decodeOrThrow(res);
   }
 
   Future<bool> setStoreOpenStatus(String storeId, bool isOpen) async {

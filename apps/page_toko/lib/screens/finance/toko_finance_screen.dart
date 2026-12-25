@@ -245,8 +245,10 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => _AddBankSheet(
         ownerName: TokoState.ownerName.value.toUpperCase(),
-        onSaved: (bankLabel) {
+        onSaved: (bankLabel, bankName, accountNumber) {
           TokoState.activeBank.value = bankLabel;
+          TokoState.bankName.value = bankName;
+          TokoState.bankAccountNumber.value = accountNumber;
         },
       ),
     );
@@ -268,7 +270,7 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
             const SizedBox(height: 8),
             _detailRow('Min. Tarik Saldo', 'Rp 10.000'),
             const SizedBox(height: 8),
-            _detailRow('PIN Keamanan Default', TokoState.securityPin),
+            _detailRow('Keamanan Penarikan', 'Verifikasi PIN 6 Digit'),
           ],
         ),
         actions: [
@@ -832,7 +834,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
       return;
     }
     if (!TokoApiService().hasSession && pin != TokoState.securityPin) {
-      setState(() => _pinError = 'PIN keamanan salah (default: ${TokoState.securityPin})');
+      setState(() => _pinError = 'PIN keamanan salah');
       return;
     }
     setState(() {
@@ -881,7 +883,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
               ],
             ),
             const SizedBox(height: 6),
-            const Text('Masukkan 6 digit PIN toko (default: 123456)', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            const Text('Masukkan 6 digit PIN keamanan toko Anda', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             const SizedBox(height: 20),
             TextField(
               controller: _pinController,
@@ -931,7 +933,7 @@ class _PinVerificationDialogState extends State<_PinVerificationDialog> {
 
 class _AddBankSheet extends StatefulWidget {
   final String ownerName;
-  final ValueChanged<String> onSaved;
+  final void Function(String bankLabel, String bankName, String accountNumber) onSaved;
 
   const _AddBankSheet({required this.ownerName, required this.onSaved});
 
@@ -940,45 +942,80 @@ class _AddBankSheet extends StatefulWidget {
 }
 
 class _AddBankSheetState extends State<_AddBankSheet> {
+  static const Map<String, int> _bankDigitLengths = {
+    'Bank Mandiri (Persero)': 13,
+    'BCA (Bank Central Asia)': 10,
+    'BRI (Bank Rakyat Indonesia)': 15,
+    'BSI (Bank Syariah Indonesia)': 10,
+  };
+
   String _selectedBank = 'Bank Mandiri (Persero)';
-  final TextEditingController _accountNumberController = TextEditingController(text: '1420019283741');
+  final TextEditingController _accountNumberController = TextEditingController();
+  late final TextEditingController _holderNameController = TextEditingController(text: widget.ownerName);
   bool _isMainAccount = true;
-  bool _isVerified = false;
+  bool _isFormatValid = false;
   String? _accountError;
+  String? _holderError;
+
+  int get _expectedDigits => _bankDigitLengths[_selectedBank] ?? 10;
 
   @override
   void dispose() {
     _accountNumberController.dispose();
+    _holderNameController.dispose();
     super.dispose();
+  }
+
+  String? _validateAccountDigits(String digits) {
+    if (digits.isEmpty || digits.length != _expectedDigits) {
+      if (digits.isNotEmpty && !RegExp(r'^\d+$').hasMatch(digits)) {
+        return 'Nomor rekening hanya boleh berisi angka';
+      }
+      return 'Nomor rekening $_selectedBank harus $_expectedDigits digit';
+    }
+    if (!RegExp(r'^\d+$').hasMatch(digits)) {
+      return 'Nomor rekening hanya boleh berisi angka';
+    }
+    if (digits.split('').toSet().length == 1) {
+      return 'Nomor rekening tidak boleh seluruhnya angka yang sama';
+    }
+    const sequentialSamples = ['0123456789', '1234567890', '9876543210'];
+    if (sequentialSamples.any(digits.contains)) {
+      return 'Nomor rekening terdeteksi sebagai pola angka berurutan';
+    }
+    return null;
   }
 
   void _checkAccount() {
     final digits = _accountNumberController.text.replaceAll(RegExp(r'\s+'), '');
-    if (!RegExp(r'^\d{8,}$').hasMatch(digits)) {
+    final accountErr = _validateAccountDigits(digits);
+    final holder = _holderNameController.text.trim();
+    final holderErr = holder.length < 3 ? 'Masukkan nama pemilik rekening (min. 3 karakter)' : null;
+    if (accountErr != null || holderErr != null) {
       setState(() {
-        _isVerified = false;
-        _accountError = 'Nomor rekening minimal 8 digit angka';
+        _isFormatValid = false;
+        _accountError = accountErr;
+        _holderError = holderErr;
       });
       return;
     }
     setState(() {
       _accountError = null;
-      _isVerified = true;
+      _holderError = null;
+      _isFormatValid = true;
     });
   }
 
   void _saveBank() {
     final digits = _accountNumberController.text.replaceAll(RegExp(r'\s+'), '');
-    if (!RegExp(r'^\d{8,}$').hasMatch(digits)) {
+    final accountErr = _validateAccountDigits(digits);
+    final holder = _holderNameController.text.trim();
+    final holderErr = holder.length < 3 ? 'Masukkan nama pemilik rekening (min. 3 karakter)' : null;
+    if (accountErr != null || holderErr != null) {
       setState(() {
-        _isVerified = false;
-        _accountError = 'Masukkan nomor rekening yang valid (min. 8 digit)';
-      });
-      return;
-    }
-    if (!_isVerified) {
-      setState(() {
-        _accountError = 'Tekan Periksa untuk memverifikasi rekening terlebih dahulu';
+        _isFormatValid = false;
+        _accountError = accountErr;
+        _holderError = holderErr;
       });
       return;
     }
@@ -987,7 +1024,7 @@ class _AddBankSheetState extends State<_AddBankSheet> {
     final shortBank = cleanBank.split(' ').first;
     final lastFour = digits.substring(digits.length - 4);
     if (_isMainAccount) {
-      widget.onSaved('$shortBank •••• $lastFour');
+      widget.onSaved('$shortBank •••• $lastFour', shortBank, digits);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Rekening $shortBank •••• $lastFour disimpan sebagai rekening cadangan')),
@@ -1041,7 +1078,8 @@ class _AddBankSheetState extends State<_AddBankSheet> {
                 if (val != null) {
                   setState(() {
                     _selectedBank = val;
-                    _isVerified = false;
+                    _isFormatValid = false;
+                    _accountError = null;
                   });
                 }
               },
@@ -1052,7 +1090,27 @@ class _AddBankSheetState extends State<_AddBankSheet> {
               ),
             ),
             const SizedBox(height: 14),
-            const Text('Nomor Rekening', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+            const Text('Nama Pemilik Rekening', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _holderNameController,
+              textCapitalization: TextCapitalization.characters,
+              onChanged: (_) {
+                setState(() {
+                  _isFormatValid = false;
+                  _holderError = null;
+                });
+              },
+              decoration: InputDecoration(
+                hintText: 'Sesuai buku tabungan / rekening bank',
+                errorText: _holderError,
+                prefixIcon: const Icon(Icons.person_outline, color: AppColors.primary),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: AppColors.border)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text('Nomor Rekening ($_expectedDigits digit)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
             const SizedBox(height: 6),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1063,11 +1121,12 @@ class _AddBankSheetState extends State<_AddBankSheet> {
                     keyboardType: TextInputType.number,
                     onChanged: (_) {
                       setState(() {
-                        _isVerified = false;
+                        _isFormatValid = false;
                         _accountError = null;
                       });
                     },
                     decoration: InputDecoration(
+                      hintText: 'Masukkan $_expectedDigits digit angka',
                       errorText: _accountError,
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: AppColors.border)),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1084,29 +1143,37 @@ class _AddBankSheetState extends State<_AddBankSheet> {
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
-                  child: const Text('Periksa', style: TextStyle(fontWeight: FontWeight.bold)),
+                  child: const Text('Periksa Format', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ],
             ),
-            if (_isVerified) ...[
+            if (_isFormatValid) ...[
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFECFDF5),
+                  color: const Color(0xFFFFFBEB),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFA7F3D0)),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
                 ),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.check_circle_rounded, color: AppColors.success, size: 20),
+                    const Icon(Icons.info_outline_rounded, color: Color(0xFFD97706), size: 20),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Nama Pemilik: ${widget.ownerName}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.success)),
-                          const Text('Rekening terverifikasi dan sesuai dengan data pemilik toko.', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                          const Text(
+                            'Format Rekening Valid (Menunggu Verifikasi Admin)',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFB45309)),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Format $_expectedDigits digit untuk $_selectedBank sesuai atas nama ${_holderNameController.text.trim()}. Keaslian rekening diverifikasi admin saat pencairan dana.',
+                            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          ),
                         ],
                       ),
                     ),

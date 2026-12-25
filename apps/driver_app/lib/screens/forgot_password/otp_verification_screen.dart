@@ -87,7 +87,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     }
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => const ResetPasswordScreen(),
+        builder: (context) => ResetPasswordScreen(
+          identifier: widget.identifier,
+          otpCode: code,
+        ),
       ),
     );
   }

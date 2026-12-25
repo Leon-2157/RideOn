@@ -188,6 +188,27 @@ class TokoState {
     }
   }
 
+  static void clearForLogout() {
+    userStatus.value = 'ACTIVE';
+    userId = null;
+    storeId = null;
+    storeLat.value = 0.0;
+    storeLng.value = 0.0;
+    ratingAvg.value = 0.0;
+    isStoreOpen.value = false;
+    balance.value = 0;
+    activeBank.value = '';
+    bankName.value = '';
+    bankAccountNumber.value = '';
+    storeName.value = '';
+    ownerName.value = '';
+    storeCategory.value = '';
+    storeAddress.value = '';
+    ownerAvatar.value = 'assets/images/avatar_owner.png';
+    orders.value = [];
+    transactions.value = [];
+  }
+
   static void resetForTest() {
     userStatus.value = 'ACTIVE';
     userId = null;

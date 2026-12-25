@@ -140,7 +140,20 @@ void main() {
     await tester.pump();
     expect(find.text('Masukkan email / No. WA valid dan sandi minimal 6 karakter.'), findsNothing);
 
-    // Test Lupa Kata Sandi validation & flow
+    // Test Lupa Kata Sandi validation & flow (with mocked OTP/reset backend)
+    TokoApiService().clientOverride = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/v1/auth/otp/send')) {
+        return http.Response(jsonEncode({'success': true}), 200);
+      }
+      if (path.endsWith('/v1/auth/otp/verify')) {
+        return http.Response(jsonEncode({'success': true, 'verified': true}), 200);
+      }
+      if (path.endsWith('/v1/auth/reset-password')) {
+        return http.Response(jsonEncode({'success': true, 'reset': true}), 200);
+      }
+      return http.Response(jsonEncode({'error': 'unexpected: $path'}), 404);
+    });
     await tester.tap(find.text('Lupa kata sandi?'));
     await tester.pumpAndSettle();
     expect(find.text('Lupa Kata Sandi?'), findsOneWidget);
@@ -180,6 +193,7 @@ void main() {
     await tester.tap(find.byKey(const Key('btn_save_new_password')));
     await tester.pumpAndSettle();
     expect(find.text('MASUK'), findsOneWidget);
+    TokoApiService().clientOverride = null;
 
     // Tap Daftar Sekarang -> goes to Lengkapi Daftar Toko
     await tester.tap(find.byKey(const Key('link_daftar_sekarang')));
@@ -212,6 +226,7 @@ void main() {
     await tester.tap(uploadDocBtn);
     await tester.pumpAndSettle();
     expect(find.text('Upload foto e-KTP'), findsOneWidget);
+    expect(find.text('Upload Paspor'), findsNothing);
     await tester.tap(find.text('Upload foto e-KTP'));
     await tester.pumpAndSettle();
     expect(find.text('Terupload'), findsOneWidget);
@@ -227,11 +242,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Nomor NIK e-KTP harus 16 digit angka.'), findsOneWidget);
 
-    // Valid 16-digit NIK passes and proceeds to Step 4
+    // Valid 16-digit NIK passes identity check; empty phone/password must still be rejected
     final idField = find.byKey(const Key('input_reg_identity_number'));
     await tester.ensureVisible(idField);
     await tester.pumpAndSettle();
     await tester.enterText(idField, '1173021234560001');
+
+    await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(uploadBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(uploadBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('No. WhatsApp Toko wajib diisi (min. 8 digit).'), findsOneWidget);
+    expect(find.text('Lengkapi Daftar Toko'), findsOneWidget);
+
+    final regPhoneField = find.byKey(const Key('input_reg_phone'));
+    await tester.ensureVisible(regPhoneField);
+    await tester.pumpAndSettle();
+    await tester.enterText(regPhoneField, '081234567890');
+
+    final regPassField = find.byKey(const Key('input_reg_password'));
+    await tester.ensureVisible(regPassField);
+    await tester.pumpAndSettle();
+    await tester.enterText(regPassField, 'password123');
+
+    Map<String, dynamic>? capturedRegisterPayload;
+    TokoApiService().clientOverride = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/v1/upload')) {
+        return http.Response(
+          jsonEncode({'url': '/uploads/store_docs/ktp.jpg'}),
+          200,
+        );
+      }
+      if (path.endsWith('/v1/auth/register')) {
+        capturedRegisterPayload = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'token': 'mock-reg-token',
+            'user': {
+              'id': 'u-reg-1',
+              'name': 'Warung Barokah Baru',
+              'email': '081234567890@toko.rideon.app',
+              'phone': '081234567890',
+              'role': 'STORE',
+              'status': 'PENDING_APPROVAL',
+              'store': {
+                'id': 's-reg-1',
+                'store_name': 'Warung Barokah Baru',
+                'lat': 5.2041,
+                'lng': 97.0638,
+              },
+            },
+          }),
+          201,
+        );
+      }
+      return http.Response(jsonEncode({'error': 'unexpected: $path'}), 404);
+    });
 
     // Tap UPLOAD to Step 4 (Berkas Berhasil di Upload)
     await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -300));
@@ -240,6 +309,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(uploadBtn);
     await tester.pumpAndSettle();
+    expect(capturedRegisterPayload, isNotNull);
+    expect(capturedRegisterPayload!['role'], 'STORE');
+    expect(capturedRegisterPayload!['store_name'], 'Warung Barokah Baru');
     expect(find.text('BERKAS BERHASIL DI UPLOAD'), findsOneWidget);
     expect(find.text('KEMBALI KE HALAMAN MASUK'), findsOneWidget);
     expect(TokoState.storeName.value, 'Warung Barokah Baru');
@@ -355,7 +427,7 @@ void main() {
     await tester.enterText(find.byType(TextField).last, '000000');
     await tester.tap(find.text('VERIFIKASI'));
     await tester.pumpAndSettle();
-    expect(find.text('PIN keamanan salah (default: 123456)'), findsOneWidget);
+    expect(find.text('PIN keamanan salah'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).last, '123456');
     await tester.tap(find.text('VERIFIKASI'));
@@ -367,7 +439,7 @@ void main() {
     expect(find.text('Rp 11.450.000'), findsOneWidget);
   });
 
-  testWidgets('Finance AddBank requires Periksa check, respects Switch, and Settings opens dialog',
+  testWidgets('Finance AddBank validates bank digit format, rejects dummy pattern, respects Switch, and Settings opens dialog',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1.0;
@@ -382,14 +454,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(saveBtn);
     await tester.pumpAndSettle();
-    expect(find.text('Tekan Periksa untuk memverifikasi rekening terlebih dahulu'), findsOneWidget);
+    expect(find.text('Nomor rekening Bank Mandiri (Persero) harus 13 digit'), findsOneWidget);
 
-    final checkBtn = find.text('Periksa');
+    await tester.enterText(find.byType(TextField).last, '1111111111111');
+    final checkBtn = find.text('Periksa Format');
     await tester.ensureVisible(checkBtn);
     await tester.pumpAndSettle();
     await tester.tap(checkBtn);
     await tester.pumpAndSettle();
-    expect(find.text('Nama Pemilik: MUHAMMAD TAUFIQ'), findsOneWidget);
+    expect(find.text('Nomor rekening tidak boleh seluruhnya angka yang sama'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, '1420019283741');
+    await tester.ensureVisible(checkBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(checkBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Format Rekening Valid (Menunggu Verifikasi Admin)'), findsOneWidget);
 
     await tester.ensureVisible(saveBtn);
     await tester.pumpAndSettle();
@@ -400,10 +480,10 @@ void main() {
     // Adding non-primary bank (Switch OFF) preserves active primary bank
     await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).last, '9988776655');
-    await tester.ensureVisible(find.text('Periksa'));
+    await tester.enterText(find.byType(TextField).last, '9988776655443');
+    await tester.ensureVisible(find.text('Periksa Format'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Periksa'));
+    await tester.tap(find.text('Periksa Format'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byType(Switch));
     await tester.pumpAndSettle();

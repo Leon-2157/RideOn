@@ -58,7 +58,7 @@
                             <div>Warung: <strong>{{ $payload['store_name'] }}</strong> — {{ $payload['store_address'] ?? ($payload['address'] ?? '') }}</div>
                         @endif
                         <div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;">
-                            @foreach (['ktp_photo_url' => 'Foto KTP', 'sim_photo_url' => 'Foto SIM', 'stnk_photo_url' => 'Foto STNK', 'banner_url' => 'Foto Toko'] as $pKey => $pLabel)
+                            @foreach (['ktp_photo_url' => 'Foto KTP', 'sim_photo_url' => 'Foto SIM', 'stnk_photo_url' => 'Foto STNK', 'banner_url' => 'Foto Toko', 'business_doc_url' => 'Dokumen Toko'] as $pKey => $pLabel)
                                 @if (!empty($payload[$pKey]))
                                     <a href="{{ $backend->resolveMediaUrl($payload[$pKey]) }}" target="_blank" rel="noopener" style="color:var(--primary);font-weight:600;">[{{ $pLabel }}]</a>
                                 @endif

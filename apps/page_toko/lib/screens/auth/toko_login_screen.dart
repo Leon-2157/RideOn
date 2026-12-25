@@ -1,17 +1,19 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../data/toko_state.dart';
 import '../../services/app_update_service.dart';
+import '../../services/ktp_ocr_validator.dart';
 import '../../services/toko_api_service.dart';
 import '../../services/toko_push_service.dart';
 import '../../theme/app_colors.dart';
+import 'ktp_scanner_screen.dart';
 import 'store_map_picker_dialog.dart';
 
 class TokoLoginScreen extends StatefulWidget {
@@ -790,7 +792,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
             width: double.infinity,
             height: 44,
             child: ElevatedButton.icon(
-              onPressed: () {
+              onPressed: () async {
                 final ident = _forgotIdentifierController.text.trim();
                 if (ident.isEmpty || !_isValidIdentifier(ident)) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -801,7 +803,32 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   );
                   return;
                 }
-                _goToStep(2);
+                final messenger = ScaffoldMessenger.of(context);
+                try {
+                  final res = await TokoApiService().sendOtp(
+                    ident,
+                    purpose: 'RESET_PASSWORD',
+                  );
+                  if (!mounted) return;
+                  final simCode = (res['simulated_code'] ?? '').toString();
+                  if (simCode.isNotEmpty) {
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text('Kode OTP simulasi: $simCode'),
+                        backgroundColor: AppColors.primary,
+                      ),
+                    );
+                  }
+                  _goToStep(2);
+                } catch (e) {
+                  if (!mounted) return;
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text('Gagal mengirim OTP: $e'),
+                      backgroundColor: AppColors.danger,
+                    ),
+                  );
+                }
               },
               icon: const Icon(Icons.send_rounded, size: 16),
               label: const Text(
@@ -961,10 +988,11 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
             width: double.infinity,
             height: 44,
             child: ElevatedButton.icon(
-              onPressed: () {
+              onPressed: () async {
                 final otp = _otpController.text.trim();
+                final messenger = ScaffoldMessenger.of(context);
                 if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(
                       content: Text('Masukkan 6 digit kode OTP yang valid.'),
                       backgroundColor: AppColors.danger,
@@ -973,7 +1001,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   return;
                 }
                 if (_otpSecondsLeft <= 0) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(
                       content: Text('Kode OTP sudah kadaluarsa. Silakan kirim ulang kode.'),
                       backgroundColor: AppColors.danger,
@@ -981,7 +1009,31 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   );
                   return;
                 }
-                _goToStep(5);
+                try {
+                  final ok = await TokoApiService().verifyOtp(
+                    _forgotIdentifierController.text.trim(),
+                    otp,
+                  );
+                  if (!mounted) return;
+                  if (!ok) {
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('Kode OTP tidak valid.'),
+                        backgroundColor: AppColors.danger,
+                      ),
+                    );
+                    return;
+                  }
+                  _goToStep(5);
+                } catch (e) {
+                  if (!mounted) return;
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text('Gagal verifikasi OTP: $e'),
+                      backgroundColor: AppColors.danger,
+                    ),
+                  );
+                }
               },
               icon: const Icon(Icons.send_rounded, size: 16),
               label: const Text(
@@ -1090,11 +1142,12 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
             height: 44,
             child: ElevatedButton(
               key: const Key('btn_save_new_password'),
-              onPressed: () {
+              onPressed: () async {
                 final newPass = _newPasswordController.text;
                 final confirmPass = _confirmPasswordController.text;
+                final messenger = ScaffoldMessenger.of(context);
                 if (newPass.length < 6) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(
                       content: Text('Kata sandi baru minimal 6 karakter.'),
                       backgroundColor: AppColors.danger,
@@ -1103,7 +1156,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   return;
                 }
                 if (newPass != confirmPass) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(
                       content: Text('Konfirmasi kata sandi tidak cocok.'),
                       backgroundColor: AppColors.danger,
@@ -1111,16 +1164,32 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   );
                   return;
                 }
-                _newPasswordController.clear();
-                _confirmPasswordController.clear();
-                _otpController.clear();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Kata sandi berhasil diperbarui. Silakan masuk.'),
-                    backgroundColor: AppColors.success,
-                  ),
-                );
-                _goToStep(0);
+                try {
+                  await TokoApiService().resetPassword(
+                    target: _forgotIdentifierController.text.trim(),
+                    code: _otpController.text.trim(),
+                    newPassword: newPass,
+                  );
+                  if (!mounted) return;
+                  _newPasswordController.clear();
+                  _confirmPasswordController.clear();
+                  _otpController.clear();
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('Kata sandi berhasil diperbarui. Silakan masuk.'),
+                      backgroundColor: AppColors.success,
+                    ),
+                  );
+                  _goToStep(0);
+                } catch (e) {
+                  if (!mounted) return;
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text('Gagal memperbarui kata sandi: $e'),
+                      backgroundColor: AppColors.danger,
+                    ),
+                  );
+                }
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.dark,
@@ -1189,19 +1258,16 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
 
           const SizedBox(height: 12),
 
-          // Field 2: Pilih Nomor Identitas (NIK, Paspor, SIM)
+          // Field 2: Upload Identitas (e-KTP)
           _buildIdentityField(),
 
           if (_identityType != null) ...[
             const SizedBox(height: 10),
             _buildGlassInputField(
               controller: _identityNumberController,
-              hintText: _identityType == 'e-KTP'
-                  ? 'Nomor NIK e-KTP (16 digit)'
-                  : 'Nomor Paspor (6–9 karakter)',
+              hintText: 'Nomor NIK e-KTP (16 digit)',
               prefixIcon: Icons.numbers_rounded,
-              keyboardType:
-                  _identityType == 'e-KTP' ? TextInputType.number : TextInputType.text,
+              keyboardType: TextInputType.number,
               keyName: 'input_reg_identity_number',
             ),
           ],
@@ -1386,21 +1452,11 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                 }
                 if (_identityType != null) {
                   final idNum = _identityNumberController.text.trim();
-                  if (_identityType == 'e-KTP' && !RegExp(r'^\d{16}$').hasMatch(idNum)) {
+                  if (!RegExp(r'^\d{16}$').hasMatch(idNum)) {
                     messenger.clearSnackBars();
                     messenger.showSnackBar(
                       const SnackBar(
                         content: Text('Nomor NIK e-KTP harus 16 digit angka.'),
-                        backgroundColor: AppColors.danger,
-                      ),
-                    );
-                    return;
-                  }
-                  if (_identityType == 'Paspor' && !RegExp(r'^[A-Za-z0-9]{6,9}$').hasMatch(idNum)) {
-                    messenger.clearSnackBars();
-                    messenger.showSnackBar(
-                      const SnackBar(
-                        content: Text('Nomor Paspor harus 6–9 huruf/angka.'),
                         backgroundColor: AppColors.danger,
                       ),
                     );
@@ -1413,6 +1469,30 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                     const SnackBar(
                       content: Text('Harap setujui Syarat & Ketentuan terlebih dahulu.'),
                       backgroundColor: AppColors.primary,
+                    ),
+                  );
+                  return;
+                }
+
+                final regPhone = _regPhoneController.text.trim();
+                final regPass = _regPasswordController.text;
+                final phoneDigits = regPhone.replaceAll(RegExp(r'\D'), '');
+                if (phoneDigits.length < 8) {
+                  messenger.clearSnackBars();
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('No. WhatsApp Toko wajib diisi (min. 8 digit).'),
+                      backgroundColor: AppColors.danger,
+                    ),
+                  );
+                  return;
+                }
+                if (regPass.length < 6) {
+                  messenger.clearSnackBars();
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('Kata sandi akun minimal 6 karakter.'),
+                      backgroundColor: AppColors.danger,
                     ),
                   );
                   return;
@@ -1431,87 +1511,62 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                 }
                 TokoState.storeCountry.value = country;
 
-                final regPhone = _regPhoneController.text.trim();
-                final regPass = _regPasswordController.text;
-                final isWidgetTest =
-                    Platform.environment.containsKey('FLUTTER_TEST') ||
-                        TokoApiService.enableLocalFallback;
-                if (isWidgetTest && regPhone.isEmpty && regPass.isEmpty) {
-                  _goToStep(4);
-                  return;
-                }
-                final phoneDigits = regPhone.replaceAll(RegExp(r'\D'), '');
-                if (phoneDigits.length < 9) {
-                  messenger.clearSnackBars();
-                  messenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('No. WhatsApp Toko wajib diisi (minimal 9 digit).'),
-                      backgroundColor: AppColors.danger,
-                    ),
-                  );
-                  return;
-                }
-                if (regPass.length < 6) {
-                  messenger.clearSnackBars();
-                  messenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Kata sandi akun minimal 6 karakter.'),
-                      backgroundColor: AppColors.danger,
-                    ),
-                  );
-                  return;
-                }
-
-                setState(() => _isLoading = true);
-                try {
-                  var docMeta = _identityType != null
-                      ? '$_identityType:${_identityNumberController.text.trim()}'
-                      : '';
-                  if (_identityImageBytes != null && _identityImageBytes!.isNotEmpty) {
-                    final fname = _identityImageFile?.name.isNotEmpty == true
-                        ? _identityImageFile!.name
-                        : 'store_identity.jpg';
-                    final uploadedDocUrl = await TokoApiService().uploadBytes(
-                      _identityImageBytes!,
-                      fname,
-                      category: 'store_doc',
-                    );
-                    if (uploadedDocUrl.isNotEmpty) {
-                      docMeta = uploadedDocUrl;
+                if (!TokoApiService.enableLocalFallback) {
+                  setState(() => _isLoading = true);
+                  try {
+                    var docMeta = _identityType != null
+                        ? '$_identityType:${_identityNumberController.text.trim()}'
+                        : '';
+                    if (_identityImageBytes != null && _identityImageBytes!.isNotEmpty) {
+                      final fname = _identityImageFile?.name.isNotEmpty == true
+                          ? _identityImageFile!.name
+                          : 'store_identity.jpg';
+                      final uploadedDocUrl = await TokoApiService().uploadBytes(
+                        _identityImageBytes!,
+                        fname,
+                        category: 'store_docs',
+                      );
+                      if (uploadedDocUrl.isNotEmpty) {
+                        docMeta = uploadedDocUrl;
+                      }
                     }
+                    final registered = await TokoApiService().registerStore(
+                      ownerName: _ownerNameController.text.trim().isNotEmpty
+                          ? _ownerNameController.text.trim()
+                          : storeName,
+                      email: '${phoneDigits.isNotEmpty ? phoneDigits : 'store'}@toko.rideon.app',
+                      phone: regPhone,
+                      password: regPass,
+                      storeName: storeName,
+                      category: _storeDescController.text.trim().isNotEmpty
+                          ? _storeDescController.text.trim()
+                          : 'Kuliner',
+                      description: _storeDescController.text.trim(),
+                      address: address,
+                      lat: _regLat,
+                      lng: _regLng,
+                      businessDocUrl: docMeta,
+                      ktpNumber: _identityNumberController.text.trim(),
+                    );
+                    TokoState.clearForLogout();
+                    TokoState.hydrateFromUser(registered);
+                  } catch (e) {
+                    if (mounted) {
+                      messenger.clearSnackBars();
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text('Gagal mendaftar toko ke server: $e'),
+                          backgroundColor: AppColors.danger,
+                        ),
+                      );
+                    }
+                    return;
+                  } finally {
+                    if (mounted) setState(() => _isLoading = false);
                   }
-                  final registered = await TokoApiService().registerStore(
-                    ownerName: _ownerNameController.text.trim().isNotEmpty
-                        ? _ownerNameController.text.trim()
-                        : storeName,
-                    email: '${phoneDigits.isNotEmpty ? phoneDigits : 'store'}@toko.rideon.app',
-                    phone: regPhone,
-                    password: regPass,
-                    storeName: storeName,
-                    category: _storeDescController.text.trim().isNotEmpty
-                        ? _storeDescController.text.trim()
-                        : 'Kuliner',
-                    description: _storeDescController.text.trim(),
-                    address: address,
-                    lat: _regLat,
-                    lng: _regLng,
-                    businessDocUrl: docMeta,
-                  );
-                  TokoState.hydrateFromUser(registered);
-                  if (!mounted) return;
-                  _goToStep(4);
-                } catch (e) {
-                  if (!mounted) return;
-                  messenger.clearSnackBars();
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text('Gagal mendaftarkan toko ke server: $e'),
-                      backgroundColor: AppColors.danger,
-                    ),
-                  );
-                } finally {
-                  if (mounted) setState(() => _isLoading = false);
                 }
+                if (!mounted) return;
+                _goToStep(4);
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.dark,
@@ -1563,7 +1618,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
         ? (_identityType != null
             ? '$_identityType Terupload (Ketuk untuk ubah)'
             : 'Dokumen Identitas Terupload')
-        : 'Pilih Nomor Identitas (e-KTP / Paspor)';
+        : 'Upload Identitas (e-KTP)';
 
     return Stack(
       clipBehavior: Clip.none,
@@ -1804,7 +1859,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
             children: [
               _buildIdentityOptionItem(
                 title: 'Upload foto e-KTP',
-                subtitle: 'Kamera / Galeri • NIK 16 digit',
+                subtitle: 'Scan bingkai e-KTP (otomatis tolak foto non-KTP)',
                 onTap: () async {
                   Navigator.pop(ctx);
                   await _handleIdentityUpload('e-KTP', source: ImageSource.camera);
@@ -1812,19 +1867,6 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                 onGalleryTap: () async {
                   Navigator.pop(ctx);
                   await _handleIdentityUpload('e-KTP', source: ImageSource.gallery);
-                },
-              ),
-              const SizedBox(height: 10),
-              _buildIdentityOptionItem(
-                title: 'Upload Paspor',
-                subtitle: 'Kamera / Galeri • 6–9 karakter',
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await _handleIdentityUpload('Paspor', source: ImageSource.camera);
-                },
-                onGalleryTap: () async {
-                  Navigator.pop(ctx);
-                  await _handleIdentityUpload('Paspor', source: ImageSource.gallery);
                 },
               ),
             ],
@@ -1983,25 +2025,65 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
     ImageSource source = ImageSource.camera,
   }) async {
     try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(
-        source: source,
-        imageQuality: 75,
-        maxWidth: 1280,
-      );
-      if (!mounted) return;
-      if (picked == null) {
-        ScaffoldMessenger.of(context).clearSnackBars();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pengambilan foto dibatalkan.')),
+      XFile? picked;
+      String? detectedNik;
+
+      final useLiveScanner = source == ImageSource.camera &&
+          !kIsWeb &&
+          (Platform.isAndroid || Platform.isIOS);
+
+      if (useLiveScanner) {
+        final scanResult = await Navigator.of(context).push<KtpScanResult>(
+          MaterialPageRoute(builder: (_) => const KtpScannerScreen()),
         );
-        return;
+        if (!mounted) return;
+        if (scanResult == null) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Pengambilan foto dibatalkan.')),
+          );
+          return;
+        }
+        picked = scanResult.file;
+        detectedNik = scanResult.detectedNik;
+      } else {
+        final picker = ImagePicker();
+        picked = await picker.pickImage(
+          source: source,
+          imageQuality: 85,
+          maxWidth: 1600,
+        );
+        if (!mounted) return;
+        if (picked == null) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Pengambilan foto dibatalkan.')),
+          );
+          return;
+        }
+
+        final validation = await KtpOcrValidator.validateImageFile(picked.path);
+        if (!mounted) return;
+        if (!validation.isValid) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(validation.reason),
+              backgroundColor: AppColors.danger,
+            ),
+          );
+          return;
+        }
+        detectedNik = validation.detectedNik;
       }
 
       setState(() {
-        _identityType = type;
+        _identityType = 'e-KTP';
         _identityImageFile = picked;
         _uploadedIndices.add(0);
+        if (detectedNik != null && detectedNik.length == 16) {
+          _identityNumberController.text = detectedNik;
+        }
       });
       Uint8List? bytes;
       try {
@@ -2013,9 +2095,12 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
       }
       ScaffoldMessenger.of(context).clearSnackBars();
       final sizeKb = bytes != null ? ' (${(bytes.lengthInBytes / 1024).round()} KB)' : '';
+      final nikNote = (detectedNik != null && detectedNik.length == 16)
+          ? ' • NIK terisi otomatis'
+          : '';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Foto $type berhasil dipilih$sizeKb.'),
+          content: Text('e-KTP valid terdeteksi$sizeKb$nikNote.'),
           backgroundColor: AppColors.success,
         ),
       );

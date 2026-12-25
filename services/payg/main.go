@@ -670,7 +670,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		walletBalanceAfter = &after
 	} else if purpose == "ORDER_PAYMENT" && orderID.Valid && orderID.String != "" {
 		_, err = tx.ExecContext(r.Context(), `
-			UPDATE orders SET payment_status = 'PAID' WHERE id = ?
+			UPDATE orders SET payment_status = 'PAID', payment_method = 'QRIS' WHERE id = ?
 		`, orderID.String)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to update order payment_status: " + err.Error()})

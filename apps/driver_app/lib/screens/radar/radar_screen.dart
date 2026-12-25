@@ -611,6 +611,17 @@ class _RadarScreenState extends State<RadarScreen>
     }
   }
 
+  String get _effectiveDriverName {
+    if (widget.driverName != 'Joni utama' && widget.driverName.isNotEmpty) {
+      return widget.driverName;
+    }
+    final cached = DriverApiService().cachedUserName;
+    if (DriverApiService().hasSession && cached != null && cached.isNotEmpty) {
+      return cached;
+    }
+    return widget.driverName;
+  }
+
   String? get _effectiveDriverId {
     final wId = widget.driverId;
     if (wId != null && wId.isNotEmpty) return wId;
@@ -726,7 +737,11 @@ class _RadarScreenState extends State<RadarScreen>
     });
   }
 
-  void _startLocationTracking() {
+  Future<void> _startLocationTracking() async {
+    if (widget.locationService == null) {
+      final allowed = await _locationService.checkAndRequestPermission();
+      if (!allowed || !mounted) return;
+    }
     _locationService.startLocationUpdates(
       onLocationChanged: (Position position) {
         if (!mounted) return;
@@ -876,7 +891,7 @@ class _RadarScreenState extends State<RadarScreen>
       nav.push(
         MaterialPageRoute(
           builder: (context) => RadarFlexFoodScreen(
-            driverName: widget.driverName,
+            driverName: _effectiveDriverName,
             plateNumber: widget.plateNumber,
             orderId: active?.id,
             liveOrder: active,
@@ -902,7 +917,7 @@ class _RadarScreenState extends State<RadarScreen>
       nav.push(
         MaterialPageRoute(
           builder: (context) => RadarFlexSendScreen(
-            driverName: widget.driverName,
+            driverName: _effectiveDriverName,
             plateNumber: widget.plateNumber,
             orderId: active?.id,
             liveOrder: active,
@@ -1556,7 +1571,7 @@ class _RadarScreenState extends State<RadarScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            widget.driverName,
+                            _effectiveDriverName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -2383,6 +2398,10 @@ class _RadarScreenState extends State<RadarScreen>
           }
         });
         _scheduleNextAutoOrder();
+        if (_isOnline) {
+          _startPolling();
+          _subscribeRtdbOffers();
+        }
       },
       borderRadius: BorderRadius.circular(20),
       child: Container(
@@ -4172,7 +4191,7 @@ class _RadarScreenState extends State<RadarScreen>
                             builder: (context) => ChatDetailScreen(
                               customerName: _currentOrder.customerName,
                               avatarInitials: _getInitials(_currentOrder.customerName),
-                              orderId: _liveIncomingOrder?.id,
+                              orderId: _activeLiveOrder?.id ?? _liveIncomingOrder?.id,
                             ),
                           ),
                         );

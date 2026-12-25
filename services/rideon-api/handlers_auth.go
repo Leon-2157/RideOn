@@ -229,16 +229,17 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 			`, newUUIDv4(), userID, string(payloadBytes))
 		} else if uRole == "STORE" {
 			storeID := newUUIDv4()
+			sName := "Toko " + uName
 			pinHash, _ := auth.HashPassword("123456")
 			_, _ = s.db.ExecContext(r.Context(), `
 				INSERT INTO stores (id, user_id, store_name, category, description, address, lat, lng, is_open, open_time, close_time, pin_hash)
-				VALUES (?, ?, ?, 'Kuliner', 'Mitra Toko RideOn', 'Lhokseumawe', 5.2041, 97.0638, 0, '08:00', '22:00', ?)
-			`, storeID, userID, "Toko "+uName, pinHash)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+			`, storeID, userID, sName, "Kuliner", "", "Belum diatur", 5.2041, 97.0638, "08:00", "22:00", pinHash)
 			_, _ = s.db.ExecContext(r.Context(), `
 				INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'STORE', ?, 0)
 			`, newUUIDv4(), storeID)
 			payloadBytes, _ := json.Marshal(map[string]any{
-				"store_name": "Toko " + uName,
+				"store_name": sName,
 				"name":       uName,
 				"email":      email,
 				"source":     "google",
@@ -249,10 +250,11 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 			`, newUUIDv4(), userID, string(payloadBytes))
 		} else if uRole == "DRIVER" {
 			driverID := newUUIDv4()
+			vPlate := "BL " + strings.ToUpper(driverID[:4]) + " N"
 			_, _ = s.db.ExecContext(r.Context(), `
 				INSERT INTO drivers (id, user_id, vehicle_type, vehicle_brand, vehicle_plate, is_online, cash_float_amount, last_lat, last_lng)
 				VALUES (?, ?, 'MOTOR', 'Honda Beat', ?, 0, 100000, 5.2039, 97.0642)
-			`, driverID, userID, "BL "+strings.ToUpper(driverID[:4])+" N")
+			`, driverID, userID, vPlate)
 			_, _ = s.db.ExecContext(r.Context(), `
 				INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'DRIVER', ?, 0)
 			`, newUUIDv4(), driverID)
@@ -397,6 +399,11 @@ func (s *Server) handleOTPSend(w http.ResponseWriter, r *http.Request) {
 		}
 		providerUsed = prov
 	}
+
+	_, _ = s.db.ExecContext(r.Context(), `
+		UPDATE otp_verifications SET is_used = 1
+		WHERE target = ? AND channel = ? AND is_used = 0
+	`, target, channel)
 
 	otpID := newUUIDv4()
 	expiresAt := time.Now().Add(5 * time.Minute)
@@ -699,11 +706,21 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(req.BusinessDocURL) != "" {
 			docVal = strings.TrimSpace(req.BusinessDocURL)
 		}
+		ktpNumber := strings.TrimSpace(req.KTPNumber)
+		var ktpVal any = nil
+		if ktpNumber != "" {
+			var ktpCount int
+			if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM stores WHERE ktp_number = ?`, ktpNumber).Scan(&ktpCount); err == nil && ktpCount > 0 {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": "NIK / nomor identitas sudah terdaftar pada akun toko lain"})
+				return
+			}
+			ktpVal = ktpNumber
+		}
 		pinHash, _ := auth.HashPassword(pinPlain)
 		_, err = tx.ExecContext(r.Context(), `
-			INSERT INTO stores (id, user_id, store_name, category, description, address, lat, lng, banner_url, is_open, open_time, close_time, pin_hash)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
-		`, storeID, userID, sName, cat, req.Description, addr, lat, lng, docVal, openTime, closeTime, pinHash)
+			INSERT INTO stores (id, user_id, ktp_number, store_name, category, description, address, lat, lng, banner_url, is_open, open_time, close_time, pin_hash)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+		`, storeID, userID, ktpVal, sName, cat, req.Description, addr, lat, lng, docVal, openTime, closeTime, pinHash)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Gagal membuat profil toko: " + err.Error()})
 			return
@@ -716,12 +733,13 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		payloadBytes, _ := json.Marshal(map[string]any{
-			"store_name":       sName,
-			"category":         cat,
-			"address":          addr,
-			"lat":              lat,
-			"lng":              lng,
-			"open_time":        openTime,
+			"store_name": sName,
+			"category":   cat,
+			"address":    addr,
+			"lat":        lat,
+			"lng":        lng,
+			"ktp_number": ktpNumber,
+			"open_time":  openTime,
 			"close_time":       closeTime,
 			"business_doc_url": strings.TrimSpace(req.BusinessDocURL),
 			"area":             addr,
@@ -836,14 +854,17 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) buildUserProfile(ctx context.Context, userID, email, phone, name, role, status, avatarURL string) map[string]any {
+	var pwHash sql.NullString
+	_ = s.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ? LIMIT 1`, userID).Scan(&pwHash)
 	profile := map[string]any{
-		"id":         userID,
-		"email":      email,
-		"phone":      phone,
-		"name":       name,
-		"role":       role,
-		"status":     status,
-		"avatar_url": avatarURL,
+		"id":           userID,
+		"email":        email,
+		"phone":        phone,
+		"name":         name,
+		"role":         role,
+		"status":       status,
+		"avatar_url":   avatarURL,
+		"has_password": pwHash.Valid && strings.TrimSpace(pwHash.String) != "",
 	}
 
 	if role == "DRIVER" {
@@ -874,24 +895,29 @@ func (s *Server) buildUserProfile(ctx context.Context, userID, email, phone, nam
 		}
 	} else if role == "STORE" {
 		var (
-			sID, sName, cat, addr string
-			lat, lng, ratingAvg   float64
-			isOpen                int
+			sID, sName, cat, desc, addr string
+			openTime, closeTime         string
+			lat, lng, ratingAvg         float64
+			isOpen                      int
 		)
 		if err := s.db.QueryRowContext(ctx, `
-			SELECT id, store_name, category, address, lat, lng, is_open, rating_avg
+			SELECT id, store_name, category, COALESCE(description, ''), address, lat, lng, is_open,
+			       COALESCE(open_time, '08:00'), COALESCE(close_time, '22:00'), rating_avg
 			FROM stores WHERE user_id = ? LIMIT 1
-		`, userID).Scan(&sID, &sName, &cat, &addr, &lat, &lng, &isOpen, &ratingAvg); err == nil {
+		`, userID).Scan(&sID, &sName, &cat, &desc, &addr, &lat, &lng, &isOpen, &openTime, &closeTime, &ratingAvg); err == nil {
 			var bal int64
 			_ = s.db.QueryRowContext(ctx, `SELECT balance FROM wallets WHERE owner_type = 'STORE' AND owner_id = ? LIMIT 1`, sID).Scan(&bal)
 			profile["store"] = map[string]any{
 				"id":             sID,
 				"store_name":     sName,
 				"category":       cat,
+				"description":    desc,
 				"address":        addr,
 				"lat":            lat,
 				"lng":            lng,
 				"is_open":        isOpen == 1,
+				"open_time":      openTime,
+				"close_time":     closeTime,
 				"rating_avg":     ratingAvg,
 				"wallet_balance": bal,
 			}
@@ -984,6 +1010,113 @@ func (s *Server) handleVerifyPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"verified": true})
+}
+
+func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
+		return
+	}
+	var body struct {
+		Target      string `json:"target"`
+		Channel     string `json:"channel"`
+		Code        string `json:"code"`
+		NewPassword string `json:"new_password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
+		return
+	}
+	target := strings.TrimSpace(body.Target)
+	code := strings.TrimSpace(body.Code)
+	if target == "" || code == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "target and code are required"})
+		return
+	}
+	if len(strings.TrimSpace(body.NewPassword)) < 6 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Kata sandi baru minimal 6 karakter"})
+		return
+	}
+	channel := strings.ToUpper(strings.TrimSpace(body.Channel))
+	if channel == "" {
+		if strings.Contains(target, "@") {
+			channel = "EMAIL"
+		} else {
+			channel = "WHATSAPP"
+		}
+	}
+	if channel == "WHATSAPP" {
+		target = normalizePhone(target)
+	} else {
+		target = strings.ToLower(target)
+	}
+
+	var (
+		otpID     string
+		otpHash   string
+		attempts  int
+		isUsed    int
+		expiresAt time.Time
+	)
+	err := s.db.QueryRowContext(r.Context(), `
+		SELECT id, otp_hash, attempts, is_used, expires_at
+		FROM otp_verifications
+		WHERE target = ? AND channel = ?
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, target, channel).Scan(&otpID, &otpHash, &attempts, &isUsed, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Kode OTP tidak ditemukan"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if attempts >= 5 {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "Terlalu banyak percobaan OTP yang salah"})
+		return
+	}
+	if isUsed == 0 && time.Now().After(expiresAt) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Kode OTP sudah kedaluwarsa"})
+		return
+	}
+	if isUsed == 1 && time.Since(expiresAt) > 10*time.Minute {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Sesi verifikasi OTP sudah kedaluwarsa"})
+		return
+	}
+	if !auth.CheckPassword(otpHash, code) {
+		_, _ = s.db.ExecContext(r.Context(), `UPDATE otp_verifications SET attempts = attempts + 1 WHERE id = ?`, otpID)
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Kode OTP tidak sesuai"})
+		return
+	}
+
+	var userID string
+	if channel == "EMAIL" {
+		err = s.db.QueryRowContext(r.Context(), `SELECT id FROM users WHERE email = ? LIMIT 1`, target).Scan(&userID)
+	} else {
+		err = s.db.QueryRowContext(r.Context(), `SELECT id FROM users WHERE phone = ? LIMIT 1`, target).Scan(&userID)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Akun tidak ditemukan"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+
+	newHash, err := auth.HashPassword(body.NewPassword)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if _, err := s.db.ExecContext(r.Context(), `UPDATE users SET password_hash = ? WHERE id = ?`, newHash, userID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	_, _ = s.db.ExecContext(r.Context(), `UPDATE otp_verifications SET is_used = 1, attempts = 99 WHERE id = ?`, otpID)
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "reset": true})
 }
 
 func (s *Server) handleAuthAddresses(w http.ResponseWriter, r *http.Request) {
