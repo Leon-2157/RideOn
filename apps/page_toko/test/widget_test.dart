@@ -226,7 +226,7 @@ void main() {
     await tester.tap(uploadDocBtn);
     await tester.pumpAndSettle();
     expect(find.text('Upload foto e-KTP'), findsOneWidget);
-    expect(find.text('Upload Paspor'), findsNothing);
+    expect(find.text('Upload Paspor'), findsOneWidget);
     await tester.tap(find.text('Upload foto e-KTP'));
     await tester.pumpAndSettle();
     expect(find.text('Terupload'), findsOneWidget);
