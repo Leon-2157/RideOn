@@ -4,6 +4,7 @@ import '../../services/toko_api_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/toko_ai_cs_sheet.dart';
+import '../auth/store_map_picker_dialog.dart';
 import 'edit_profile_screen.dart';
 
 class TokoProfileScreen extends StatefulWidget {
@@ -68,10 +69,26 @@ class _TokoProfileScreenState extends State<TokoProfileScreen> {
         address: TokoState.storeAddress.value,
         postal: TokoState.storePostal.value,
         country: TokoState.storeCountry.value,
-        onSave: (newAddr, newPostal, newCountry) {
+        lat: TokoState.storeLat.value,
+        lng: TokoState.storeLng.value,
+        onSave: (newAddr, newPostal, newCountry, newLat, newLng) async {
           TokoState.storeAddress.value = newAddr;
           TokoState.storePostal.value = newPostal;
           TokoState.storeCountry.value = newCountry;
+          TokoState.storeLat.value = newLat;
+          TokoState.storeLng.value = newLng;
+          final api = TokoApiService();
+          final sid = TokoState.storeId;
+          if (api.hasSession && sid != null && sid.isNotEmpty) {
+            try {
+              await api.updateStoreLocation(
+                sid,
+                address: newAddr,
+                lat: newLat,
+                lng: newLng,
+              );
+            } catch (_) {}
+          }
         },
       ),
     );
@@ -655,12 +672,16 @@ class _LocationSheet extends StatefulWidget {
   final String address;
   final String postal;
   final String country;
-  final void Function(String address, String postal, String country) onSave;
+  final double lat;
+  final double lng;
+  final void Function(String address, String postal, String country, double lat, double lng) onSave;
 
   const _LocationSheet({
     required this.address,
     required this.postal,
     required this.country,
+    required this.lat,
+    required this.lng,
     required this.onSave,
   });
 
@@ -672,6 +693,8 @@ class _LocationSheetState extends State<_LocationSheet> {
   late TextEditingController _addressController;
   late TextEditingController _postalController;
   late TextEditingController _countryController;
+  late double _lat;
+  late double _lng;
 
   @override
   void initState() {
@@ -679,6 +702,30 @@ class _LocationSheetState extends State<_LocationSheet> {
     _addressController = TextEditingController(text: widget.address);
     _postalController = TextEditingController(text: widget.postal);
     _countryController = TextEditingController(text: widget.country);
+    _lat = widget.lat != 0 ? widget.lat : 5.2041;
+    _lng = widget.lng != 0 ? widget.lng : 97.0638;
+  }
+
+  Future<void> _pickLocationOnMap() async {
+    final result = await Navigator.of(context).push<StoreLocationPickResult>(
+      MaterialPageRoute(
+        builder: (_) => StoreMapPickerScreen(
+          initialLat: _lat,
+          initialLng: _lng,
+        ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      _lat = result.lat;
+      _lng = result.lng;
+      if (result.address.trim().isNotEmpty) {
+        _addressController.text = result.address.trim();
+      }
+      if (result.postalCode.trim().isNotEmpty) {
+        _postalController.text = result.postalCode.trim();
+      }
+    });
   }
 
   @override
@@ -750,42 +797,24 @@ class _LocationSheetState extends State<_LocationSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    height: 200,
+                  StoreMapPreview(
+                    lat: _lat,
+                    lng: _lng,
+                    onTap: _pickLocationOnMap,
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
                     width: double.infinity,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.borderLight),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        const AppImage(
-                          assetPath: 'assets/images/map_satellite.png',
-                          height: 200,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                        ),
-                        Container(
-                          width: 80,
-                          height: 80,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.redAccent.withValues(alpha: 0.7), width: 2),
-                          ),
-                        ),
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: AppColors.primary.withValues(alpha: 0.3),
-                            border: Border.all(color: Colors.white, width: 2),
-                          ),
-                          child: const Icon(Icons.store_mall_directory_rounded, color: Colors.white, size: 24),
-                        ),
-                      ],
+                    child: OutlinedButton.icon(
+                      onPressed: _pickLocationOnMap,
+                      icon: const Icon(Icons.my_location_rounded, size: 16),
+                      label: const Text('Pilih Titik Lokasi via Peta GPS', style: TextStyle(fontWeight: FontWeight.w600)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.primary,
+                        side: const BorderSide(color: AppColors.primary),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -858,7 +887,7 @@ class _LocationSheetState extends State<_LocationSheet> {
                           );
                           return;
                         }
-                        widget.onSave(addr, postal, country);
+                        widget.onSave(addr, postal, country, _lat, _lng);
                         Navigator.pop(context);
                       },
                       icon: const Icon(Icons.save_rounded, size: 18),

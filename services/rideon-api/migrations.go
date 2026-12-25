@@ -106,6 +106,8 @@ func ensureSchemaMigrations(db *sql.DB) {
 			KEY idx_driver_attendance_date_status (attendance_date, status),
 			CONSTRAINT fk_driver_attendance_driver FOREIGN KEY (driver_id) REFERENCES drivers (id) ON DELETE CASCADE
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`ALTER TABLE stores ADD COLUMN ktp_number VARCHAR(32) DEFAULT NULL AFTER user_id`,
+		`ALTER TABLE stores ADD UNIQUE INDEX uk_stores_ktp_number (ktp_number)`,
 		`CREATE TABLE IF NOT EXISTS audit_logs (
 			id VARCHAR(36) NOT NULL,
 			actor_user_id VARCHAR(36) DEFAULT NULL,
@@ -128,7 +130,7 @@ func ensureSchemaMigrations(db *sql.DB) {
 	for _, stmt := range alterStmts {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			msg := strings.ToLower(err.Error())
-			if !strings.Contains(msg, "duplicate column") && !strings.Contains(msg, "1060") {
+			if !strings.Contains(msg, "duplicate column") && !strings.Contains(msg, "duplicate key name") && !strings.Contains(msg, "1060") && !strings.Contains(msg, "1061") {
 				log.Printf("[RIDEON-API] schema migration warning: %v", err)
 			}
 		}

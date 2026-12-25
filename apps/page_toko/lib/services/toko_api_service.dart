@@ -476,6 +476,7 @@ class TokoApiService {
     String closeTime = '22:00',
     String storePin = '123456',
     String businessDocUrl = '',
+    String ktpNumber = '',
   }) async {
     final body = <String, dynamic>{
       'role': 'STORE',
@@ -495,6 +496,9 @@ class TokoApiService {
     };
     if (businessDocUrl.isNotEmpty) {
       body['business_doc_url'] = businessDocUrl;
+    }
+    if (ktpNumber.isNotEmpty) {
+      body['ktp_number'] = ktpNumber;
     }
     final res = await _requestWithFallback(
       (base, headers) => _client.post(
@@ -518,6 +522,26 @@ class TokoApiService {
     );
     final data = _decodeOrThrow(res);
     return StoreProfile.fromJson(data['store'] as Map<String, dynamic>? ?? data);
+  }
+
+  Future<void> updateStoreLocation(
+    String storeId, {
+    required String address,
+    required double lat,
+    required double lng,
+  }) async {
+    final res = await _requestWithFallback(
+      (base, headers) => _client.put(
+        Uri.parse('$base/v1/stores/$storeId'),
+        headers: headers,
+        body: jsonEncode({
+          'address': address,
+          'lat': lat,
+          'lng': lng,
+        }),
+      ),
+    );
+    _decodeOrThrow(res);
   }
 
   Future<bool> setStoreOpenStatus(String storeId, bool isOpen) async {

@@ -19,6 +19,9 @@ class _TokoHomeScreenState extends State<TokoHomeScreen> {
   @override
   void initState() {
     super.initState();
+    if (TokoApiService().hasSession) {
+      _notifications.clear();
+    }
     _syncFromBackend();
   }
 
@@ -31,7 +34,30 @@ class _TokoHomeScreenState extends State<TokoHomeScreen> {
       final storeId = TokoState.storeId;
       if (storeId != null && storeId.isNotEmpty) {
         final orders = await api.getStoreOrders(storeId);
-        TokoState.orders.value = orders.map((o) => o.toScreenMap()).toList();
+        final mapped = orders.map((o) => o.toScreenMap()).toList();
+        TokoState.orders.value = mapped;
+        if (mounted) {
+          setState(() {
+            _notifications
+              ..clear()
+              ..addAll(
+                mapped.where((o) => o['tab'] == 'baru').map((o) => {
+                      'tag': 'Pesanan Baru',
+                      'tagColor': const Color(0xFFFEF3C7),
+                      'tagTextColor': const Color(0xFF92400E),
+                      'title': 'Pesanan Masuk ${o['id']}',
+                      'time': (o['time'] ?? 'Baru saja').toString(),
+                      'desc': '${o['customerName']} (${o['items']}, ${o['price']})',
+                      'hasButton': true,
+                      'buttonText': 'Lihat Detail Pesanan >',
+                      'icon': Icons.receipt_long_rounded,
+                      'iconBg': AppColors.primarySoft,
+                      'iconColor': AppColors.primary,
+                      'isRead': false,
+                    }),
+              );
+          });
+        }
       }
     } catch (_) {}
   }
@@ -537,21 +563,27 @@ class _TokoHomeScreenState extends State<TokoHomeScreen> {
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: Row(
-                        children: const [
-                          Icon(Icons.star_rounded, color: Color(0xFFFBBF24), size: 18),
-                          SizedBox(width: 4),
+                        children: [
+                          const Icon(Icons.star_rounded, color: Color(0xFFFBBF24), size: 18),
+                          const SizedBox(width: 4),
                           Text(
-                            '4.8',
-                            style: TextStyle(
+                            !TokoApiService().hasSession
+                                ? '4.8'
+                                : (totalCompleted == 0 || TokoState.ratingAvg.value <= 0
+                                    ? '-'
+                                    : TokoState.ratingAvg.value.toStringAsFixed(1)),
+                            style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                               color: AppColors.textPrimary,
                             ),
                           ),
-                          SizedBox(width: 4),
+                          const SizedBox(width: 4),
                           Text(
-                            '(128)',
-                            style: TextStyle(
+                            !TokoApiService().hasSession
+                                ? '(128)'
+                                : (totalCompleted == 0 ? '(Belum ada ulasan)' : '($totalCompleted)'),
+                            style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.textMuted,
                             ),
@@ -911,7 +943,17 @@ class _NotificationSheetState extends State<_NotificationSheet> {
           ),
           const Divider(height: 1, color: AppColors.borderLight),
           Expanded(
-            child: ListView.builder(
+            child: widget.notifications.isEmpty
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Belum ada notifikasi',
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
               padding: const EdgeInsets.all(20),
               itemCount: widget.notifications.length,
               itemBuilder: (context, i) {

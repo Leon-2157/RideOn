@@ -77,6 +77,10 @@ func (s *Server) handleStoreSubtree(w http.ResponseWriter, r *http.Request) {
 		s.handleGetStoreDetail(w, r, storeID)
 		return
 	}
+	if len(parts) == 1 && (r.Method == http.MethodPut || r.Method == http.MethodPatch) {
+		s.handleUpdateStoreProfile(w, r, storeID)
+		return
+	}
 	if len(parts) == 2 && parts[1] == "status" && (r.Method == http.MethodPatch || r.Method == http.MethodPut || r.Method == http.MethodPost) {
 		s.handlePatchStoreOpenStatus(w, r, storeID)
 		return
@@ -304,6 +308,12 @@ func (s *Server) handleCreateStoreMenu(w http.ResponseWriter, r *http.Request, s
 	if !s.authorizeStoreOwner(w, r, storeID) {
 		return
 	}
+	var storeExists int
+	_ = s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM stores WHERE id = ?`, storeID).Scan(&storeExists)
+	if storeExists == 0 {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Profil toko tidak ditemukan di database. Silakan muat ulang sesi toko."})
+		return
+	}
 	var in menuInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -439,6 +449,76 @@ func (s *Server) handleDeleteStoreMenu(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": menuID})
+}
+
+func (s *Server) handleUpdateStoreProfile(w http.ResponseWriter, r *http.Request, storeID string) {
+	if !s.authorizeStoreOwner(w, r, storeID) {
+		return
+	}
+	var in struct {
+		StoreName   *string  `json:"store_name"`
+		Description *string  `json:"description"`
+		Address     *string  `json:"address"`
+		Lat         *float64 `json:"lat"`
+		Lng         *float64 `json:"lng"`
+		OpenTime    *string  `json:"open_time"`
+		CloseTime   *string  `json:"close_time"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
+		return
+	}
+	var curName, curDesc, curAddr, curOpen, curClose string
+	var curLat, curLng float64
+	err := s.db.QueryRowContext(r.Context(), `
+		SELECT store_name, COALESCE(description, ''), address, lat, lng, open_time, close_time
+		FROM stores WHERE id = ? LIMIT 1
+	`, storeID).Scan(&curName, &curDesc, &curAddr, &curLat, &curLng, &curOpen, &curClose)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Store not found"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if in.StoreName != nil && strings.TrimSpace(*in.StoreName) != "" {
+		curName = strings.TrimSpace(*in.StoreName)
+	}
+	if in.Description != nil {
+		curDesc = strings.TrimSpace(*in.Description)
+	}
+	if in.Address != nil && strings.TrimSpace(*in.Address) != "" {
+		curAddr = strings.TrimSpace(*in.Address)
+	}
+	if in.Lat != nil && *in.Lat != 0 {
+		curLat = *in.Lat
+	}
+	if in.Lng != nil && *in.Lng != 0 {
+		curLng = *in.Lng
+	}
+	if in.OpenTime != nil && strings.TrimSpace(*in.OpenTime) != "" {
+		curOpen = strings.TrimSpace(*in.OpenTime)
+	}
+	if in.CloseTime != nil && strings.TrimSpace(*in.CloseTime) != "" {
+		curClose = strings.TrimSpace(*in.CloseTime)
+	}
+	if _, err := s.db.ExecContext(r.Context(), `
+		UPDATE stores SET store_name = ?, description = ?, address = ?, lat = ?, lng = ?, open_time = ?, close_time = ?
+		WHERE id = ?
+	`, curName, curDesc, curAddr, curLat, curLng, curOpen, curClose, storeID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":         storeID,
+		"store_name": curName,
+		"address":    curAddr,
+		"lat":        curLat,
+		"lng":        curLng,
+		"open_time":  curOpen,
+		"close_time": curClose,
+	})
 }
 
 func (s *Server) handlePatchStoreOpenStatus(w http.ResponseWriter, r *http.Request, storeID string) {

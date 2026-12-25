@@ -685,11 +685,21 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(req.BusinessDocURL) != "" {
 			docVal = strings.TrimSpace(req.BusinessDocURL)
 		}
+		ktpNumber := strings.TrimSpace(req.KTPNumber)
+		var ktpVal any = nil
+		if ktpNumber != "" {
+			var ktpCount int
+			if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM stores WHERE ktp_number = ?`, ktpNumber).Scan(&ktpCount); err == nil && ktpCount > 0 {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": "NIK / nomor identitas sudah terdaftar pada akun toko lain"})
+				return
+			}
+			ktpVal = ktpNumber
+		}
 		pinHash, _ := auth.HashPassword(pinPlain)
 		_, err = tx.ExecContext(r.Context(), `
-			INSERT INTO stores (id, user_id, store_name, category, description, address, lat, lng, banner_url, is_open, open_time, close_time, pin_hash)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
-		`, storeID, userID, sName, cat, req.Description, addr, lat, lng, docVal, openTime, closeTime, pinHash)
+			INSERT INTO stores (id, user_id, ktp_number, store_name, category, description, address, lat, lng, banner_url, is_open, open_time, close_time, pin_hash)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+		`, storeID, userID, ktpVal, sName, cat, req.Description, addr, lat, lng, docVal, openTime, closeTime, pinHash)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Gagal membuat profil toko: " + err.Error()})
 			return
@@ -702,12 +712,13 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		payloadBytes, _ := json.Marshal(map[string]any{
-			"store_name":       sName,
-			"category":         cat,
-			"address":          addr,
-			"lat":              lat,
-			"lng":              lng,
-			"open_time":        openTime,
+			"store_name": sName,
+			"category":   cat,
+			"address":    addr,
+			"lat":        lat,
+			"lng":        lng,
+			"ktp_number": ktpNumber,
+			"open_time":  openTime,
 			"close_time":       closeTime,
 			"business_doc_url": strings.TrimSpace(req.BusinessDocURL),
 			"area":             addr,

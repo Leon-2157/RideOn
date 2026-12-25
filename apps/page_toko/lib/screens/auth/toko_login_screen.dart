@@ -1544,7 +1544,9 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                       lat: _regLat,
                       lng: _regLng,
                       businessDocUrl: docMeta,
+                      ktpNumber: _identityNumberController.text.trim(),
                     );
+                    TokoState.clearForLogout();
                     TokoState.hydrateFromUser(registered);
                   } catch (e) {
                     if (mounted) {
