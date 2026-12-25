@@ -603,7 +603,7 @@ func (s *Server) handleSupportTickets(w http.ResponseWriter, r *http.Request) {
 		}
 		contact := strings.TrimSpace(in.SenderContact)
 		if contact == "" {
-			contact = "user@rideons.app"
+			contact = "user@rideon.my.id"
 		}
 		var uVal, oVal, dVal any
 		if in.UserID != nil && strings.TrimSpace(*in.UserID) != "" {

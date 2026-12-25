@@ -268,7 +268,7 @@ export function createMockServer() {
     id: 2,
     firebase_uid: 'store-uid-2',
     name: 'Bang Luthfi',
-    email: 'toko.seed@rideons.app',
+    email: 'toko.seed@rideon.my.id',
     phone: '081200000002',
     password: 'SeedPassword123!',
     role: 'store',

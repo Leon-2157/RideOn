@@ -34,7 +34,7 @@ class RideOnBackendService
         $payload = $this->base64UrlEncode(json_encode([
             'sub' => $user?->id ?? '00000000-0000-4000-8000-000000000001',
             'user_id' => $user?->id ?? '00000000-0000-4000-8000-000000000001',
-            'email' => $user?->email ?? 'admin@rideons.app',
+            'email' => $user?->email ?? 'admin@rideon.my.id',
             'role' => 'ADMIN',
             'iat' => time(),
             'exp' => time() + 86400,

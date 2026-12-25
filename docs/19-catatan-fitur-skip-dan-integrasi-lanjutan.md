@@ -99,7 +99,7 @@ Sesuai kesepakatan, langkah deploy dan build APK rilis **dihilangkan dari Tahap 
    - Pastikan migrasi skema otomatis (`migrations.go`) membentuk kolom `customization_json` pada `store_menus`, kolom `service_type`, `store_id`, `banner_url` pada `promotions`, serta tabel `tourism_destinations`.
    - **JANGAN menjalankan seeder katalog lokal (`02_seed_lhokseumawe.sql` / `docker/seed-uploads/`) ke MySQL produksi OCI** — database produksi OCI dibiarkan **100% real** (restoran & menu diisi nyata oleh mitra dari `page_toko`, promo & destinasi wisata dikelola dari Web Admin, dan akun real serta provider AI Gemini tetap terjaga).
 3. **Build 1 Kali Release APK `RideOn-Customer.apk`:**
-   - Jalankan `JAVA_HOME=/home/leon/.sdkman/candidates/java/21.0.4-tem flutter build apk --release --dart-define=API_BASE_URL=https://api.rideons.app` di `apps/customer_app` dan salin ke `~/Downloads/rideon-apk/RideOn-Customer.apk`.
+   - Jalankan `JAVA_HOME=/home/leon/.sdkman/candidates/java/21.0.4-tem flutter build apk --release --dart-define=API_BASE_URL=https://api.rideon.my.id` di `apps/customer_app` dan salin ke `~/Downloads/rideon-apk/RideOn-Customer.apk`.
 
 ---
 

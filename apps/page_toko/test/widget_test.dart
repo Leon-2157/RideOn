@@ -799,7 +799,7 @@ void main() {
     expect(api.resolveUrl('/uploads/menu/jus.png'), endsWith('/uploads/menu/jus.png'));
     expect(api.resolveUrl('uploads/menu/jus.png'), endsWith('/uploads/menu/jus.png'));
     expect(api.resolveUrl('assets/images/food_nasgor.png'), 'assets/images/food_nasgor.png');
-    expect(api.resolveUrl('https://cdn.rideons.app/a.png'), 'https://cdn.rideons.app/a.png');
+    expect(api.resolveUrl('https://cdn.rideon.my.id/a.png'), 'https://cdn.rideon.my.id/a.png');
 
     await tester.pumpWidget(
       const MaterialApp(

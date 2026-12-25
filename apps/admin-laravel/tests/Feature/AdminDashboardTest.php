@@ -31,7 +31,7 @@ class AdminDashboardTest extends TestCase
     private function seedAdmin(): User
     {
         $this->seed();
-        return User::where('email', 'admin@rideons.app')->firstOrFail();
+        return User::where('email', 'admin@rideon.my.id')->firstOrFail();
     }
 
     public function test_unauthenticated_root_redirects_to_login_and_blocks_non_admin(): void
@@ -42,7 +42,7 @@ class AdminDashboardTest extends TestCase
 
         $customer = User::create([
             'id' => (string) Str::uuid(),
-            'email' => 'cust@rideons.app',
+            'email' => 'cust@rideon.my.id',
             'phone' => '+628123456789',
             'password_hash' => Hash::make('CustPass123!'),
             'name' => 'Cut Putri',
@@ -63,7 +63,7 @@ class AdminDashboardTest extends TestCase
         $admin = $this->seedAdmin();
 
         $this->post('/login', [
-            'email' => 'admin@rideons.app',
+            'email' => 'admin@rideon.my.id',
             'password' => 'RideOnAdmin2026!',
         ])->assertRedirect('/overview');
 
@@ -87,7 +87,7 @@ class AdminDashboardTest extends TestCase
 
         $driverUser = User::create([
             'id' => (string) Str::uuid(),
-            'email' => 'driver1@rideons.app',
+            'email' => 'driver1@rideon.my.id',
             'phone' => '+628119998887',
             'password_hash' => Hash::make('Driver123!'),
             'name' => 'Teuku Hendra',
@@ -128,7 +128,7 @@ class AdminDashboardTest extends TestCase
 
         $cust = User::create([
             'id' => (string) Str::uuid(),
-            'email' => 'c1@rideons.app',
+            'email' => 'c1@rideon.my.id',
             'name' => 'Customer Satu',
             'role' => 'CUSTOMER',
             'status' => 'ACTIVE',
@@ -136,7 +136,7 @@ class AdminDashboardTest extends TestCase
 
         $drvUser = User::create([
             'id' => (string) Str::uuid(),
-            'email' => 'd1@rideons.app',
+            'email' => 'd1@rideon.my.id',
             'name' => 'Driver Satu',
             'role' => 'DRIVER',
             'status' => 'ACTIVE',
@@ -299,7 +299,7 @@ class AdminDashboardTest extends TestCase
         $ticket = SupportTicket::create([
             'id' => (string) Str::uuid(),
             'channel' => 'IN_APP',
-            'sender_contact' => 'user@rideons.app',
+            'sender_contact' => 'user@rideon.my.id',
             'subject' => 'Kendala Topup',
             'body' => 'Mohon cek QRIS saya',
             'status' => 'OPEN',
@@ -317,11 +317,11 @@ class AdminDashboardTest extends TestCase
     public function test_marbun_owner_dashboard_attendance_reports_audit_logs_and_ticket_categories(): void
     {
         $admin = $this->seedAdmin();
-        $owner = User::where('email', 'owner@rideons.app')->firstOrFail();
+        $owner = User::where('email', 'owner@rideon.my.id')->firstOrFail();
 
         // 1. Owner logs in and is redirected to Owner Dashboard; Admin is blocked (403)
         $this->post('/login', [
-            'email' => 'owner@rideons.app',
+            'email' => 'owner@rideon.my.id',
             'password' => 'RideOnOwner2026!',
         ])->assertRedirect('/owner/dashboard');
 
@@ -331,7 +331,7 @@ class AdminDashboardTest extends TestCase
         // Seed a driver, wallet, and completed order
         $drvUser = User::create([
             'id' => (string) Str::uuid(),
-            'email' => 'kurir.marbun@rideons.app',
+            'email' => 'kurir.marbun@rideon.my.id',
             'phone' => '+6285200011122',
             'name' => 'Kurir Marbun',
             'role' => 'DRIVER',
@@ -354,7 +354,7 @@ class AdminDashboardTest extends TestCase
         ]);
         $cust = User::create([
             'id' => (string) Str::uuid(),
-            'email' => 'cust.marbun@rideons.app',
+            'email' => 'cust.marbun@rideon.my.id',
             'name' => 'Pelanggan Marbun',
             'role' => 'CUSTOMER',
             'status' => 'ACTIVE',

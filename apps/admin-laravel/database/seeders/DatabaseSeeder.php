@@ -12,10 +12,10 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $adminId = '00000000-0000-4000-8000-000000000001';
-        if (!DB::table('users')->where('email', 'admin@rideons.app')->exists()) {
+        if (!DB::table('users')->where('email', 'admin@rideon.my.id')->exists()) {
             DB::table('users')->insert([
                 'id' => $adminId,
-                'email' => 'admin@rideons.app',
+                'email' => 'admin@rideon.my.id',
                 'phone' => '+628116700001',
                 'password_hash' => Hash::make('RideOnAdmin2026!'),
                 'name' => 'Super Admin RideOn',
@@ -27,10 +27,10 @@ class DatabaseSeeder extends Seeder
         }
 
         $ownerId = '00000000-0000-4000-8000-000000000002';
-        if (!DB::table('users')->where('email', 'owner@rideons.app')->exists()) {
+        if (!DB::table('users')->where('email', 'owner@rideon.my.id')->exists()) {
             DB::table('users')->insert([
                 'id' => $ownerId,
-                'email' => 'owner@rideons.app',
+                'email' => 'owner@rideon.my.id',
                 'phone' => '+628116700002',
                 'password_hash' => Hash::make('RideOnOwner2026!'),
                 'name' => 'Reza Suhendri (Owner)',

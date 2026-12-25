@@ -147,8 +147,10 @@ class WaGatewayService {
           channel: 'WHATSAPP',
           code: code,
         );
-      } catch (_) {
-        return false;
+      } on CustomerApiException catch (e) {
+        throw e.message;
+      } catch (e) {
+        throw 'Gagal memverifikasi kode OTP WhatsApp: $e';
       }
     }
 

@@ -37,7 +37,7 @@
       "name": "1. Auth & OTP (/v1/auth/*)",
       "item": [
         {
-          "name": "Login Admin (admin@rideons.app)",
+          "name": "Login Admin (admin@rideon.my.id)",
           "request": {
             "method": "POST",
             "header": [
@@ -45,7 +45,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"admin@rideons.app\",\n  \"password\": \"RideOnAdmin2026!\"\n}"
+              "raw": "{\n  \"email\": \"admin@rideon.my.id\",\n  \"password\": \"RideOnAdmin2026!\"\n}"
             },
             "url": "{{base_url}}/v1/auth/login"
           }

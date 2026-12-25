@@ -19,7 +19,7 @@ function loadEnvFile(path = '.env') {
 
 const env = { ...loadEnvFile('.env'), ...process.env };
 const BASE = (env.RIDEON_BASE_URL || 'http://localhost:8088').replace(/\/+$/, '');
-const ADMIN_EMAIL = env.ADMIN_LOGIN_EMAIL || 'admin@rideons.app';
+const ADMIN_EMAIL = env.ADMIN_LOGIN_EMAIL || 'admin@rideon.my.id';
 const ADMIN_PASSWORD = env.ADMIN_LOGIN_PASSWORD || 'RideOnAdmin2026!';
 const PAYG_SECRET = env.PAYG_WEBHOOK_SECRET || 'rideon-payg-internal-secret';
 
@@ -109,7 +109,7 @@ async function main() {
 
   // 6 & 4. Register Customer -> cek di /v1/admin/registrations + simpan fcm_token
   const runSuffix = Date.now().toString().slice(-6);
-  const custEmail = `r6e2e_${runSuffix}@rideons.app`;
+  const custEmail = `r6e2e_${runSuffix}@rideon.my.id`;
   const custPhone = `081299${runSuffix}`;
   let custToken = '';
   let custId = '';

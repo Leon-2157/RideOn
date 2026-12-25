@@ -3,7 +3,7 @@
 > **Status Dokumen**: **FINAL MASTER BLUEPRINT (Single Source of Truth — Lengkap Tanpa Disingkat)**  
 > **Project Firebase**: `rideon-9eb77`  
 > **Database Utama**: **MySQL 8.0 (`rideon_db` — Pola I: Single Source of Truth)** + **Firebase RTDB** (Live GPS, Sinyal Real-Time, & WebRTC)  
-> **Domain Resmi**: **`rideons.app`** (`rideons.app`, `admin.rideons.app`, `api.rideons.app`)  
+> **Domain Resmi**: **`rideon.my.id`** (`rideon.my.id`, `admin.rideon.my.id`, `api.rideon.my.id`)  
 > **Peta & Navigasi**: **100% OpenStreetMap (OSM)** (`flutter_map`, `Leaflet`, `OSM Nominatim`, & `OSRM Routing`)  
 > **Lingkup Ekosistem**:
 > - **3 Aplikasi Mobile Flutter (Native)**: `apps/customer_app` (`com.rideon.customer`), `apps/driver_app` (`com.rideon.driver`), `apps/page_toko` (`com.rideon.page_toko`)
@@ -22,7 +22,7 @@ Berdasarkan pemeriksaan langsung terhadap seluruh file di repository ini:
 
 | Komponen | Kondisi Teramati Saat Ini di Repo | Catatan Kesenjangan (*Gap*) & Target Integrasi |
 |---|---|---|
-| `apps/customer_app` (`com.rideon.customer`) | `flutter run` aman. Firebase Auth/Core aktif, memanggil [wa_gateway_service.dart](../apps/customer_app/lib/features/auth/data/wa_gateway_service.dart) & [email_otp_service.dart](../apps/customer_app/lib/features/auth/data/email_otp_service.dart), pencarian lokasi terhubung OSM Nominatim (`flutter_map: ^8.3.2`, `latlong2: ^0.10.1`, `geolocator: ^14.1.2`, `geocoding: ^5.0.1`). | • URL di `wa_gateway_service.dart` & `email_otp_service.dart` masih mengarah ke IP lokal (`192.168.100.14:3000`, `10.0.2.2:3000`) → akan diarahkan ke `https://api.rideons.app` (dengan fallback `--dart-define` untuk testing lokal).<br>• Belum ada pengiriman order lintas app; di [checkout_view.dart](../apps/customer_app/lib/features/flexfood/presentation/modules/checkout/checkout_view.dart) verifikasi QRIS masih memakai timer dummy 5 detik → akan dihubungkan ke `services/payg` & `services/rideon-api`. |
+| `apps/customer_app` (`com.rideon.customer`) | `flutter run` aman. Firebase Auth/Core aktif, memanggil [wa_gateway_service.dart](../apps/customer_app/lib/features/auth/data/wa_gateway_service.dart) & [email_otp_service.dart](../apps/customer_app/lib/features/auth/data/email_otp_service.dart), pencarian lokasi terhubung OSM Nominatim (`flutter_map: ^8.3.2`, `latlong2: ^0.10.1`, `geolocator: ^14.1.2`, `geocoding: ^5.0.1`). | • URL di `wa_gateway_service.dart` & `email_otp_service.dart` masih mengarah ke IP lokal (`192.168.100.14:3000`, `10.0.2.2:3000`) → akan diarahkan ke `https://api.rideon.my.id` (dengan fallback `--dart-define` untuk testing lokal).<br>• Belum ada pengiriman order lintas app; di [checkout_view.dart](../apps/customer_app/lib/features/flexfood/presentation/modules/checkout/checkout_view.dart) verifikasi QRIS masih memakai timer dummy 5 detik → akan dihubungkan ke `services/payg` & `services/rideon-api`. |
 | `apps/driver_app` (`com.rideon.driver`) | `flutter run` aman. Firebase terinisialisasi di [main.dart](../apps/driver_app/lib/main.dart). [driver_service.dart](../apps/driver_app/lib/services/driver_service.dart#L118-L140) sudah menulis titik GPS ke RTDB `driver_locations/{uid}` dan status ke `driver_presence/{uid}`. Memiliki layar Radar (`FlexRide`, `FlexFood`, `FlexSend`), Dompet ([wallet_screen.dart](../apps/driver_app/lib/screens/wallet/wallet_screen.dart), [withdraw_screen.dart](../apps/driver_app/lib/screens/wallet/withdraw_screen.dart), [claim_talangan_screen.dart](../apps/driver_app/lib/screens/wallet/claim_talangan_screen.dart), [claim_donation_screen.dart](../apps/driver_app/lib/screens/wallet/claim_donation_screen.dart)), Telepon ([call_screen.dart](../apps/driver_app/lib/screens/chat/call_screen.dart)), & Bantuan Perjalanan ([trip_help_bottom_sheet.dart](../apps/driver_app/lib/screens/activity/trip_help_bottom_sheet.dart)). | • Data profil driver, berkas KTP/SIM/STNK ([register_upload_docs_screen.dart](../apps/driver_app/lib/screens/register/register_upload_docs_screen.dart)), order, dan saldo dompet diarahkan ke **MySQL (`rideon_db`)** melalui `services/rideon-api`.<br>• Stream lokasi GPS 3 detik (`driver_locations/{uid}`) dan status online (`driver_presence/{uid}`) tetap menggunakan **Firebase RTDB**. |
 | `apps/page_toko` (`com.rideon.page_toko`) | `flutter run` aman. Saat ini masih memakai state lokal murni melalui `TokoState` ([toko_state.dart](../apps/page_toko/lib/data/toko_state.dart)). Memiliki layar Login & Registrasi Toko ([toko_login_screen.dart](../apps/page_toko/lib/screens/auth/toko_login_screen.dart)), Pesanan 4 Tab ([toko_orders_screen.dart](../apps/page_toko/lib/screens/orders/toko_orders_screen.dart)), Menu ([toko_menu_screen.dart](../apps/page_toko/lib/screens/menu/toko_menu_screen.dart)), & Keuangan/Withdraw PIN ([toko_finance_screen.dart](../apps/page_toko/lib/screens/finance/toko_finance_screen.dart)). | • Di [pubspec.yaml](../apps/page_toko/pubspec.yaml) dan [main.dart](../apps/page_toko/lib/main.dart) belum terpasang `firebase_*` → akan dipasang (`firebase_core`, `firebase_auth`, `firebase_database`, `firebase_messaging`).<br>• Seluruh data toko, koordinat lokasi GPS/OSM Nominatim, menu makanan, pesanan masuk, dan penarikan saldo dihubungkan ke **MySQL (`rideon_db`)** + notifikasi **FCM & RTDB**. |
 | `apps/admin-RideOn` | Sudah berada di repo ([package.json](../apps/admin-RideOn/package.json) & [dashboard.tsx](../apps/admin-RideOn/src/components/dashboard.tsx)). Dibangun dengan Next.js `16.4.3`, React `19.3.0`, Tailwind CSS `v4`, serta `leaflet` + `react-leaflet` ([open-street-map.tsx](../apps/admin-RideOn/src/components/open-street-map.tsx)). Sudah memiliki 7 halaman UI (`Ringkasan`, `Peta Aktif`, `Pendaftaran Baru`, `Pesanan`, `Driver`, `Toko`, `Customer`), namun masih memakai array dummy statis dan belum memiliki layar login. | • Menambahkan **Halaman Login Admin**.<br>• Menghubungkan ke-7 halaman yang ada ke data nyata **MySQL (`rideon_db`)** & **Firebase RTDB** (untuk `Peta Aktif`).<br>• Menambahkan 2 halaman/tab baru: **`Keuangan & QRIS`** (Approve Withdraw Toko/Driver, Approve Klaim Talangan Donasi Panti Asuhan, Konfigurasi Static QRIS, Mutasi `payG`) dan **`Pengaturan AI & Tarif`** (CRUD Provider AI Dinamis, Tarif Ongkir, & Tiket CS AI). |
@@ -161,12 +161,12 @@ Driver tiba di tujuan & klik "Selesaikan Pesanan" ──(POST /v1/orders/{id}/co
        • Saldo Dompet Driver (wallets) bertambah +95% dari ongkir (dipotong komisi 5%)
        • Riwayat mutasi tercatat lengkap di tabel wallet_transactions
    ──► Customer memberikan Bintang Rating 1–5 ──► Meng-update rata-rata rating Driver & Toko di MySQL
-   ──► Seluruh transaksi, mutasi QRIS, saldo, dan posisi peta langsung tampil di Web Admin (admin.rideons.app)!
+   ──► Seluruh transaksi, mutasi QRIS, saldo, dan posisi peta langsung tampil di Web Admin (admin.rideon.my.id)!
 ```
 
 ---
 
-## Bagian 5 — Infrastruktur Oracle Cloud (OCI), Domain `rideons.app`, & Cloudflare `Full (Strict)`
+## Bagian 5 — Infrastruktur Oracle Cloud (OCI), Domain `rideon.my.id`, & Cloudflare `Full (Strict)`
 
 ### A. Analisis VM OCI Existing (`fastcargo-prod`) & Spesifikasi VM Baru (`rideon-prod`)
 - **Kondisi Akun OCI**: Kredit undangan dosen saat ini terpakai **SGD 12.46 / SGD 415.00** (tersisa **SGD 402.54**).
@@ -187,26 +187,26 @@ Driver tiba di tujuan & klik "Selesaikan Pesanan" ──(POST /v1/orders/{id}/co
   - `Nginx` + OS Ubuntu: **~200–300 MB**
   - **Total RAM keseluruhan saat semua menyala bersamaan**: hanya sekitar **`1,1 – 1,5 GB RAM`**. Dengan RAM 4–6 GB, server memiliki ruang kosong yang sangat lega dan biaya kredit hariannya hampir separuh lebih hemat daripada VM 12 GB.
 - **Strategi Penghematan Kredit OCI (Kembangkan di Lokal Dulu)**:
-  - Seluruh penulisan kode, pembuatan kontainer `compose.yaml`, dan pengujian integrasi 4 aplikasi dilakukan di **laptop lokal terlebih dahulu**. VM OCI `rideon-prod` baru dibuat ketika seluruh fitur sudah teruji 100% di lokal dan siap di-online-kan ke `rideons.app`.
+  - Seluruh penulisan kode, pembuatan kontainer `compose.yaml`, dan pengujian integrasi 4 aplikasi dilakukan di **laptop lokal terlebih dahulu**. VM OCI `rideon-prod` baru dibuat ketika seluruh fitur sudah teruji 100% di lokal dan siap di-online-kan ke `rideon.my.id`.
 
-### B. Domain Resmi `rideons.app` (Name.com) & Peringatan Namespace `.app`
-- Domain **`rideons.app`** telah berhasil diklaim (\$0.00, aktif s.d. **18 Nov 2027**).
+### B. Domain Resmi `rideon.my.id` (Name.com) & Peringatan Namespace `.app`
+- Domain **`rideon.my.id`** telah berhasil diklaim (\$0.00, aktif s.d. **18 Nov 2027**).
 - **Aturan Wajib HTTPS (HSTS Preload List)**:  
-  Seluruh domain berakhiran `.app` dikunci secara global wajib menggunakan `HTTPS`. Browser maupun aplikasi Android/Flutter akan menolak koneksi `http://` biasa ke `rideons.app`.
+  Seluruh domain berakhiran `.app` dikunci secara global wajib menggunakan `HTTPS`. Browser maupun aplikasi Android/Flutter akan menolak koneksi `http://` biasa ke `rideon.my.id`.
   - **Tidak perlu membeli SSL berbayar atau email Titan di Name.com**: Kita menggunakan kombinasi **Cloudflare Proxy (Gratis)** + **Sertifikat SSL Let's Encrypt (`Certbot`) Gratis** di Nginx VM OCI.
   - *(Catatan pengingat: Di dashboard Name.com, fitur `Automatic Renewal` tercatat aktif dengan tarif perpanjangan \$26.99 pada Nov 2027; dapat dimatikan jika tidak ingin diperpanjang otomatis setelah kuliah selesai).*
 
-### C. Pemetaan Subdomain `rideons.app` & Alasan Teknis Cloudflare `Full (Strict)`
+### C. Pemetaan Subdomain `rideon.my.id` & Alasan Teknis Cloudflare `Full (Strict)`
 
 | Subdomain / Path | Target Container di VM OCI | Fungsi |
 |---|---|---|
-| `https://rideons.app` | Nginx Static / Landing Page | Halaman profil aplikasi, unduh APK, & halaman Kebijakan Privasi (*Privacy Policy*). |
-| `https://admin.rideons.app` | Container `admin` (`:3001`) | **Web Admin Dashboard Next.js** (`apps/admin-RideOn`) yang berjalan satu mesin dengan MySQL (`127.0.0.1:3306`) sehingga query database berlangsung `< 1 ms` dan port `3306` tidak perlu dibuka ke publik internet. |
-| `https://api.rideons.app/v1/*` | Container `rideon-api` (`:8080`) | Endpoint REST API utama untuk `customer_app`, `driver_app`, `page_toko`, dan `admin-RideOn`. |
-| `https://api.rideons.app/uploads/*` | Container `rideon-api` (`:8080`) | Penyajian file gambar KTP, SIM, STNK, berkas toko, foto menu makanan, foto profil, & bukti nota/donasi. |
-| `https://api.rideons.app/pay/*` | Container `payg` (`:8085`) | Endpoint pembuatan QRIS Dinamis + penerima webhook mutasi pembayaran otomatis dari **MacroDroid**. |
-| `https://api.rideons.app/ai/*` | Container `ai-service` (`:8086`) | Endpoint CS AI Pintar 24/7 & asisten cerdas untuk ke-3 aplikasi mobile dan Web Admin. |
-| `https://api.rideons.app/wa/*` | Container `wa-gateway` (`:3000`) | Endpoint pengiriman OTP WhatsApp, status koneksi QR WA, & penerimaan pesan chat WA masuk. |
+| `https://rideon.my.id` | Nginx Static / Landing Page | Halaman profil aplikasi, unduh APK, & halaman Kebijakan Privasi (*Privacy Policy*). |
+| `https://admin.rideon.my.id` | Container `admin` (`:3001`) | **Web Admin Dashboard Next.js** (`apps/admin-RideOn`) yang berjalan satu mesin dengan MySQL (`127.0.0.1:3306`) sehingga query database berlangsung `< 1 ms` dan port `3306` tidak perlu dibuka ke publik internet. |
+| `https://api.rideon.my.id/v1/*` | Container `rideon-api` (`:8080`) | Endpoint REST API utama untuk `customer_app`, `driver_app`, `page_toko`, dan `admin-RideOn`. |
+| `https://api.rideon.my.id/uploads/*` | Container `rideon-api` (`:8080`) | Penyajian file gambar KTP, SIM, STNK, berkas toko, foto menu makanan, foto profil, & bukti nota/donasi. |
+| `https://api.rideon.my.id/pay/*` | Container `payg` (`:8085`) | Endpoint pembuatan QRIS Dinamis + penerima webhook mutasi pembayaran otomatis dari **MacroDroid**. |
+| `https://api.rideon.my.id/ai/*` | Container `ai-service` (`:8086`) | Endpoint CS AI Pintar 24/7 & asisten cerdas untuk ke-3 aplikasi mobile dan Web Admin. |
+| `https://api.rideon.my.id/wa/*` | Container `wa-gateway` (`:3000`) | Endpoint pengiriman OTP WhatsApp, status koneksi QR WA, & penerimaan pesan chat WA masuk. |
 
 **Kenapa Menu SSL/TLS di Cloudflare Wajib Diset ke Mode `Full (Strict)`?**
 Di Cloudflare terdapat 3 mode SSL utama:
@@ -215,7 +215,7 @@ Di Cloudflare terdapat 3 mode SSL utama:
 3. **Mode `Full (Strict)` (Yang Kita Gunakan)**:
    - **Gembok Depan** (HP/Browser → Cloudflare) memakai HTTPS Cloudflare.
    - **Gembok Belakang** (Cloudflare → Nginx VM OCI) memakai HTTPS dengan sertifikat resmi **Certbot Let's Encrypt**.
-   - **Hasilnya**: Bebas 100% dari error `Too Many Redirects`, header protokol `https` selalu konsisten untuk namespace `.app`, mendapat proteksi anti-DDoS gratis Cloudflare, dan bila suatu saat awan oranye Cloudflare dimatikan sementara untuk *debugging*, sertifikat Let's Encrypt di VM OCI tetap menjaga HTTPS `rideons.app` tetap valid!
+   - **Hasilnya**: Bebas 100% dari error `Too Many Redirects`, header protokol `https` selalu konsisten untuk namespace `.app`, mendapat proteksi anti-DDoS gratis Cloudflare, dan bila suatu saat awan oranye Cloudflare dimatikan sementara untuk *debugging*, sertifikat Let's Encrypt di VM OCI tetap menjaga HTTPS `rideon.my.id` tetap valid!
 
 ---
 
@@ -243,7 +243,7 @@ Seluruh microservice backend diletakkan sejajar di dalam folder `services/` agar
 RideOn/
 ├── compose.yaml               # Menjalankan 7 container: mysql, rideon-api, payg, ai-service, wa-gateway, admin, nginx
 ├── docker/
-│   ├── nginx/                 # Konfigurasi reverse proxy untuk rideons.app, admin.rideons.app, api.rideons.app
+│   ├── nginx/                 # Konfigurasi reverse proxy untuk rideon.my.id, admin.rideon.my.id, api.rideon.my.id
 │   └── mysql/init/            # File skema 01_schema.sql (21 tabel rideon_db) & 02_seed_lhokseumawe.sql
 ├── apps/
 │   ├── customer_app/          # Flutter Customer (Native)
@@ -281,14 +281,14 @@ Meskipun tidak memakai Midtrans, seluruh komunikasi sensitif di RideOn berjalan 
 3. **Kontrak API Tim (*Single Source of Truth*)**: Dokumentasi request/response JSON yang seragam bagi seluruh aplikasi.
 4. **Bukti Pengujian Saat Sidang Dosen**: Mendemokan pengujian endpoint REST API secara profesional di Postman.
 
-### C. Strategi Dual-Email di `services/rideon-api`: Resend (`noreply@rideons.app`) vs Gmail CS (2 Arah!)
+### C. Strategi Dual-Email di `services/rideon-api`: Resend (`noreply@rideon.my.id`) vs Gmail CS (2 Arah!)
 Menggabungkan **Resend** dan **Gmail SMTP** dengan pembagian peran seperti perusahaan startup nyata:
 
-| Kriteria & Fungsi | **1. Resend (`noreply@rideons.app`)** — *Primary Sistem* | **2. Gmail Resmi Admin (`smtp.gmail.com`)** — *CS 2 Arah & Fallback* |
+| Kriteria & Fungsi | **1. Resend (`noreply@rideon.my.id`)** — *Primary Sistem* | **2. Gmail Resmi Admin (`smtp.gmail.com`)** — *CS 2 Arah & Fallback* |
 |---|---|---|
 | **Peran Utama** | **Email Sistem Otomatis (Satu Arah)**: Pengiriman **Kode OTP Email 6 Digit**, notifikasi akun Driver/Toko disetujui atau ditolak, & struk digital otomatis. | **Email Customer Service & Tiket Bantuan (Dua Arah)**: Mengirim balasan atas laporan kendala/tiket keluhan user dari Web Admin dengan nama pengirim **"Tim Bantuan RideOn"**. |
 | **Interaksi Balasan User** | `noreply` (Satu arah dari mesin). | **Bisa langsung di-Reply (Balas) oleh Customer/Driver/Toko** dari HP mereka dan balasannya masuk kembali ke Inbox Gmail Admin sehingga terasa berbicara langsung dengan admin manusia! |
-| **Jalur Koneksi & Keamanan di VM OCI** | Menggunakan **HTTPS REST API (`port 443`)** ke akun Resend Anda dengan verifikasi DNS `SPF`/`DKIM` domain `rideons.app` di Cloudflare (100% anti-blokir firewall cloud & memiliki dashboard *Emails Log*). | Menggunakan App Password 16 digit. Sekaligus berfungsi sebagai **Cadangan Otomatis (*Auto-Failover*)** apabila kuota harian Resend (100 email/hari) habis saat trafik pengujian sedang ramai. |
+| **Jalur Koneksi & Keamanan di VM OCI** | Menggunakan **HTTPS REST API (`port 443`)** ke akun Resend Anda dengan verifikasi DNS `SPF`/`DKIM` domain `rideon.my.id` di Cloudflare (100% anti-blokir firewall cloud & memiliki dashboard *Emails Log*). | Menggunakan App Password 16 digit. Sekaligus berfungsi sebagai **Cadangan Otomatis (*Auto-Failover*)** apabila kuota harian Resend (100 email/hari) habis saat trafik pengujian sedang ramai. |
 
 ### D. `services/ai-service` (Golang) — Integrasi AI Penuh di 3 Aplikasi Mobile + Web Admin + WhatsApp
 Seluruh pemrosesan AI dilakukan di `services/ai-service` (server OCI) dengan membaca konteks database **MySQL (`rideon_db`)**, sehingga ke-3 aplikasi Flutter tetap sangat ringan.
@@ -311,7 +311,7 @@ services/ai-service/
     └── handler/            # Endpoint HTTP untuk customer_app, driver_app, page_toko, wa-gateway, & admin-RideOn
 ```
 
-- **Manajemen Penuh dari Web Admin (`admin.rideons.app`)**:
+- **Manajemen Penuh dari Web Admin (`admin.rideon.my.id`)**:
   - Di halaman **`Pengaturan AI & Tarif`** Web Admin, Admin dapat klik **"+ Tambah Provider AI"**, memilih protokol (`openai_compatible` atau `gemini_native`), mengisi `Base URL`, `API Key` (disimpan terenkripsi **`AES-256-GCM`** di MySQL dan ditampilkan tersembunyi `****` di layar agar aman saat presentasi/sidang), mengetik `Model Name`, mengatur urutan prioritas (`1, 2, 3...`), dan menekan tombol **"Test Prompt"** tanpa perlu menyentuh kode Go ataupun mem-build ulang APK Flutter!
 
 #### 2. Tabel Distribusi Fitur AI di Masing-Masing Aplikasi
@@ -341,7 +341,7 @@ Seluruh detail di bawah ini telah disepakati dari hasil pembedahan layar UI pada
 
 ### 2. Aturan Verifikasi Pendaftaran Akun Baru (`Cabang #2`)
 - **Customer (`customer_app`)**: Begitu selesai verifikasi OTP (WA / Email Resend) atau Login Google, status akun Customer **langsung otomatis `Aktif / Disetujui`** agar bisa langsung memesan (tetap tercatat di tabel `registrations` Web Admin dengan status `Disetujui`).
-- **Driver (`driver_app`) & Mitra Toko (`page_toko`)**: Saat mendaftar dan mengunggah berkas (KTP, SIM, STNK untuk Driver; dokumen usaha untuk Toko), status awalnya adalah **`Menunggu verifikasi`**. Mereka dapat masuk melihat aplikasi, tetapi tombol *Mulai Online / Buka Toko* terkunci sampai Admin menekan tombol **"Setujui"** di menu `Pendaftaran Baru` Web Admin (`admin.rideons.app`). Saat disetujui/ditolak Admin, HP mereka otomatis menerima **FCM Push Notification + Email dari `noreply@rideons.app`**.
+- **Driver (`driver_app`) & Mitra Toko (`page_toko`)**: Saat mendaftar dan mengunggah berkas (KTP, SIM, STNK untuk Driver; dokumen usaha untuk Toko), status awalnya adalah **`Menunggu verifikasi`**. Mereka dapat masuk melihat aplikasi, tetapi tombol *Mulai Online / Buka Toko* terkunci sampai Admin menekan tombol **"Setujui"** di menu `Pendaftaran Baru` Web Admin (`admin.rideon.my.id`). Saat disetujui/ditolak Admin, HP mereka otomatis menerima **FCM Push Notification + Email dari `noreply@rideon.my.id`**.
 
 ### 3. Pengambilan Titik Koordinat GPS / Peta untuk Toko Baru (`page_toko`)
 - Pada form pendaftaran toko baru di [toko_login_screen.dart](../apps/page_toko/lib/screens/auth/toko_login_screen.dart#L40-L47) (`Lengkapi Daftar Toko`) dan edit profil toko, sistem otomatis mengambil koordinat **`latitude` & `longitude`** melalui GPS HP Toko atau pencarian alamat **OSM Nominatim**.
@@ -420,8 +420,8 @@ Menghubungkan [voice_call_overlay.dart](../apps/customer_app/lib/features/chat/p
   - `Pilihan Terlaris` & `Top 20 Leaderboard`: Diambil otomatis dari menu `store_menus` MySQL dengan penjualan & rating tertinggi.
   - `Rekomendasi Wisata`: Klik kartu destinasi wisata langsung membuka `FlexRide` dengan koordinat tujuan wisata otomatis terisi.
 - **Favorit & Rating Bintang 1–5**: Tersimpan permanen di tabel `user_favorites` & `ratings` MySQL; pemberian rating setelah order selesai otomatis memperbarui skor rata-rata bintang Driver dan Toko.
-- **Penyimpanan File Upload (`/uploads/*`)**: Disimpan melalui `POST /v1/upload` di `services/rideon-api` ke folder volume persisten `/app/uploads/...` (memanfaatkan disk 50 GB VM OCI) dan disajikan lewat `https://api.rideons.app/uploads/...`.
-- **Halaman Login Proteksi Web Admin (`admin.rideons.app`)**: Menambahkan halaman Login Admin (Email & Password Admin terhadap tabel `users` MySQL dengan `role = 'admin'`) sebelum dapat mengakses dashboard `apps/admin-RideOn`.
+- **Penyimpanan File Upload (`/uploads/*`)**: Disimpan melalui `POST /v1/upload` di `services/rideon-api` ke folder volume persisten `/app/uploads/...` (memanfaatkan disk 50 GB VM OCI) dan disajikan lewat `https://api.rideon.my.id/uploads/...`.
+- **Halaman Login Proteksi Web Admin (`admin.rideon.my.id`)**: Menambahkan halaman Login Admin (Email & Password Admin terhadap tabel `users` MySQL dengan `role = 'admin'`) sebelum dapat mengakses dashboard `apps/admin-RideOn`.
 
 ---
 
@@ -432,14 +432,14 @@ Menghubungkan [voice_call_overlay.dart](../apps/customer_app/lib/features/chat/p
 | No | Komponen / Folder | Rincian Pekerjaan yang Akan Dilakukan |
 |---|---|---|
 | **1** | **Kontainer & Database (`compose.yaml`, `docker/`, MySQL `rideon_db`)** | • Membuat `compose.yaml` (kompatibel Podman & Docker) + konfigurasi Nginx.<br>• Membuat skema SQL lengkap **21 tabel MySQL (`rideon_db`)** + **Seeder Awal area Lhokseumawe & Aceh Utara**. |
-| **2** | **`services/rideon-api` (Golang — Baru)** | • Autentikasi JWT RideOn (Email, Nomor WA, & Google) + sinkronisasi otomatis ke Firebase Authentication Console.<br>• Pengiriman **Email OTP via Resend (`noreply@rideons.app`)** + balasan tiket CS & fallback via **Gmail SMTP**.<br>• Seluruh API Pendaftaran Mitra, CRUD Menu Toko, Pembuatan Order (`FlexRide`, `FlexFood`, `FlexSend`), Hitung Jarak/Ongkir Rute OSM, Atomic Lock Rebutan Driver, Akuntansi Komisi 5%:5% & Toleransi Minus `-Rp 20.000`, Withdraw, Klaim Talangan Donasi, Upload Foto (`/uploads/*`), **Firebase RTDB Ping**, **FCM Push Notification**, + file **Postman Collection JSON**. |
+| **2** | **`services/rideon-api` (Golang — Baru)** | • Autentikasi JWT RideOn (Email, Nomor WA, & Google) + sinkronisasi otomatis ke Firebase Authentication Console.<br>• Pengiriman **Email OTP via Resend (`noreply@rideon.my.id`)** + balasan tiket CS & fallback via **Gmail SMTP**.<br>• Seluruh API Pendaftaran Mitra, CRUD Menu Toko, Pembuatan Order (`FlexRide`, `FlexFood`, `FlexSend`), Hitung Jarak/Ongkir Rute OSM, Atomic Lock Rebutan Driver, Akuntansi Komisi 5%:5% & Toleransi Minus `-Rp 20.000`, Withdraw, Klaim Talangan Donasi, Upload Foto (`/uploads/*`), **Firebase RTDB Ping**, **FCM Push Notification**, + file **Postman Collection JSON**. |
 | **3** | **`services/payg` (Golang — Adaptasi untuk RideOn)** | • Mengadaptasi kode `payG` ke `services/payg` RideOn dan menghubungkannya ke tabel `qris_transactions` MySQL (`rideon_db`).<br>• Menambahkan endpoint penerima webhook **MacroDroid** (`POST /pay/webhook/macrodroid`) untuk pelunasan otomatis Order Customer & Top-Up Saldo Deposit Driver (+ trigger RTDB & FCM). |
 | **4** | **`services/ai-service` (Golang — Baru)** | • Membangun Engine AI Universal (`standard_v1.go` untuk `openai_compatible` & `native_gen.go` untuk `gemini_native`) yang membaca daftar provider terenkripsi (`AES-256-GCM`) secara dinamis dari tabel `ai_providers` MySQL.<br>• Melayani **CS AI Pintar 24/7** (In-App di 3 aplikasi & WhatsApp via `wa-gateway`) dengan *Safe Action Boundary*, **AI Rekomendasi Makanan**, **AI Pembuat Deskripsi Menu Toko**, **AI Ringkasan Belanja Driver**, dan **AI Ringkasan Admin**. |
 | **5** | **`services/wa-gateway` (Node.js — Sudah Ada)** | • Merapikan `Dockerfile` & integrasi di `compose.yaml` dengan tabel `whatsapp_sessions` MySQL (`rideon_db`) serta meneruskan pesan chat WA masuk ke `services/ai-service`. |
 | **6** | **`apps/admin-RideOn` (Next.js Web Admin)** | • Menambahkan **Halaman Login Admin**.<br>• Menyambungkan ke-7 menu yang sudah ada (`Ringkasan`, `Peta Aktif`, `Pendaftaran Baru`, `Pesanan`, `Driver`, `Toko`, `Customer`) dari data dummy ke API nyata **MySQL (`rideon_db`) & Firebase RTDB**.<br>• Menambahkan 2 menu baru: **`Keuangan & QRIS`** (Approve Withdraw Toko/Driver, Approve Klaim Talangan Donasi Panti Asuhan, Setting Static QRIS, Log Mutasi `payG`) dan **`Pengaturan AI & Tarif`** (Tambah/Edit/Urutkan Provider AI secara manual dari Web Admin, Edit Tarif Ongkir/Komisi, & Monitoring Tiket CS AI). |
 | **7** | **`apps/page_toko` (Flutter Mitra Toko)** | • Memasang SDK Firebase (`firebase_core`, `firebase_auth`, `firebase_database`, `firebase_messaging`).<br>• Menyambungkan Login & Registrasi Toko (+ ambil koordinat GPS/OSM Nominatim & upload berkas usaha ke MySQL), CRUD Menu Makanan (+ tombol **AI Buat Deskripsi Menu**), penerimaan pesanan `FlexFood` real-time (+ FCM), Tarik Saldo Toko pakai PIN, & **CS AI Mitra Toko**. |
 | **8** | **`apps/driver_app` (Flutter Mitra Driver)** | • Menyambungkan Login & Registrasi Driver (+ upload foto KTP/SIM/STNK ke MySQL untuk diverifikasi di Web Admin).<br>• Mempertahankan kirim GPS tiap 3 detik & status Online/Offline di **Firebase RTDB** (`driver_locations` & `driver_presence`).<br>• Menyambungkan pop-up terima order 16 detik (Broadcast + Atomic Lock MySQL), alur belanja multi-lokasi & input nota asli `FlexSend`, Dompet Driver (**Top-Up Deposit via QRIS `payG`**, Withdraw, Klaim Talangan Donasi Panti Asuhan), Telepon Suara Asli **WebRTC**, serta **CS AI Mitra Driver** & AI ringkasan belanja. |
-| **9** | **`apps/customer_app` (Flutter Customer)** | • Menyambungkan seluruh endpoint ke backend (`https://api.rideons.app` dengan dukungan override lokal `--dart-define`), katalog `FlexFood` asli dari MySQL, hitung jarak/tarif rute OSM (`FlexRide` Motor/Mobil, `FlexFood`, `FlexSend`), Beranda (`Cek Promo`, `Pilihan Terlaris`, `Rekomendasi Wisata`), `Favorit`, `Riwayat & Rating`, Checkout **Tunai & QRIS Dinamis (`payG`)**, live tracking driver di peta OSM, Telepon Suara Asli **WebRTC**, Chat Customer↔Driver (+ AI Quick Reply), serta **CS AI Customer & AI Food Recommender**. |
+| **9** | **`apps/customer_app` (Flutter Customer)** | • Menyambungkan seluruh endpoint ke backend (`https://api.rideon.my.id` dengan dukungan override lokal `--dart-define`), katalog `FlexFood` asli dari MySQL, hitung jarak/tarif rute OSM (`FlexRide` Motor/Mobil, `FlexFood`, `FlexSend`), Beranda (`Cek Promo`, `Pilihan Terlaris`, `Rekomendasi Wisata`), `Favorit`, `Riwayat & Rating`, Checkout **Tunai & QRIS Dinamis (`payG`)**, live tracking driver di peta OSM, Telepon Suara Asli **WebRTC**, Chat Customer↔Driver (+ AI Quick Reply), serta **CS AI Customer & AI Food Recommender**. |
 
 ---
 
@@ -455,9 +455,9 @@ Menghubungkan [voice_call_overlay.dart](../apps/customer_app/lib/features/chat/p
    - Memasang SDK Firebase, menyambungkan registrasi toko, manajemen menu (+ AI Copywriter), penerimaan pesanan `FlexFood` real-time, tarik saldo, & CS AI Toko.
 5. **Tahap 5 — Integrasi Penuh `apps/driver_app` (Aplikasi Mitra Driver)**
    - Menyambungkan registrasi berkas driver, radar terima order 16 detik (Broadcast + Atomic Lock), alur belanja & nota asli `FlexSend`, dompet driver (Top-Up QRIS `payG`, Withdraw, Klaim Talangan Donasi Panti Asuhan), Telepon Suara WebRTC, & CS AI Driver.
-6. **Tahap 6 — Integrasi Penuh `apps/customer_app` & Deployment ke VM OCI (`rideons.app`)**
+6. **Tahap 6 — Integrasi Penuh `apps/customer_app` & Deployment ke VM OCI (`rideon.my.id`)**
    - Menyambungkan seluruh fitur `customer_app` (`FlexRide`, `FlexFood`, `FlexSend`, QRIS `payG`, Telepon WebRTC, CS AI & Rekomendasi Makanan) dan menguji siklus penuh 1 ekosistem di lokal.
-   - Setelah teruji 100% di lokal, membuat VM OCI `rideon-prod` (`VM.Standard.E5.Flex` `1 OCPU / 6 GB RAM`), mengarahkan Cloudflare `rideons.app` (`Full Strict` + Certbot SSL), verifikasi DNS Resend, dan menjalankan `docker compose up -d --build`.
+   - Setelah teruji 100% di lokal, membuat VM OCI `rideon-prod` (`VM.Standard.E5.Flex` `1 OCPU / 6 GB RAM`), mengarahkan Cloudflare `rideon.my.id` (`Full Strict` + Certbot SSL), verifikasi DNS Resend, dan menjalankan `docker compose up -d --build`.
 
 ---
 

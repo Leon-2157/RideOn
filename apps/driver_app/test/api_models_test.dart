@@ -18,7 +18,7 @@ void main() {
       final json = {
         'id': 'user-001',
         'name': 'Zulkifli Hasan',
-        'email': 'zulkifli.motor@rideons.app',
+        'email': 'zulkifli.motor@rideon.my.id',
         'phone': '081234567890',
         'role': 'DRIVER',
         'status': 'ACTIVE',
@@ -50,7 +50,7 @@ void main() {
       final model = DriverModel.fromJson({
         'id': 'u2',
         'name': 'New Driver',
-        'email': 'new@rideons.app',
+        'email': 'new@rideon.my.id',
         'phone': '0852',
         'role': 'DRIVER',
         'status': 'PENDING_APPROVAL',
@@ -202,7 +202,7 @@ void main() {
             'user': {
               'id': '0000-user-id',
               'name': 'Zulkifli',
-              'email': 'z@rideons.app',
+              'email': 'z@rideon.my.id',
               'phone': '62852',
               'role': 'DRIVER',
               'status': 'ACTIVE',
@@ -226,7 +226,7 @@ void main() {
       final api = DriverApiService();
       api.resetForTest(client: mock);
 
-      final res = await api.login('z@rideons.app', 'RideOnDemo2026!');
+      final res = await api.login('z@rideon.my.id', 'RideOnDemo2026!');
       expect(res.user.id, '0000-user-id');
       expect(await api.getSavedUserId(), '0000-user-id');
       expect(await api.getSavedDriverId(), '1000-driver-id');

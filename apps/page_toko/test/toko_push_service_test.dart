@@ -45,7 +45,7 @@ void main() {
       StoreUser(
         id: 'u1',
         name: 'Toko',
-        email: 'toko@rideons.app',
+        email: 'toko@rideon.my.id',
         phone: '62852',
         role: 'STORE',
         status: 'ACTIVE',

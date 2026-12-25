@@ -108,7 +108,7 @@
         @csrf
         <div>
             <label for="email">Email atau Nomor Telepon Admin</label>
-            <input id="email" type="text" name="email" value="{{ old('email', '') }}" placeholder="admin@rideons.app" required autofocus autocomplete="username">
+            <input id="email" type="text" name="email" value="{{ old('email', '') }}" placeholder="admin@rideon.my.id" required autofocus autocomplete="username">
         </div>
         <div>
             <label for="password">Kata Sandi</label>

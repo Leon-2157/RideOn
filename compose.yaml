@@ -55,7 +55,7 @@ services:
       GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
       GOOGLE_ANDROID_CLIENT_ID: ${GOOGLE_ANDROID_CLIENT_ID:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
-      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-noreply@rideons.app}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-noreply@rideon.my.id}
       GMAIL_USER: ${GMAIL_USER:-}
       GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
       OSRM_BASE_URL: ${OSRM_BASE_URL:-https://router.project-osrm.org}

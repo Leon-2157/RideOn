@@ -26,7 +26,7 @@
 | **Bagian 2B** | Batasan Firebase (Tanpa Firestore; RTDB + FCM + Auth) | **Melenceng** | `cloud_firestore` masih terpasang dan dipakai di `customer_app` & `driver_app`; `firebase_messaging` belum dipanggil di `lib/` 3 app Flutter; schema key RTDB `driver_locations` tidak sinkron antar writer/reader; `onDisconnect()` belum dipasang. |
 | **Bagian 3** | Skema Database 21+ Tabel & Seeder | **Hampir Sesuai** | 22 tabel terbentuk; nominal default `pricing_rules` berbeda dari Bagian 8.5, belum ada kolom `base_distance_km` & `extra_stop_fee`, serta `registrations.applicant_role` baru mencakup `DRIVER` & `STORE` (belum `CUSTOMER`). |
 | **Bagian 4** | Integrasi 3 App Flutter & Web Admin | **Sebagian Melenceng** | Alur inti jalan, tetapi terdapat mismatch nama status order di `customer_app`, WebRTC baru 1 arah (`startCall` tanpa `answerCall`), double QRIS generate, chat masih lokal, FlexRide QRIS dummy 5 detik, dan koordinat pickup/dropoff/wisata masih hardcoded. |
-| **Bagian 5 & 6** | Jaringan, Reverse Proxy Nginx, Podman, VM OCI | **Lokal OK / 6B Belum** | 7 container sehat di lokal (`:8088`); belum ada blok landing page `rideons.app` (unduh APK & privasi) di `nginx.conf`, image `compose.yaml` belum prefix `docker.io/library/`, dan Tahap 6B (OCI + TLS `:443`) belum dijalankan. |
+| **Bagian 5 & 6** | Jaringan, Reverse Proxy Nginx, Podman, VM OCI | **Lokal OK / 6B Belum** | 7 container sehat di lokal (`:8088`); belum ada blok landing page `rideon.my.id` (unduh APK & privasi) di `nginx.conf`, image `compose.yaml` belum prefix `docker.io/library/`, dan Tahap 6B (OCI + TLS `:443`) belum dijalankan. |
 | **Bagian 7A–7C** | WA Gateway, PayG QRIS, Dual-Email | **Hampir Sesuai** | `wa-gateway` (sesi tersimpan di MySQL `whatsapp_sessions` + auto-reply AI) & `payg` (EMVCo Tag 54 + CRC-16 + kode unik `1..999` + SVG + MacroDroid webhook) berfungsi baik; **prioritas Resend vs Gmail terbalik** untuk balasan tiket CS 2 arah. |
 | **Bagian 7D** | Universal AI Service (`ai-service`) | **Ada Celah Keamanan & Gap** | Enkripsi AES-256-GCM, multi-provider `openai_compatible`/`gemini_native`, & priority failover sesuai; **endpoint `/ai/providers` tanpa autentikasi JWT Admin**, `DELETE` belum ada, konteks MySQL kurang `store_menus`/`qris_transactions`/`withdrawals`, dan belum ada safe action otomatis. |
 | **Bagian 8** | 15 Alur Bisnis End-to-End (8.1–8.15) | **Sebagian Melenceng** | Alur daftar mitra, approve/reject, komisi `5%:5%`, atomic accept `409`, nota + parkir, withdraw PIN 6 digit, & klaim talangan donasi 2 langkah lulus; alur QRIS pre-payment gate, tracking customer, tarif default, promo admin, chat, & VoIP 2 arah masih bermasalah. |
@@ -36,14 +36,14 @@
 
 ## 2. Kategori 1 — Semua Temuan Kritis (Bug Lintas-Aplikasi & Keamanan)
 
-Seluruh temuan berikut **berisiko fatal** saat dijalankan pada skenario nyata multi-HP atau dipublikasikan ke internet (`api.rideons.app`):
+Seluruh temuan berikut **berisiko fatal** saat dijalankan pada skenario nyata multi-HP atau dipublikasikan ke internet (`api.rideon.my.id`):
 
 ### K1. Endpoint CRUD `/ai/providers` Tidak Dilindungi Autentikasi JWT Admin (`Bagian 7D`)
 - **Lokasi:**
   - `services/ai-service/main.go:62-63`
   - `services/ai-service/main.go:305-549` (`handleProvidersCollection`, `handleProviderByID`)
 - **Masalah:** Tidak ada pengecekan `Authorization: Bearer <admin-jwt>` (role `ADMIN`) pada `GET/POST /ai/providers` maupun `PUT /ai/providers/:id`. Selain itu method `DELETE /ai/providers/:id` belum didukung.
-- **Dampak:** Siapa pun di internet yang mengakses `https://api.rideons.app/ai/providers` dapat melihat daftar provider, menyuntikkan provider baru, atau menimpa `base_url`/`api_key` AI sistem tanpa login Admin.
+- **Dampak:** Siapa pun di internet yang mengakses `https://api.rideon.my.id/ai/providers` dapat melihat daftar provider, menyuntikkan provider baru, atau menimpa `base_url`/`api_key` AI sistem tanpa login Admin.
 - **Target Perbaikan:** Tambahkan middleware verifikasi HS256 JWT dengan klaim `role == "ADMIN"` (menggunakan `JWT_SECRET` yang sama dengan `rideon-api` & `payg`) untuk seluruh endpoint `/ai/providers*` dan tambahkan dukungan `DELETE /ai/providers/:id`.
 
 ### K2. FCM Push Notification Belum Aktif di 3 Aplikasi Flutter & Backend Tidak Menyimpan `fcm_token` (`Bagian 2B, 4, 8.2, 8.11`)
@@ -114,9 +114,9 @@ Seluruh temuan berikut **berisiko fatal** saat dijalankan pada skenario nyata mu
   - `services/rideon-api/handlers_admin.go:1113`
   - `services/rideon-api/main.go:325-357` (`sendEmailMessage`)
 - **Masalah:** `docs/15` Bagian 7C membagi peran secara jelas:
-  - **Resend (`noreply@rideons.app`)** → Primary untuk email sistem 1 arah (OTP, Approval/Rejection, Notifikasi Sistem), dengan Gmail SMTP sebagai failover.
+  - **Resend (`noreply@rideon.my.id`)** → Primary untuk email sistem 1 arah (OTP, Approval/Rejection, Notifikasi Sistem), dengan Gmail SMTP sebagai failover.
   - **Gmail Resmi Admin (`smtp.gmail.com`)** → **Primary untuk balasan Tiket CS 2 arah** agar user bisa langsung klik *Reply* dan balasannya masuk ke Inbox Gmail Admin.
-  - Saat ini `handlers_admin.go` memanggil `sendEmailMessage()` yang selalu memprioritaskan Resend terlebih dulu, sehingga balasan CS terkirim dari `noreply@rideons.app` ketika `RESEND_API_KEY` diisi.
+  - Saat ini `handlers_admin.go` memanggil `sendEmailMessage()` yang selalu memprioritaskan Resend terlebih dulu, sehingga balasan CS terkirim dari `noreply@rideon.my.id` ketika `RESEND_API_KEY` diisi.
 - **Target Perbaikan:** Tambahkan helper `sendTwoWaySupportEmail(...)` (prioritas Gmail SMTP → fallback Resend dengan header `Reply-To: GMAIL_USER`) khusus untuk balasan tiket CS.
 
 ### F2. Konteks MySQL `ai-service` Belum Lengkap & Belum Ada Safe Action Otomatis (`Bagian 7D.2–7D.3`)
@@ -150,14 +150,14 @@ Seluruh temuan berikut **berisiko fatal** saat dijalankan pada skenario nyata mu
 ### F5. Gap Fitur & Keamanan Minor di Web Admin (`apps/admin-RideOn`) (`Bagian 8.2 & 8.13`)
 - **Belum ada UI CRUD Promo (`promotions`):** `apps/admin-RideOn/src/components/dashboard.tsx` belum memiliki menu/form untuk menambah, mengedit, atau menonaktifkan promo di tabel `promotions` (padahal `Bagian 8.13` mensyaratkan promo dikelola dari Web Admin dan endpoint `/v1/promotions` sudah tersedia di `rideon-api`).
 - **Registrasi Customer tidak tercatat di tabel `registrations`:** `docker/mysql/init/01_schema.sql:179` membatasi `applicant_role ENUM('DRIVER', 'STORE')`, sehingga customer baru tidak masuk ke daftar `Pendaftaran Baru` berstatus `APPROVED` seperti tertulis pada `Bagian 8.2`.
-- **Prefill password Admin di layar Login:** `apps/admin-RideOn/src/app/login/page.tsx:9-10` masih mengisi default `useState` dengan `admin@rideons.app` dan `RideOnAdmin2026!`. Harus dikosongkan (`""`) agar kredensial tidak terekspos di bundle JS produksi `admin.rideons.app`.
+- **Prefill password Admin di layar Login:** `apps/admin-RideOn/src/app/login/page.tsx:9-10` masih mengisi default `useState` dengan `admin@rideon.my.id` dan `RideOnAdmin2026!`. Harus dikosongkan (`""`) agar kredensial tidak terekspos di bundle JS produksi `admin.rideon.my.id`.
 
 ---
 
 ## 4. Kategori 3 — Deviasi Minor & Item yang Wajar Belum Dikerjakan
 
 ### D1. Deviasi Minor Teknis (Tidak Memblokir Fungsi Inti, Perlu Dirapikan Sebelum OCI)
-1. **Belum ada Landing Page `https://rideons.app` (`Bagian 5C`):** `docker/nginx/nginx.conf` belum memiliki server block / halaman statis untuk domain utama `rideons.app` (unduh APK Customer/Driver/Toko & halaman Kebijakan Privasi).
+1. **Belum ada Landing Page `https://rideon.my.id` (`Bagian 5C`):** `docker/nginx/nginx.conf` belum memiliki server block / halaman statis untuk domain utama `rideon.my.id` (unduh APK Customer/Driver/Toko & halaman Kebijakan Privasi).
 2. **Konvensi Nama Image Podman di `compose.yaml` (`Bagian 6B`):** Saat ini masih tertulis `mysql:8.0` dan `nginx:alpine`; sesuai `docs/15` Bagian 6B sebaiknya memakai registry penuh `docker.io/library/mysql:8.0` dan `docker.io/library/nginx:alpine` agar tidak memicu prompt interaktif di lingkungan Podman/Ubuntu server.
 3. **Perbedaan Port Internal Container (Non-Breaking):** `payg:8082`, `ai-service:8083`, `wa-gateway:3100` di `compose.yaml` (vs ilustrasi `8085`, `8086`, `3000` di diagram `Bagian 5C/6C`). Karena seluruh trafik melewati Nginx reverse proxy (`/pay/`, `/ai/`, `/wa/`), perbedaan port internal ini tidak memengaruhi klien — cukup jaga konsistensi internal.
 4. **Penamaan Endpoint Konfirmasi Toko (Non-Breaking):** Backend & `page_toko` memakai `POST /v1/orders/{id}/store-confirm` (di `Bagian 4` tertulis `/accept-store`). Boleh tambahkan route alias `/accept-store` di `rideon-api` agar kompatibel 100% dengan dokumen tanpa memecah klien existing.
@@ -255,7 +255,7 @@ Agar pengerjaan perbaikan bersih, teruji, tidak merusak fitur Tahap 1–6A yang 
      - Tampilkan filter/badge `Customer` di tab `Pendaftaran Baru` (`registrations`).
   2. **Infrastruktur (`compose.yaml` & `docker/nginx/`)**:
      - Ubah image di `compose.yaml` menjadi registry penuh `docker.io/library/mysql:8.0` dan `docker.io/library/nginx:alpine`.
-     - Tambahkan halaman statis landing page ringan (`docker/nginx/landing/index.html` — tombol unduh APK Customer/Driver/Toko & halaman Kebijakan Privasi) dan routing server block untuk `rideons.app` / `www.rideons.app` (serta route lokal `/landing` untuk pratinjau lokal) di `docker/nginx/nginx.conf`.
+     - Tambahkan halaman statis landing page ringan (`docker/nginx/landing/index.html` — tombol unduh APK Customer/Driver/Toko & halaman Kebijakan Privasi) dan routing server block untuk `rideon.my.id` / `www.rideon.my.id` (serta route lokal `/landing` untuk pratinjau lokal) di `docker/nginx/nginx.conf`.
 - **Definition of Done (DoD):**
   - `npm run build` di `apps/admin-RideOn` sukses tanpa warning/error TypeScript.
   - Container `admin` dan `nginx` rebuild & `Up (healthy)`.
@@ -326,7 +326,7 @@ Agar pengerjaan perbaikan bersih, teruji, tidak merusak fitur Tahap 1–6A yang 
 
 ---
 
-### Tahap R6 — Verifikasi E2E Lintas-Aplikasi & Tahap 6B Go-Live VM OCI (`rideons.app`)
+### Tahap R6 — Verifikasi E2E Lintas-Aplikasi & Tahap 6B Go-Live VM OCI (`rideon.my.id`)
 **Fokus:** Memastikan seluruh ekosistem sinkron 100% di lokal + eksekusi deployment produksi setelah Anda menyelesaikan Setup Manual (Bagian 6).
 
 - **Skill Wajib Dipakai:**
@@ -335,7 +335,7 @@ Agar pengerjaan perbaikan bersih, teruji, tidak merusak fitur Tahap 1–6A yang 
   - `dart-run-static-analysis` (cek akhir sebelum `flutter build apk --release`)
 - **Ruang Lingkup Pekerjaan AI:**
   1. Perbarui script E2E lokal untuk menguji semua perbaikan: `/ai/providers` auth (`401` vs `200`), tarif `FLEX_SEND` + `extra_stop_fee`, QRIS `CREATED` → `payg` webhook → `WAITING_STORE_CONFIRM` (tanpa double QRIS), FCM token tersimpan di `users.fcm_token`, Web Admin CRUD Promo, dan registrasi customer tercatat di `registrations`.
-  2. Setelah Anda mengonfirmasi VM OCI + DNS Cloudflare + kredensial manual siap: bantu konfigurasi `podman compose up -d --build`, aktifkan SSL Certbot `:443` di `docker/nginx/nginx.conf`, validasi HTTPS `rideons.app`, `admin.rideons.app`, dan `api.rideons.app`, serta bangun APK rilis untuk ke-3 app Flutter.
+  2. Setelah Anda mengonfirmasi VM OCI + DNS Cloudflare + kredensial manual siap: bantu konfigurasi `podman compose up -d --build`, aktifkan SSL Certbot `:443` di `docker/nginx/nginx.conf`, validasi HTTPS `rideon.my.id`, `admin.rideon.my.id`, dan `api.rideon.my.id`, serta bangun APK rilis untuk ke-3 app Flutter.
 
 ---
 
@@ -360,7 +360,7 @@ lalu verifikasi seluruh Definition of Done Tahap R1.
 1. **Jalankan Tahap R1 s.d. R5 dulu bersama AI** (bisa selesai 100% di komputer lokal tanpa butuh kredensial produksi).
 2. **Kerjakan Langkah Manual 1 s.d. 5 di bawah** untuk menghidupkan layanan eksternal (Firebase, Email, QRIS, AI Key, WA Gateway).
 3. **Lakukan Uji Multi-HP di LAN Lokal (Langkah 6)** menggunakan 2–3 HP fisik atau emulator.
-4. **Baru lanjut ke Langkah 7 + Tahap R6 (Deploy VM OCI `rideons.app`)**.
+4. **Baru lanjut ke Langkah 7 + Tahap R6 (Deploy VM OCI `rideon.my.id`)**.
 
 ---
 
@@ -389,12 +389,12 @@ lalu verifikasi seluruh Definition of Done Tahap R1.
 
 ### Langkah 2 — Setup Dual-Email (Resend 1-Arah + Gmail App Password CS 2-Arah)
 
-1. **Resend (Email Sistem 1 Arah — `noreply@rideons.app`):**
-   - Daftar di [Resend](https://resend.com/) → menu **Domains** → tambah domain `rideons.app`.
-   - Salin record DNS (**SPF, DKIM, DMARC**) yang diberikan Resend ke **Cloudflare DNS** domain `rideons.app` (Proxy status: **DNS Only / awan abu-abu** untuk record TXT/MX).
+1. **Resend (Email Sistem 1 Arah — `noreply@rideon.my.id`):**
+   - Daftar di [Resend](https://resend.com/) → menu **Domains** → tambah domain `rideon.my.id`.
+   - Salin record DNS (**SPF, DKIM, DMARC**) yang diberikan Resend ke **Cloudflare DNS** domain `rideon.my.id` (Proxy status: **DNS Only / awan abu-abu** untuk record TXT/MX).
    - Klik **Verify** di Resend → buat **API Key** → isi di `.env`:
      - `RESEND_API_KEY=re_xxxxxxxxxxxx`
-     - `RESEND_FROM_EMAIL=noreply@rideons.app`
+     - `RESEND_FROM_EMAIL=noreply@rideon.my.id`
 2. **Gmail Resmi Admin (Failover OTP + Primary Balasan Tiket CS 2 Arah):**
    - Masuk ke akun Gmail resmi operasional RideOn → buka [Google Account Security](https://myaccount.google.com/security).
    - Aktifkan **2-Step Verification**, lalu buka **App Passwords** → buat App Password baru bernama `RideOn Backend`.
@@ -418,7 +418,7 @@ lalu verifikasi seluruh Definition of Done Tahap R1.
      - **Action:** `HTTP Request`
        - **Method:** `POST`
        - **URL (Lokal LAN):** `http://<IP-LAN-KOMPUTER>:8088/pay/webhook/macrodroid`
-       - **URL (Produksi OCI):** `https://api.rideons.app/pay/webhook/macrodroid`
+       - **URL (Produksi OCI):** `https://api.rideon.my.id/pay/webhook/macrodroid`
        - **Content Type:** `application/json`
        - **Header:** `X-PayG-Secret: <nilai PAYG_WEBHOOK_SECRET di .env>`
        - **Body JSON:**
@@ -439,8 +439,8 @@ Salin dari `.env.example` ke `.env` lalu pastikan variabel berikut terisi dengan
 | Variabel `.env` | Nilai Lokal (Testing LAN) | Nilai Produksi (VM OCI) | Keterangan |
 |---|---|---|---|
 | `APP_ENV` | `development` | `production` | Mode aplikasi backend |
-| `PUBLIC_BASE_URL` | `http://<IP-LAN>:8088` | `https://api.rideons.app` | Base URL publik upload & link |
-| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8088` | `https://api.rideons.app` | API base untuk Web Admin |
+| `PUBLIC_BASE_URL` | `http://<IP-LAN>:8088` | `https://api.rideon.my.id` | Base URL publik upload & link |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8088` | `https://api.rideon.my.id` | API base untuk Web Admin |
 | `MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` | password lokal | **Acak kuat ≥24 karakter** | Jangan pakai password default di OCI |
 | `JWT_SECRET` | minimal 32 karakter | **Acak kuat ≥48 karakter** | Sama di `rideon-api`, `payg`, `ai-service` |
 | `AI_ENCRYPTION_KEY` | tepat 32 byte ASCII | **Acak tepat 32 karakter** | Kunci AES-256-GCM tabel `ai_providers` |
@@ -462,7 +462,7 @@ podman compose up -d --build
 
 ### Langkah 5 — Aktivasi WhatsApp Gateway & Provider AI di Web Admin
 
-1. Buka Web Admin (`http://localhost:8088` di lokal atau `https://admin.rideons.app` di produksi) dan login dengan akun Admin (`admin@rideons.app`).
+1. Buka Web Admin (`http://localhost:8088` di lokal atau `https://admin.rideon.my.id` di produksi) dan login dengan akun Admin (`admin@rideon.my.id`).
    - *(Untuk produksi, segera ganti password Admin dari password seeder `RideOnAdmin2026!`!)*
 2. **Aktifkan WhatsApp Gateway:**
    - Pastikan `GATEWAY_SANDBOX_MODE=false` di `.env` dan container `wa-gateway` sudah di-restart.
@@ -506,12 +506,12 @@ podman compose up -d --build
 1. **Provisioning VM OCI Always Free:**
    - Shape: **VM.Standard.A1.Flex (ARM64 Ampere)** — **4 OCPU, 24 GB RAM**, Ubuntu 24.04 LTS, Boot Volume minimal 50–100 GB.
    - Buka Ingress Rules di OCI Security List & UFW Ubuntu hanya untuk port: **`22` (SSH)**, **`80` (HTTP)**, dan **`443` (HTTPS)**. **Jangan pernah membuka port `3306` ke publik.**
-2. **Konfigurasi Cloudflare DNS (`rideons.app`):**
+2. **Konfigurasi Cloudflare DNS (`rideon.my.id`):**
    - Buat A Record mengarah ke IP Publik VM OCI:
-     - `rideons.app` → `<IP_VM_OCI>` (Proxied)
-     - `www.rideons.app` → `<IP_VM_OCI>` (Proxied)
-     - `admin.rideons.app` → `<IP_VM_OCI>` (Proxied)
-     - `api.rideons.app` → `<IP_VM_OCI>` (Proxied)
+     - `rideon.my.id` → `<IP_VM_OCI>` (Proxied)
+     - `www.rideon.my.id` → `<IP_VM_OCI>` (Proxied)
+     - `admin.rideon.my.id` → `<IP_VM_OCI>` (Proxied)
+     - `api.rideon.my.id` → `<IP_VM_OCI>` (Proxied)
    - SSL/TLS Mode di Cloudflare: **`Full (Strict)`**.
    - Pasang Cloudflare Origin Certificate (atau Certbot Let's Encrypt) di VM OCI, lalu aktifkan blok server `:443` pada `docker/nginx/nginx.conf`.
 3. **Instalasi Podman & Deploy Stack di VM OCI:**
@@ -526,9 +526,9 @@ podman compose up -d --build
    ```
 4. **Build APK Rilis Produksi untuk 3 Aplikasi Flutter:**
    ```bash
-   cd apps/customer_app && flutter build apk --release --dart-define=API_BASE_URL=https://api.rideons.app
-   cd apps/driver_app   && flutter build apk --release --dart-define=API_BASE_URL=https://api.rideons.app
-   cd apps/page_toko    && flutter build apk --release --dart-define=API_BASE_URL=https://api.rideons.app
+   cd apps/customer_app && flutter build apk --release --dart-define=API_BASE_URL=https://api.rideon.my.id
+   cd apps/driver_app   && flutter build apk --release --dart-define=API_BASE_URL=https://api.rideon.my.id
+   cd apps/page_toko    && flutter build apk --release --dart-define=API_BASE_URL=https://api.rideon.my.id
    ```
-   Unggah ketiga file APK rilis tersebut ke direktori statis landing page `https://rideons.app` agar pengguna di Lhokseumawe & Aceh Utara dapat langsung mengunduh.
+   Unggah ketiga file APK rilis tersebut ke direktori statis landing page `https://rideon.my.id` agar pengguna di Lhokseumawe & Aceh Utara dapat langsung mengunduh.
 

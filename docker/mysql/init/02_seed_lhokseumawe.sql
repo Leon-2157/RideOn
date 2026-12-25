@@ -8,21 +8,21 @@ USE `rideon_db`;
 
 INSERT INTO `users` (`id`, `email`, `phone`, `password_hash`, `google_uid`, `firebase_uid`, `name`, `role`, `status`, `avatar_url`)
 VALUES
-  ('00000000-0000-4000-8000-000000000001', 'admin@rideons.app', '628116700001', '$2a$10$qnJjbPYAegfYJ9fCFFsdOOCAu0TH3gPoSpawhQVnd6glJnRJyOS.C', NULL, 'fb-admin-001', 'Super Admin RideOn Lhokseumawe', 'ADMIN', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000002', 'owner@rideons.app', '628116700002', '$2a$10$qnJjbPYAegfYJ9fCFFsdOOCAu0TH3gPoSpawhQVnd6glJnRJyOS.C', NULL, 'fb-owner-001', 'Reza Suhendri (Owner MARBUN Delivery)', 'OWNER', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000001', 'admin@rideon.my.id', '628116700001', '$2a$10$qnJjbPYAegfYJ9fCFFsdOOCAu0TH3gPoSpawhQVnd6glJnRJyOS.C', NULL, 'fb-admin-001', 'Super Admin RideOn Lhokseumawe', 'ADMIN', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000002', 'owner@rideon.my.id', '628116700002', '$2a$10$qnJjbPYAegfYJ9fCFFsdOOCAu0TH3gPoSpawhQVnd6glJnRJyOS.C', NULL, 'fb-owner-001', 'Reza Suhendri (Owner MARBUN Delivery)', 'OWNER', 'ACTIVE', NULL),
   ('00000000-0000-4000-8000-000000000101', 'cut.meutia@mhs.unimal.ac.id', '6285260000101', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-cust-101', 'Cut Meutia Sari', 'CUSTOMER', 'ACTIVE', NULL),
   ('00000000-0000-4000-8000-000000000102', 'teuku.ryan@mhs.unimal.ac.id', '6285260000102', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-cust-102', 'Teuku Ryan Alfarizi', 'CUSTOMER', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000201', 'zulkifli.motor@rideons.app', '6285260000201', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-201', 'Zulkifli Gampong Blang Pulo', 'DRIVER', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000202', 'hendrik.motor@rideons.app', '6285260000202', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-202', 'Hendrik Saputra Bukit Indah', 'DRIVER', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000203', 'muhammad.mobil@rideons.app', '6285260000203', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-203', 'Muhammad Rizal Reuleut', 'DRIVER', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000204', 'syahrul.mobil@rideons.app', '6285260000204', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-204', 'Syahrul Ramadhan Muara Batu', 'DRIVER', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000205', 'fauzi.pending@rideons.app', '6285260000205', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-205', 'Ahmad Fauzi Krueng Geukueh', 'DRIVER', 'PENDING_APPROVAL', NULL),
-  ('00000000-0000-4000-8000-000000000301', 'mieaceh.bukitindah@rideons.app', '6285260000301', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-301', 'Bang Joni Mie Aceh', 'STORE', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000302', 'kopi.blangpulo@rideons.app', '6285260000302', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-302', 'Tgk. Maimun Kopi Sanger', 'STORE', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000303', 'geprek.unimal@rideons.app', '6285260000303', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-303', 'Kak Nisa Geprek Kampus', 'STORE', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000304', 'naspad.reuleut@rideons.app', '6285260000304', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-304', 'Uda Hendra Minang Reuleut', 'STORE', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000305', 'martabak.muarabatu@rideons.app', '6285260000305', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-305', 'Bang Dedi Martabak Krueng Mane', 'STORE', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000306', 'dimsum.pending@rideons.app', '6285260000306', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-306', 'Rina Dimsum Blang Pulo', 'STORE', 'PENDING_APPROVAL', NULL)
+  ('00000000-0000-4000-8000-000000000201', 'zulkifli.motor@rideon.my.id', '6285260000201', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-201', 'Zulkifli Gampong Blang Pulo', 'DRIVER', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000202', 'hendrik.motor@rideon.my.id', '6285260000202', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-202', 'Hendrik Saputra Bukit Indah', 'DRIVER', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000203', 'muhammad.mobil@rideon.my.id', '6285260000203', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-203', 'Muhammad Rizal Reuleut', 'DRIVER', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000204', 'syahrul.mobil@rideon.my.id', '6285260000204', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-204', 'Syahrul Ramadhan Muara Batu', 'DRIVER', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000205', 'fauzi.pending@rideon.my.id', '6285260000205', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-205', 'Ahmad Fauzi Krueng Geukueh', 'DRIVER', 'PENDING_APPROVAL', NULL),
+  ('00000000-0000-4000-8000-000000000301', 'mieaceh.bukitindah@rideon.my.id', '6285260000301', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-301', 'Bang Joni Mie Aceh', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000302', 'kopi.blangpulo@rideon.my.id', '6285260000302', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-302', 'Tgk. Maimun Kopi Sanger', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000303', 'geprek.unimal@rideon.my.id', '6285260000303', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-303', 'Kak Nisa Geprek Kampus', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000304', 'naspad.reuleut@rideon.my.id', '6285260000304', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-304', 'Uda Hendra Minang Reuleut', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000305', 'martabak.muarabatu@rideon.my.id', '6285260000305', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-305', 'Bang Dedi Martabak Krueng Mane', 'STORE', 'ACTIVE', NULL),
+  ('00000000-0000-4000-8000-000000000306', 'dimsum.pending@rideon.my.id', '6285260000306', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-306', 'Rina Dimsum Blang Pulo', 'STORE', 'PENDING_APPROVAL', NULL)
 ON DUPLICATE KEY UPDATE
   `name` = VALUES(`name`),
   `password_hash` = VALUES(`password_hash`),

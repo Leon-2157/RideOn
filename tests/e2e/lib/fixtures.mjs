@@ -7,7 +7,7 @@ export const DEFAULT_BASE_URL =
 export const DEFAULT_TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS || 15000);
 
 export const DEFAULT_ADMIN_CREDS = {
-  email: process.env.ADMIN_EMAIL || process.env.ADMIN_LOGIN_EMAIL || 'admin@rideons.app',
+  email: process.env.ADMIN_EMAIL || process.env.ADMIN_LOGIN_EMAIL || 'admin@rideon.my.id',
   password: process.env.ADMIN_PASSWORD || process.env.ADMIN_LOGIN_PASSWORD || 'RideOnAdmin2026!',
 };
 

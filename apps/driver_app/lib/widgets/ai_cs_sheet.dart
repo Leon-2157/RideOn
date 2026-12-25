@@ -86,7 +86,7 @@ class _AiCsSheetState extends State<_AiCsSheet> {
       setState(() {
         _msgs.add(const _ChatMessage(
           role: 'assistant',
-          content: 'Maaf, CS AI sedang tidak tersedia. Hubungi support@rideons.app.',
+          content: 'Maaf, CS AI sedang tidak tersedia. Hubungi support@rideon.my.id.',
         ));
       });
     } finally {

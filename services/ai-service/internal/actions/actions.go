@@ -195,9 +195,9 @@ func createSupportTicket(ctx context.Context, db *sql.DB, userID, appRole, order
 		body = subject
 	}
 
-	contact := "user@rideons.app"
+	contact := "user@rideon.my.id"
 	_ = db.QueryRowContext(ctx, `
-		SELECT COALESCE(NULLIF(email, ''), NULLIF(phone, ''), 'user@rideons.app')
+		SELECT COALESCE(NULLIF(email, ''), NULLIF(phone, ''), 'user@rideon.my.id')
 		FROM users WHERE id = ? LIMIT 1
 	`, userID).Scan(&contact)
 

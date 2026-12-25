@@ -214,7 +214,7 @@ func TestHandleInternalQRISPaidTransitionsOrderAndTopup(t *testing.T) {
 
 func TestPatchAuthMeUpdatesFCMToken(t *testing.T) {
 	secret := "test-rideon-jwt-secret-32-characters"
-	tok, err := auth.GenerateJWT(secret, 24, "user-123", "CUSTOMER", "ACTIVE", "cust@rideons.app", "Cut Meutia")
+	tok, err := auth.GenerateJWT(secret, 24, "user-123", "CUSTOMER", "ACTIVE", "cust@rideon.my.id", "Cut Meutia")
 	if err != nil {
 		t.Fatalf("generate jwt: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestPatchAuthMeUpdatesFCMToken(t *testing.T) {
 		{
 			match:   "SELECT email, phone, name, role, status, avatar_url FROM users",
 			columns: []string{"email", "phone", "name", "role", "status", "avatar_url"},
-			rows:    [][]driver.Value{{"cust@rideons.app", "6285260000101", "Cut Meutia", "CUSTOMER", "ACTIVE", ""}},
+			rows:    [][]driver.Value{{"cust@rideon.my.id", "6285260000101", "Cut Meutia", "CUSTOMER", "ACTIVE", ""}},
 		},
 	})
 	s := &Server{db: db, jwtSecret: secret}

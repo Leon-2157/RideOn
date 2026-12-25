@@ -87,7 +87,7 @@ class MutasiPaymentTest extends TestCase
     {
         $customer = User::create([
             'id' => (string) Str::uuid(),
-            'email' => 'cust-qris@rideons.app',
+            'email' => 'cust-qris@rideon.my.id',
             'name' => 'Budi Customer',
             'role' => 'CUSTOMER',
             'status' => 'ACTIVE',
@@ -172,7 +172,7 @@ class MutasiPaymentTest extends TestCase
     {
         $driverUser = User::create([
             'id' => (string) Str::uuid(),
-            'email' => 'drv-qris@rideons.app',
+            'email' => 'drv-qris@rideon.my.id',
             'name' => 'Andi Driver',
             'role' => 'DRIVER',
             'status' => 'ACTIVE',
@@ -231,7 +231,7 @@ class MutasiPaymentTest extends TestCase
     public function test_admin_can_view_mutasi_tab(): void
     {
         $this->seed();
-        $admin = User::where('email', 'admin@rideons.app')->firstOrFail();
+        $admin = User::where('email', 'admin@rideon.my.id')->firstOrFail();
 
         $this->actingAs($admin)
             ->get('/finance?tab=mutasi')

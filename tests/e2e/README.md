@@ -43,7 +43,7 @@ tests/e2e/
 | Variable | Default | Description |
 |---|---|---|
 | `RIDEON_BASE_URL` | `http://localhost:8088` | Nginx reverse proxy URL |
-| `ADMIN_EMAIL` | `admin@rideons.app` | Seeded admin login email (falls back to `ADMIN_LOGIN_EMAIL`) |
+| `ADMIN_EMAIL` | `admin@rideon.my.id` | Seeded admin login email (falls back to `ADMIN_LOGIN_EMAIL`) |
 | `ADMIN_PASSWORD` | `RideOnAdmin2026!` | Seeded admin password (falls back to `ADMIN_LOGIN_PASSWORD`) |
 | `PAYG_WEBHOOK_SECRET` | `rideon-payg-secret-2026` | `X-PayG-Secret` header for MacroDroid webhook |
 | `WA_GATEWAY_SECRET` | `rideon-wa-secret-2026` | `X-Gateway-Secret` header for `/wa/*` & `/ai/webhook/whatsapp` |

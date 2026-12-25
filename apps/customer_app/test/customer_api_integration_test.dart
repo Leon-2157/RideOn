@@ -124,7 +124,7 @@ void main() {
                 'user': {
                   'id': 'u-100',
                   'name': 'Cut Meutia',
-                  'email': 'cut@rideons.app',
+                  'email': 'cut@rideon.my.id',
                   'phone': '628520001',
                   'role': 'CUSTOMER',
                   'status': 'ACTIVE',
@@ -138,7 +138,7 @@ void main() {
                 'user': {
                   'id': 'u-100',
                   'name': 'Cut Meutia Updated',
-                  'email': 'cut@rideons.app',
+                  'email': 'cut@rideon.my.id',
                   'phone': '628520001',
                 },
               }),
@@ -237,7 +237,7 @@ void main() {
       final api = CustomerApiService();
       api.resetForTest(client: mockClient);
 
-      final auth = await api.login('cut@rideons.app', 'secret');
+      final auth = await api.login('cut@rideon.my.id', 'secret');
       expect(auth.token, 'jwt-customer-test');
       expect(api.hasSession, isTrue);
 

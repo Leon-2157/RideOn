@@ -563,6 +563,7 @@ class _RadarScreenState extends State<RadarScreen>
       if (mounted) AppUpdateService().checkAndPromptUpdate(context);
     });
     _currentOrderIndex = widget.initialOrderIndex % _mockOrders.length;
+    _rejectedOrderIds.addAll(DriverApiService().cachedRejectedOrderIds);
     _isPendingApproval = widget.userStatus == 'PENDING_APPROVAL' ||
         DriverApiService().cachedUserStatus == 'PENDING_APPROVAL';
     _isOnline = _isPendingApproval ? false : widget.initialIsOnline;
@@ -620,6 +621,17 @@ class _RadarScreenState extends State<RadarScreen>
       return cached;
     }
     return widget.driverName;
+  }
+
+  String get _effectivePlateNumber {
+    if (widget.plateNumber != 'BK 4892 ABC' && widget.plateNumber.isNotEmpty) {
+      return widget.plateNumber;
+    }
+    final cached = DriverApiService().cachedVehiclePlate;
+    if (DriverApiService().hasSession && cached != null && cached.isNotEmpty) {
+      return cached;
+    }
+    return widget.plateNumber;
   }
 
   String? get _effectiveDriverId {
@@ -859,6 +871,9 @@ class _RadarScreenState extends State<RadarScreen>
       } on ApiException catch (e) {
         if (!mounted) return;
         _rejectedOrderIds.add(live.id);
+        unawaited(
+          DriverApiService().markOrderRejected(live.id).catchError((_) {}),
+        );
         setState(() {
           _liveIncomingOrder = null;
           _orderState = RadarOrderState.searching;
@@ -892,7 +907,7 @@ class _RadarScreenState extends State<RadarScreen>
         MaterialPageRoute(
           builder: (context) => RadarFlexFoodScreen(
             driverName: _effectiveDriverName,
-            plateNumber: widget.plateNumber,
+            plateNumber: _effectivePlateNumber,
             orderId: active?.id,
             liveOrder: active,
             initialOrderState: FlexFoodOrderState.pickupPin,
@@ -918,7 +933,7 @@ class _RadarScreenState extends State<RadarScreen>
         MaterialPageRoute(
           builder: (context) => RadarFlexSendScreen(
             driverName: _effectiveDriverName,
-            plateNumber: widget.plateNumber,
+            plateNumber: _effectivePlateNumber,
             orderId: active?.id,
             liveOrder: active,
             initialOrderState: FlexSendOrderState.shoppingChecklist,
@@ -949,6 +964,9 @@ class _RadarScreenState extends State<RadarScreen>
     final live = _liveIncomingOrder;
     if (live != null && DriverApiService().hasSession) {
       _rejectedOrderIds.add(live.id);
+      unawaited(
+        DriverApiService().markOrderRejected(live.id).catchError((_) {}),
+      );
       unawaited(DriverApiService().rejectOrder(live.id).catchError((_) {}));
     }
     setState(() {
@@ -1581,7 +1599,7 @@ class _RadarScreenState extends State<RadarScreen>
                             ),
                           ),
                           Text(
-                            widget.plateNumber,
+                            _effectivePlateNumber,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

@@ -4,7 +4,7 @@ import "testing"
 
 func TestJWTGenerateAndVerify(t *testing.T) {
 	secret := "change-me-rideon-jwt-secret-key-min-32-chars"
-	tok, err := GenerateJWT(secret, 24, "00000000-0000-4000-8000-000000000001", "ADMIN", "ACTIVE", "admin@rideons.app", "Super Admin RideOn Lhokseumawe")
+	tok, err := GenerateJWT(secret, 24, "00000000-0000-4000-8000-000000000001", "ADMIN", "ACTIVE", "admin@rideon.my.id", "Super Admin RideOn Lhokseumawe")
 	if err != nil {
 		t.Fatalf("GenerateJWT failed: %v", err)
 	}

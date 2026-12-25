@@ -57,20 +57,6 @@ class TokoApiService {
 
   String resolveUrl(String path) {
     final trimmed = path.trim();
-    if (trimmed.isEmpty) return '';
-    if (trimmed.startsWith('http://') ||
-        trimmed.startsWith('https://') ||
-        trimmed.startsWith('blob:') ||
-        trimmed.startsWith('assets/')) {
-      return trimmed;
-    }
-    return trimmed.startsWith('/')
-        ? '$_activeBaseUrl$trimmed'
-        : '$_activeBaseUrl/$trimmed';
-  }
-
-  String resolveUrl(String path) {
-    final trimmed = path.trim();
     if (trimmed.isEmpty ||
         trimmed.startsWith('http://') ||
         trimmed.startsWith('https://') ||
@@ -205,7 +191,6 @@ class TokoApiService {
     String? idToken,
     String? name,
     String? avatarUrl,
-    String? idToken,
   }) async {
     final res = await _requestWithFallback(
       (base, headers) => _client.post(
@@ -218,7 +203,6 @@ class TokoApiService {
           'name': name ?? '',
           'avatar_url': avatarUrl ?? '',
           'role': 'STORE',
-          if (idToken != null && idToken.isNotEmpty) 'id_token': idToken,
         }),
       ),
     );

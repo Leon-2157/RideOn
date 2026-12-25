@@ -354,7 +354,7 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		args = append(args, vehicleType)
 	}
 	if availableOnly {
-		query += ` AND o.status = 'SEARCHING_DRIVER' AND o.driver_id IS NULL`
+		query += ` AND o.status = 'SEARCHING_DRIVER' AND o.driver_id IS NULL AND COALESCE(o.offer_expires_at, o.created_at) >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)`
 	}
 	callerRole := ""
 	if claims, cErr := s.extractClaims(r); cErr == nil && claims != nil {

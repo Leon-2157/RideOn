@@ -24,7 +24,7 @@ OPTIONS:
 
 ENVIRONMENT VARIABLES:
   RIDEON_BASE_URL          Gateway base URL (default: http://localhost:8088)
-  ADMIN_EMAIL              Seeded admin email (default: ADMIN_LOGIN_EMAIL or admin@rideons.app)
+  ADMIN_EMAIL              Seeded admin email (default: ADMIN_LOGIN_EMAIL or admin@rideon.my.id)
   ADMIN_PASSWORD           Seeded admin password (default: ADMIN_LOGIN_PASSWORD or RideOnAdmin2026!)
   PAYG_WEBHOOK_SECRET      X-PayG-Secret header value (default: rideon-payg-secret-2026)
   WA_GATEWAY_SECRET        X-Gateway-Secret header value (default: rideon-wa-secret-2026)

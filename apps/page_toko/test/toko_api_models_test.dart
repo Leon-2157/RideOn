@@ -27,7 +27,7 @@ void main() {
       final user = StoreUser.fromJson({
         'id': 'u-store-1',
         'name': 'Bang Zulkarnain',
-        'email': 'mieaceh.bukitindah@rideons.app',
+        'email': 'mieaceh.bukitindah@rideon.my.id',
         'phone': '6285260000301',
         'role': 'STORE',
         'status': 'PENDING_APPROVAL',
@@ -122,7 +122,7 @@ void main() {
               'user': {
                 'id': 'u-301',
                 'name': 'Pemilik Mie Aceh',
-                'email': 'mieaceh.bukitindah@rideons.app',
+                'email': 'mieaceh.bukitindah@rideon.my.id',
                 'phone': '6285260000301',
                 'role': 'STORE',
                 'status': 'ACTIVE',
@@ -155,7 +155,7 @@ void main() {
         return http.Response('{}', 404);
       });
 
-      final user = await api.login('mieaceh.bukitindah@rideons.app', 'RideOnDemo2026!');
+      final user = await api.login('mieaceh.bukitindah@rideon.my.id', 'RideOnDemo2026!');
       expect(user.store?.id, '20000000-0000-4000-8000-000000000301');
       expect(api.savedStoreId, '20000000-0000-4000-8000-000000000301');
 

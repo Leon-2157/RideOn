@@ -46,6 +46,8 @@ class DriverApiService {
   static const String _kUserName = 'driver_user_name';
   static const String _kUserStatus = 'driver_user_status';
   static const String _kVehicleType = 'driver_vehicle_type';
+  static const String _kVehiclePlate = 'driver_vehicle_plate';
+  static const String _kRejectedOrderIds = 'driver_rejected_order_ids';
   static const Duration _timeout = Duration(seconds: 10);
 
   http.Client? clientOverride;
@@ -56,6 +58,8 @@ class DriverApiService {
   String? _userName;
   String? _userStatus;
   String? _vehicleType;
+  String? _vehiclePlate;
+  List<String> _rejectedOrderIds = [];
 
   bool get hasSession => (_token ?? '').isNotEmpty;
   String? get cachedUserId => _userId;
@@ -63,6 +67,8 @@ class DriverApiService {
   String? get cachedUserName => _userName;
   String? get cachedUserStatus => _userStatus;
   String? get cachedVehicleType => _vehicleType;
+  String? get cachedVehiclePlate => _vehiclePlate;
+  Set<String> get cachedRejectedOrderIds => _rejectedOrderIds.toSet();
 
   List<String> get _baseCandidates {
     final list = <String>[];
@@ -93,6 +99,8 @@ class DriverApiService {
     _userName = null;
     _userStatus = null;
     _vehicleType = null;
+    _vehiclePlate = null;
+    _rejectedOrderIds = [];
   }
 
   /// Hydrates cached JWT and profile fields from SharedPreferences.
@@ -104,6 +112,9 @@ class DriverApiService {
     _userName = prefs.getString(_kUserName);
     _userStatus = prefs.getString(_kUserStatus);
     _vehicleType = prefs.getString(_kVehicleType);
+    _vehiclePlate = prefs.getString(_kVehiclePlate);
+    _rejectedOrderIds =
+        List<String>.from(prefs.getStringList(_kRejectedOrderIds) ?? const []);
   }
 
   Future<bool> hasSavedSession() async {
@@ -168,8 +179,25 @@ class DriverApiService {
     if (d != null && d.id.isNotEmpty) {
       _driverId = d.id;
       _vehicleType = d.vehicleType;
+      _vehiclePlate = d.vehiclePlate;
       await prefs.setString(_kDriverId, d.id);
       await prefs.setString(_kVehicleType, d.vehicleType);
+      if (d.vehiclePlate.isNotEmpty) {
+        await prefs.setString(_kVehiclePlate, d.vehiclePlate);
+      }
+    }
+  }
+
+  Future<void> markOrderRejected(String orderId) async {
+    if (orderId.isEmpty) return;
+    if (!_rejectedOrderIds.contains(orderId)) {
+      _rejectedOrderIds.add(orderId);
+      if (_rejectedOrderIds.length > 100) {
+        _rejectedOrderIds =
+            _rejectedOrderIds.sublist(_rejectedOrderIds.length - 100);
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_kRejectedOrderIds, _rejectedOrderIds);
     }
   }
 
@@ -180,6 +208,8 @@ class DriverApiService {
     _userName = null;
     _userStatus = null;
     _vehicleType = null;
+    _vehiclePlate = null;
+    _rejectedOrderIds = [];
     final prefs = await SharedPreferences.getInstance();
     for (final k in const [
       _kToken,
@@ -188,6 +218,8 @@ class DriverApiService {
       _kUserName,
       _kUserStatus,
       _kVehicleType,
+      _kVehiclePlate,
+      _kRejectedOrderIds,
     ]) {
       await prefs.remove(k);
     }

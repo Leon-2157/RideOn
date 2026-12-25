@@ -54,7 +54,7 @@ void main() {
               'user': {
                 'id': 'u-drv-1',
                 'name': 'Zulkifli',
-                'email': 'z@rideons.app',
+                'email': 'z@rideon.my.id',
                 'phone': '62852',
                 'role': 'DRIVER',
                 'status': 'ACTIVE',
@@ -87,11 +87,11 @@ void main() {
             201,
           );
         }
-        return http.Response(jsonEncode({'user': DriverModel(id: 'u-drv-1', name: 'Zulkifli', email: 'z@rideons.app', phone: '62852', role: 'DRIVER', status: 'ACTIVE').toJson()}), 200);
+        return http.Response(jsonEncode({'user': DriverModel(id: 'u-drv-1', name: 'Zulkifli', email: 'z@rideon.my.id', phone: '62852', role: 'DRIVER', status: 'ACTIVE').toJson()}), 200);
       }),
     );
 
-    await api.login('z@rideons.app', 'secret123');
+    await api.login('z@rideon.my.id', 'secret123');
     await api.updateFcmToken('fcm-drv-999');
     final msgs = await api.getOrderMessages('ord-1');
     final sent = await api.sendOrderMessage('ord-1', 'OTW kak');
