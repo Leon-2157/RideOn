@@ -1258,16 +1258,19 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
 
           const SizedBox(height: 12),
 
-          // Field 2: Upload Identitas (e-KTP)
+          // Field 2: Pilih Nomor Identitas (e-KTP / Paspor)
           _buildIdentityField(),
 
           if (_identityType != null) ...[
             const SizedBox(height: 10),
             _buildGlassInputField(
               controller: _identityNumberController,
-              hintText: 'Nomor NIK e-KTP (16 digit)',
+              hintText: _identityType == 'Paspor'
+                  ? 'Nomor Paspor (6–9 karakter)'
+                  : 'Nomor NIK e-KTP (16 digit)',
               prefixIcon: Icons.numbers_rounded,
-              keyboardType: TextInputType.number,
+              keyboardType:
+                  _identityType == 'Paspor' ? TextInputType.text : TextInputType.number,
               keyName: 'input_reg_identity_number',
             ),
           ],
@@ -1452,11 +1455,21 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                 }
                 if (_identityType != null) {
                   final idNum = _identityNumberController.text.trim();
-                  if (!RegExp(r'^\d{16}$').hasMatch(idNum)) {
+                  if (_identityType == 'e-KTP' && !RegExp(r'^\d{16}$').hasMatch(idNum)) {
                     messenger.clearSnackBars();
                     messenger.showSnackBar(
                       const SnackBar(
                         content: Text('Nomor NIK e-KTP harus 16 digit angka.'),
+                        backgroundColor: AppColors.danger,
+                      ),
+                    );
+                    return;
+                  }
+                  if (_identityType == 'Paspor' && !RegExp(r'^[A-Za-z0-9]{6,9}$').hasMatch(idNum)) {
+                    messenger.clearSnackBars();
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('Nomor Paspor harus 6–9 huruf/angka.'),
                         backgroundColor: AppColors.danger,
                       ),
                     );
@@ -1617,7 +1630,7 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
         ? (_identityType != null
             ? '$_identityType Terupload (Ketuk untuk ubah)'
             : 'Dokumen Identitas Terupload')
-        : 'Upload Identitas (e-KTP)';
+        : 'Pilih Nomor Identitas (e-KTP / Paspor)';
 
     return Stack(
       clipBehavior: Clip.none,
@@ -1868,6 +1881,19 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                   await _handleIdentityUpload('e-KTP', source: ImageSource.gallery);
                 },
               ),
+              const SizedBox(height: 10),
+              _buildIdentityOptionItem(
+                title: 'Upload Paspor',
+                subtitle: 'Kamera / Galeri • 6–9 karakter',
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await _handleIdentityUpload('Paspor', source: ImageSource.camera);
+                },
+                onGalleryTap: () async {
+                  Navigator.pop(ctx);
+                  await _handleIdentityUpload('Paspor', source: ImageSource.gallery);
+                },
+              ),
             ],
           ),
         ),
@@ -2027,7 +2053,8 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
       XFile? picked;
       String? detectedNik;
 
-      final useLiveScanner = source == ImageSource.camera &&
+      final useLiveScanner = type == 'e-KTP' &&
+          source == ImageSource.camera &&
           !kIsWeb &&
           (Platform.isAndroid || Platform.isIOS);
 
@@ -2061,26 +2088,29 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
           return;
         }
 
-        final validation = await KtpOcrValidator.validateImageFile(picked.path);
-        if (!mounted) return;
-        if (!validation.isValid) {
-          ScaffoldMessenger.of(context).clearSnackBars();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(validation.reason),
-              backgroundColor: AppColors.danger,
-            ),
-          );
-          return;
+        if (type == 'e-KTP') {
+          final validation = await KtpOcrValidator.validateImageFile(picked.path);
+          if (!mounted) return;
+          if (!validation.isValid) {
+            ScaffoldMessenger.of(context).clearSnackBars();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(validation.reason),
+                backgroundColor: AppColors.danger,
+              ),
+            );
+            return;
+          }
+          detectedNik = validation.detectedNik;
         }
-        detectedNik = validation.detectedNik;
       }
 
+      final resolvedType = type == 'Paspor' ? 'Paspor' : 'e-KTP';
       setState(() {
-        _identityType = 'e-KTP';
+        _identityType = resolvedType;
         _identityImageFile = picked;
         _uploadedIndices.add(0);
-        if (detectedNik != null && detectedNik.length == 16) {
+        if (resolvedType == 'e-KTP' && detectedNik != null && detectedNik.length == 16) {
           _identityNumberController.text = detectedNik;
         }
       });
@@ -2094,12 +2124,13 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
       }
       ScaffoldMessenger.of(context).clearSnackBars();
       final sizeKb = bytes != null ? ' (${(bytes.lengthInBytes / 1024).round()} KB)' : '';
-      final nikNote = (detectedNik != null && detectedNik.length == 16)
+      final nikNote = (resolvedType == 'e-KTP' && detectedNik != null && detectedNik.length == 16)
           ? ' • NIK terisi otomatis'
           : '';
+      final successPrefix = resolvedType == 'Paspor' ? 'Paspor terupload' : 'e-KTP valid terdeteksi';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('e-KTP valid terdeteksi$sizeKb$nikNote.'),
+          content: Text('$successPrefix$sizeKb$nikNote.'),
           backgroundColor: AppColors.success,
         ),
       );
