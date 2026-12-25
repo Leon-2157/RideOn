@@ -438,7 +438,7 @@ void main() {
     expect(find.text('Rp 11.450.000'), findsOneWidget);
   });
 
-  testWidgets('Finance AddBank requires Periksa check, respects Switch, and Settings opens dialog',
+  testWidgets('Finance AddBank validates bank digit format, rejects dummy pattern, respects Switch, and Settings opens dialog',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1.0;
@@ -453,14 +453,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(saveBtn);
     await tester.pumpAndSettle();
-    expect(find.text('Tekan Periksa untuk memverifikasi rekening terlebih dahulu'), findsOneWidget);
+    expect(find.text('Nomor rekening Bank Mandiri (Persero) harus 13 digit'), findsOneWidget);
 
-    final checkBtn = find.text('Periksa');
+    await tester.enterText(find.byType(TextField).last, '1111111111111');
+    final checkBtn = find.text('Periksa Format');
     await tester.ensureVisible(checkBtn);
     await tester.pumpAndSettle();
     await tester.tap(checkBtn);
     await tester.pumpAndSettle();
-    expect(find.text('Nama Pemilik: MUHAMMAD TAUFIQ'), findsOneWidget);
+    expect(find.text('Nomor rekening tidak boleh seluruhnya angka yang sama'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, '1420019283741');
+    await tester.ensureVisible(checkBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(checkBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Format Rekening Valid (Menunggu Verifikasi Admin)'), findsOneWidget);
 
     await tester.ensureVisible(saveBtn);
     await tester.pumpAndSettle();
@@ -471,10 +479,10 @@ void main() {
     // Adding non-primary bank (Switch OFF) preserves active primary bank
     await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).last, '9988776655');
-    await tester.ensureVisible(find.text('Periksa'));
+    await tester.enterText(find.byType(TextField).last, '9988776655443');
+    await tester.ensureVisible(find.text('Periksa Format'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Periksa'));
+    await tester.tap(find.text('Periksa Format'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byType(Switch));
     await tester.pumpAndSettle();
