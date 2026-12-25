@@ -61,7 +61,7 @@ func main() {
 		db:                db,
 		webhookSecret:     getEnv("PAYG_WEBHOOK_SECRET", "rideon-payg-internal-secret"),
 		jwtSecret:         getEnv("JWT_SECRET", "change-me-rideon-jwt-secret-key-min-32-chars"),
-		staticQRIS:        strings.TrimSpace(os.Getenv("PAYG_STATIC_QRIS")),
+		staticQRIS:        getEnv("PAYG_STATIC_QRIS", getEnv("QRIS_BASE_STRING", "")),
 		expireMinutes:     expireMin,
 		rideonInternalURL: strings.TrimRight(getEnv("RIDEON_API_INTERNAL_URL", "http://rideon-api:8080"), "/"),
 	}

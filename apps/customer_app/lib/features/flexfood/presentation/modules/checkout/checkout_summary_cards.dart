@@ -3,6 +3,15 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/widgets/adaptive_scroll_text.dart';
 
+String _formatRupiah(int amount) {
+  final str = amount.abs().toString();
+  final formatted = str.replaceAllMapped(
+    RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+    (m) => '${m[1]}.',
+  );
+  return amount < 0 ? '-Rp $formatted' : 'Rp $formatted';
+}
+
 class CheckoutAddressCard extends StatelessWidget {
   final String deliveryLabel;
   final String deliveryAddress;
@@ -166,7 +175,7 @@ class CheckoutOrderSummaryCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                'Rp $subtotalPrice',
+                _formatRupiah(subtotalPrice),
                 style: GoogleFonts.poppins(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -279,23 +288,23 @@ class CheckoutPriceBreakdownCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          _buildPriceRow('Harga Makanan', 'Rp $subtotalPrice'),
+          _buildPriceRow('Harga Makanan', _formatRupiah(subtotalPrice)),
           const SizedBox(height: 6),
           _buildPriceRow(
             distanceKm > 0
                 ? 'Ongkos Kirim Driver (${distanceKm.toStringAsFixed(1)} km)'
                 : 'Ongkos Kirim Driver',
-            'Rp $deliveryFee',
+            _formatRupiah(deliveryFee),
           ),
           const SizedBox(height: 6),
-          _buildPriceRow('Biaya Layanan Aplikasi', 'Rp $serviceFee'),
+          _buildPriceRow('Biaya Layanan Aplikasi', _formatRupiah(serviceFee)),
           if (discountAmount > 0) ...[
             const SizedBox(height: 6),
             _buildPriceRow(
               promoCode.isNotEmpty
                   ? 'Diskon Promo ($promoCode)'
                   : 'Diskon Promo',
-              '-Rp $discountAmount',
+              '-${_formatRupiah(discountAmount)}',
             ),
           ],
           const SizedBox(height: 10),
@@ -313,7 +322,7 @@ class CheckoutPriceBreakdownCard extends StatelessWidget {
                 ),
               ),
               Text(
-                'Rp $totalPrice',
+                _formatRupiah(totalPrice),
                 style: GoogleFonts.poppins(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,

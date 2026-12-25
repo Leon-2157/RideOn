@@ -155,7 +155,7 @@ void showFoodOrderCompletedDialog(
                                   ),
                                   const SizedBox(height: 1),
                                   Text(
-                                    'Rp $totalPrice',
+                                    'Rp ${totalPrice.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}',
                                     style: GoogleFonts.poppins(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w800,

@@ -38,7 +38,7 @@ class EmailOtpService {
     'http://10.0.2.2:8088',
     'http://127.0.0.1:8088',
     'http://localhost:8088',
-    'https://api.rideons.app',
+    'https://rideon.my.id',
   ];
 
   String? _resolvedBaseUrl;

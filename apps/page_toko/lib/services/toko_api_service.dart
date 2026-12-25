@@ -30,7 +30,7 @@ class TokoApiService {
     if (_envBaseUrl.isNotEmpty) _envBaseUrl,
     'http://10.0.2.2:8088',
     'http://localhost:8088',
-    'https://api.rideons.app',
+    'https://rideon.my.id',
   ];
 
   static const _kToken = 'toko_jwt_token';
@@ -54,6 +54,20 @@ class TokoApiService {
   String? get savedStoreId => _storeId;
   String get savedUserStatus => _userStatus;
 
+  String resolveUrl(String path) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty ||
+        trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('blob:') ||
+        trimmed.startsWith('assets/') ||
+        trimmed.startsWith('data:image')) {
+      return trimmed;
+    }
+    final base = _envBaseUrl.isNotEmpty ? _envBaseUrl : _activeBaseUrl;
+    return trimmed.startsWith('/') ? '$base$trimmed' : '$base/$trimmed';
+  }
+
   http.Client get _client => clientOverride ?? http.Client();
 
   Future<bool> restoreSession() async {
@@ -75,6 +89,8 @@ class TokoApiService {
     await prefs.setString(_kUserId, user.id);
     if (_storeId != null && _storeId!.isNotEmpty) {
       await prefs.setString(_kStoreId, _storeId!);
+    } else {
+      await prefs.remove(_kStoreId);
     }
     await prefs.setString(_kUserStatus, user.status);
     if (user.store != null) {
@@ -171,6 +187,7 @@ class TokoApiService {
   Future<StoreUser> loginWithGoogle({
     required String email,
     required String googleUid,
+    String? idToken,
     String? name,
     String? avatarUrl,
   }) async {
@@ -181,6 +198,7 @@ class TokoApiService {
         body: jsonEncode({
           'email': email,
           'google_uid': googleUid,
+          if (idToken != null && idToken.isNotEmpty) 'id_token': idToken,
           'name': name ?? '',
           'avatar_url': avatarUrl ?? '',
           'role': 'STORE',

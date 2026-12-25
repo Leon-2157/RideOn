@@ -1,31 +1,38 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../theme/app_colors.dart';
 import 'toko_api_service.dart';
 
-/// Checks `/v1/app-version?app=toko` on app entry and greets the store owner
-/// with an update prompt whenever a newer build is available.
+/// Checks `/v1/app-version?app=toko` on app entry and downloads/installs
+/// APK updates directly inside the app whenever a newer build is available.
 class AppUpdateService {
   static final AppUpdateService _instance = AppUpdateService._();
   factory AppUpdateService() => _instance;
   AppUpdateService._();
 
+  static const MethodChannel _updaterChannel =
+      MethodChannel('com.rideon/app_updater');
+
   DateTime? _lastCheckAt;
+  int? _dismissedBuild;
   bool _isDialogShowing = false;
-  static const Duration _recheckCooldown = Duration(seconds: 15);
+  static const Duration _recheckCooldown = Duration(minutes: 5);
 
   @visibleForTesting
   void resetForTest() {
     _lastCheckAt = null;
+    _dismissedBuild = null;
     _isDialogShowing = false;
   }
 
-  /// Checks the backend version config (with a short cooldown) and shows a
-  /// modal update dialog if [latestBuild] or [minBuild] exceeds the installed build.
+  /// Checks the backend version config and shows a modal update dialog only when
+  /// [latestBuild] or [minBuild] exceeds the installed build.
   Future<void> checkAndPromptUpdate(BuildContext context, {bool force = false}) async {
     if (_isDialogShowing) return;
     final now = DateTime.now();
@@ -56,10 +63,7 @@ class AppUpdateService {
       final minBuild = _asInt(data['min_build'], 1);
       final latestBuild = _asInt(data['latest_build'], minBuild);
       final latestVersion = (data['latest_version'] ?? '1.0.0').toString();
-      final updateUrl = (data['update_url'] ??
-              'https://rideon.my.id/downloads/rideon-toko.apk')
-          .toString()
-          .trim();
+      final updateUrl = (data['update_url'] ?? '').toString().trim();
       final message = (data['message'] ??
               'Pembaruan aplikasi RideOn Toko tersedia untuk pengalaman yang lebih baik.')
           .toString()
@@ -69,9 +73,10 @@ class AppUpdateService {
       final isUpdateAvailable = isForceUpdate || currentBuild < latestBuild;
 
       if (!isUpdateAvailable || !context.mounted) return;
+      if (!force && !isForceUpdate && _dismissedBuild == latestBuild) return;
 
       _isDialogShowing = true;
-      await showDialog<void>(
+      final dismissed = await showDialog<bool>(
         context: context,
         barrierDismissible: !isForceUpdate,
         builder: (dialogContext) => _AppUpdateDialog(
@@ -80,8 +85,12 @@ class AppUpdateService {
           message: message,
           updateUrl: updateUrl,
           isForceUpdate: isForceUpdate,
+          updaterChannel: _updaterChannel,
         ),
       );
+      if (dismissed == true && !isForceUpdate) {
+        _dismissedBuild = latestBuild;
+      }
       _isDialogShowing = false;
     } catch (_) {
       // Never block app usage if version check fails or times out; allow retry.
@@ -97,12 +106,13 @@ class AppUpdateService {
   }
 }
 
-class _AppUpdateDialog extends StatelessWidget {
+class _AppUpdateDialog extends StatefulWidget {
   final String latestVersion;
   final int latestBuild;
   final String message;
   final String updateUrl;
   final bool isForceUpdate;
+  final MethodChannel updaterChannel;
 
   const _AppUpdateDialog({
     required this.latestVersion,
@@ -110,25 +120,163 @@ class _AppUpdateDialog extends StatelessWidget {
     required this.message,
     required this.updateUrl,
     required this.isForceUpdate,
+    required this.updaterChannel,
   });
 
-  Future<void> _openUpdateUrl(BuildContext context) async {
-    final uri = Uri.tryParse(updateUrl);
-    if (uri == null) return;
-    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!launched && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Tidak dapat membuka tautan pembaruan.'),
-        ),
+  @override
+  State<_AppUpdateDialog> createState() => _AppUpdateDialogState();
+}
+
+class _AppUpdateDialogState extends State<_AppUpdateDialog> {
+  bool _isDownloading = false;
+  double? _progress;
+  String? _statusText;
+  String? _errorText;
+  String? _downloadedApkPath;
+  http.Client? _httpClient;
+
+  @override
+  void dispose() {
+    _httpClient?.close();
+    super.dispose();
+  }
+
+  Future<void> _startUpdate() async {
+    if (_isDownloading) return;
+
+    final uri = Uri.tryParse(widget.updateUrl);
+    if (uri == null || widget.updateUrl.isEmpty) {
+      setState(() => _errorText = 'Tautan pembaruan tidak valid.');
+      return;
+    }
+
+    if (_downloadedApkPath != null && File(_downloadedApkPath!).existsSync()) {
+      await _installApk(_downloadedApkPath!);
+      return;
+    }
+
+    final isApk = uri.path.toLowerCase().endsWith('.apk');
+    if (!isApk || !Platform.isAndroid) {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && mounted) {
+        setState(() => _errorText = 'Tidak dapat membuka tautan pembaruan.');
+      }
+      return;
+    }
+
+    setState(() {
+      _isDownloading = true;
+      _progress = 0;
+      _errorText = null;
+      _statusText = 'Menyiapkan unduhan...';
+    });
+
+    IOSink? sink;
+    try {
+      final targetPath = await widget.updaterChannel.invokeMethod<String>(
+        'getUpdateApkPath',
       );
+      if (targetPath == null || targetPath.isEmpty) {
+        throw Exception('Gagal menyiapkan direktori unduhan.');
+      }
+      final apkFile = File(targetPath);
+      if (!apkFile.parent.existsSync()) {
+        apkFile.parent.createSync(recursive: true);
+      }
+      if (apkFile.existsSync()) {
+        apkFile.deleteSync();
+      }
+
+      final client = http.Client();
+      _httpClient = client;
+      final request = http.Request('GET', uri);
+      final response = await client.send(request);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('Server mengembalikan HTTP ${response.statusCode}');
+      }
+
+      final totalBytes = response.contentLength ?? 0;
+      int receivedBytes = 0;
+      sink = apkFile.openWrite();
+
+      await for (final chunk in response.stream) {
+        sink.add(chunk);
+        receivedBytes += chunk.length;
+        if (!mounted) {
+          await sink.close();
+          return;
+        }
+        if (totalBytes > 0) {
+          final pct = (receivedBytes / totalBytes).clamp(0.0, 1.0);
+          final recvMb = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
+          final totalMb = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
+          setState(() {
+            _progress = pct;
+            _statusText = 'Mengunduh... ${(pct * 100).round()}% ($recvMb / $totalMb MB)';
+          });
+        } else {
+          final recvMb = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
+          setState(() {
+            _progress = null;
+            _statusText = 'Mengunduh... $recvMb MB';
+          });
+        }
+      }
+
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      client.close();
+      _httpClient = null;
+
+      if (!mounted) return;
+      _downloadedApkPath = apkFile.path;
+      setState(() {
+        _isDownloading = false;
+        _progress = 1.0;
+        _statusText = 'Unduhan selesai. Membuka pemasang...';
+      });
+      await _installApk(apkFile.path);
+    } catch (e) {
+      await sink?.close();
+      _httpClient?.close();
+      _httpClient = null;
+      if (!mounted) return;
+      setState(() {
+        _isDownloading = false;
+        _errorText = 'Gagal mengunduh pembaruan: $e';
+        _statusText = null;
+      });
+    }
+  }
+
+  Future<void> _installApk(String apkPath) async {
+    try {
+      final started = await widget.updaterChannel.invokeMethod<bool>(
+        'installApk',
+        {'path': apkPath},
+      );
+      if (!mounted) return;
+      if (started == false) {
+        setState(() {
+          _statusText =
+              'Izinkan "Pasang aplikasi tidak dikenal" lalu tekan Pasang Lagi.';
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errorText = 'Gagal membuka pemasang: $e');
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final buttonLabel = _isDownloading
+        ? 'Mengunduh...'
+        : (_downloadedApkPath != null ? 'Pasang Pembaruan' : 'Update Sekarang');
+
     return PopScope(
-      canPop: !isForceUpdate,
+      canPop: !widget.isForceUpdate && !_isDownloading,
       child: Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         backgroundColor: AppColors.card,
@@ -164,7 +312,7 @@ class _AppUpdateDialog extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               Text(
-                isForceUpdate ? 'Pembaruan Wajib' : 'Update Tersedia',
+                widget.isForceUpdate ? 'Pembaruan Wajib' : 'Update Tersedia',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 20,
@@ -181,7 +329,7 @@ class _AppUpdateDialog extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  'Versi $latestVersion ($latestBuild)',
+                  'Versi ${widget.latestVersion} (${widget.latestBuild})',
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -191,7 +339,7 @@ class _AppUpdateDialog extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Text(
-                message,
+                widget.message,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 14,
@@ -199,12 +347,50 @@ class _AppUpdateDialog extends StatelessWidget {
                   color: AppColors.textSecondary,
                 ),
               ),
+              if (_isDownloading || _statusText != null) ...[
+                const SizedBox(height: 16),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: _progress,
+                    minHeight: 8,
+                    backgroundColor:
+                        AppColors.primaryLight.withValues(alpha: 0.25),
+                    valueColor:
+                        const AlwaysStoppedAnimation<Color>(AppColors.primary),
+                  ),
+                ),
+                if (_statusText != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _statusText!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+              if (_errorText != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _errorText!,
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.red,
+                  ),
+                ),
+              ],
               const SizedBox(height: 24),
               SizedBox(
                 width: double.infinity,
                 height: 48,
                 child: ElevatedButton(
-                  onPressed: () => _openUpdateUrl(context),
+                  onPressed: _isDownloading ? null : _startUpdate,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
@@ -213,22 +399,22 @@ class _AppUpdateDialog extends StatelessWidget {
                       borderRadius: BorderRadius.circular(14),
                     ),
                   ),
-                  child: const Text(
-                    'Update Sekarang',
-                    style: TextStyle(
+                  child: Text(
+                    buttonLabel,
+                    style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
               ),
-              if (!isForceUpdate) ...[
+              if (!widget.isForceUpdate && !_isDownloading) ...[
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   height: 42,
                   child: TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: () => Navigator.of(context).pop(true),
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.textSecondary,
                       shape: RoundedRectangleBorder(

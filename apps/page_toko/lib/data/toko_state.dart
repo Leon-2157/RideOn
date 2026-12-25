@@ -183,6 +183,8 @@ class TokoState {
       ratingAvg.value = st.ratingAvg;
       isStoreOpen.value = user.isActive ? st.isOpen : false;
       balance.value = st.walletBalance;
+    } else {
+      storeId = null;
     }
   }
 

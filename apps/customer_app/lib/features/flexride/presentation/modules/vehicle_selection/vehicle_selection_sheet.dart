@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_colors.dart';
-import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/widgets/collapsible_map_sheet.dart';
 import 'package:rideon/core/widgets/promo_voucher_bar.dart';
 import '../shared/flexride_route_card.dart';
@@ -74,24 +73,10 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
       });
     } else if (method == 'qris') {
       _qrTimer?.cancel();
-      if (!CustomerApiService.enableLocalFallback) {
-        setState(() {
-          _selectedPaymentMethod = 'qris';
-          _isQrScannedAndPaid = false;
-        });
-      } else {
-        setState(() {
-          _selectedPaymentMethod = 'qris';
-          _isQrScannedAndPaid = false;
-        });
-        _qrTimer = Timer(const Duration(seconds: 5), () {
-          if (mounted && _selectedPaymentMethod == 'qris') {
-            setState(() {
-              _isQrScannedAndPaid = true;
-            });
-          }
-        });
-      }
+      setState(() {
+        _selectedPaymentMethod = 'qris';
+        _isQrScannedAndPaid = false;
+      });
     }
   }
 
@@ -104,9 +89,8 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bool canOrder = _selectedPaymentMethod == 'tunai' ||
-        (_selectedPaymentMethod == 'qris' &&
-            (!CustomerApiService.enableLocalFallback || _isQrScannedAndPaid));
+    final bool canOrder =
+        _selectedPaymentMethod == 'tunai' || _selectedPaymentMethod == 'qris';
 
     return Positioned(
       left: 0,
@@ -428,71 +412,6 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                         ),
                       ),
 
-                      // Di mode fallback lokal, tampilkan preview QRIS simulasi
-                      if (_selectedPaymentMethod == 'qris' &&
-                          CustomerApiService.enableLocalFallback) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF9F8FF),
-                              borderRadius: BorderRadius.circular(14),
-                              border:
-                                  Border.all(color: const Color(0xFFE2DCFE)),
-                            ),
-                            child: Column(
-                              children: [
-                                Text(
-                                  'Scan Barcode QRIS RideOn',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF17152B),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Tarif: Rp ${_formatPrice(widget.selectedVehiclePrice)}',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF6B48FC),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Container(
-                                  width: 120,
-                                  height: 120,
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: _isQrScannedAndPaid
-                                          ? const Color(0xFF22C55E)
-                                          : const Color(0xFF6B48FC),
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                  child: Center(
-                                    child: _isQrScannedAndPaid
-                                        ? const Icon(
-                                            Icons.check_circle_rounded,
-                                            color: Color(0xFF22C55E),
-                                            size: 38,
-                                          )
-                                        : const Icon(
-                                            Icons.qr_code_2_rounded,
-                                            size: 72,
-                                            color: Color(0xFF17152B),
-                                          ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
                     ],
                   ),
                 ),

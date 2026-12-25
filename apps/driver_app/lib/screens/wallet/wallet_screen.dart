@@ -9,6 +9,7 @@ import '../activity/activity_list_screen.dart';
 import '../chat/chat_history_screen.dart';
 import '../radar/radar_screen.dart';
 import '../../widgets/ai_cs_sheet.dart';
+import '../../widgets/qris_matrix_image.dart';
 import 'withdraw_screen.dart';
 import 'claim_talangan_screen.dart';
 
@@ -767,6 +768,13 @@ class _WalletScreenState extends State<WalletScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text('Status: ${currentQris.status}'),
+                    const SizedBox(height: 12),
+                    Center(
+                      child: DriverQrisMatrixImage(
+                        qrSvg: currentQris.qrSvg,
+                        size: 185,
+                      ),
+                    ),
                     const SizedBox(height: 10),
                     Container(
                       padding: const EdgeInsets.all(10),

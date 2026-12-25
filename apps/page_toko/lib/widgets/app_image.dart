@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../services/toko_api_service.dart';
 import '../theme/app_colors.dart';
 
 /// Reusable HD Image Loader with automatic error handling,
@@ -25,16 +27,40 @@ class AppImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ponytail: AppImage standardizes asset, network, and local file rendering across all screens with high quality filtering
-    final isNetwork = assetPath.startsWith('http://') ||
-        assetPath.startsWith('https://') ||
-        assetPath.startsWith('blob:');
-    final isAsset = assetPath.startsWith('assets/');
+    final trimmed = assetPath.trim();
+    if (trimmed.isEmpty) return _buildPlaceholder();
+
+    final isServerUpload =
+        trimmed.startsWith('/uploads/') || trimmed.startsWith('uploads/');
+    final isNetwork = trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('blob:') ||
+        isServerUpload;
+    final isAsset = trimmed.startsWith('assets/');
 
     Widget imageWidget;
-    if (isNetwork || (kIsWeb && !isAsset)) {
+    if (trimmed.startsWith('data:image')) {
+      try {
+        final raw = trimmed.contains(',') ? trimmed.split(',').last : trimmed;
+        imageWidget = Image.memory(
+          base64Decode(raw),
+          width: width,
+          height: height,
+          fit: fit,
+          filterQuality: FilterQuality.high,
+          errorBuilder: (context, error, stackTrace) => _buildPlaceholder(),
+        );
+      } catch (_) {
+        return _buildPlaceholder();
+      }
+    } else if (isNetwork || (kIsWeb && !isAsset)) {
+      final resolvedUrl = isServerUpload
+          ? TokoApiService().resolveUrl(
+              trimmed.startsWith('/') ? trimmed : '/$trimmed',
+            )
+          : trimmed;
       imageWidget = Image.network(
-        assetPath,
+        resolvedUrl,
         width: width,
         height: height,
         fit: fit,
@@ -43,7 +69,7 @@ class AppImage extends StatelessWidget {
       );
     } else if (isAsset) {
       imageWidget = Image.asset(
-        assetPath,
+        trimmed,
         width: width,
         height: height,
         fit: fit,
@@ -52,7 +78,7 @@ class AppImage extends StatelessWidget {
       );
     } else {
       imageWidget = Image.file(
-        File(assetPath),
+        File(trimmed),
         width: width,
         height: height,
         fit: fit,

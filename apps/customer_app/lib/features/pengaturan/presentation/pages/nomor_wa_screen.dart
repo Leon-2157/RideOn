@@ -324,6 +324,7 @@ class _NomorWaScreenState extends State<NomorWaScreen> {
   }
 
   Future<void> _handleVerifyAndSave() async {
+    if (_isLoading) return;
     final code = _otpControllers.map((c) => c.text.trim()).join();
     if (code.length < 6) {
       setState(() {

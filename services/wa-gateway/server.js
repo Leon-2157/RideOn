@@ -604,11 +604,41 @@ const handleSendOtp = async (req, res) => {
     }
 
     try {
-        const sent = await sock.sendMessage(jid, { text: message });
+        let targetJid = jid;
+        let lidJid = null;
+        try {
+            const check = await sock.onWhatsApp(cleanPhone);
+            console.log(`[OTP CHECK] onWhatsApp(${cleanPhone}) -> ${JSON.stringify(check)}`);
+            if (Array.isArray(check) && check.length > 0 && check[0]?.exists) {
+                if (check[0]?.jid) targetJid = check[0].jid;
+                if (check[0]?.lid) lidJid = check[0].lid;
+            } else if (Array.isArray(check) && check.length > 0 && check[0]?.exists === false) {
+                otpStore.delete(cleanPhone);
+                return res.status(400).json({
+                    success: false,
+                    error: 'Nomor WhatsApp tidak terdaftar atau tidak aktif.'
+                });
+            }
+        } catch (checkErr) {
+            console.warn(`[OTP CHECK WARN] onWhatsApp(${cleanPhone}) failed:`, checkErr.message);
+        }
+
+        let sent;
+        try {
+            sent = await sock.sendMessage(targetJid, { text: message });
+        } catch (sendErr) {
+            if (lidJid && sendErr?.message?.includes('bad-request')) {
+                console.warn(`[OTP RETRY] Retrying sendMessage via LID ${lidJid} after bad-request on ${targetJid}`);
+                targetJid = lidJid;
+                sent = await sock.sendMessage(lidJid, { text: message });
+            } else {
+                throw sendErr;
+            }
+        }
         if (sent?.key?.id && sent?.message) {
             msgStore.set(sent.key.id, sent.message);
         }
-        console.log(`[OTP SENT] Pesan WhatsApp terkirim ke ${jid} (id: ${sent?.key?.id})`);
+        console.log(`[OTP SENT] Pesan WhatsApp terkirim ke ${targetJid} (id: ${sent?.key?.id})`);
         return res.json({
             success: true,
             simulated: false,
@@ -616,7 +646,12 @@ const handleSendOtp = async (req, res) => {
             expiresIn: 300
         });
     } catch (err) {
-        console.error(`[OTP SEND ERROR] Gagal mengirim pesan ke ${jid}:`, err.message);
+        otpStore.delete(cleanPhone);
+        console.error(`[OTP SEND ERROR] Gagal mengirim pesan ke ${jid}:`, err.message, {
+            output: err?.output,
+            data: err?.data,
+            stack: err?.stack ? err.stack.split('\n').slice(0, 5).join(' | ') : undefined
+        });
         return res.status(500).json({
             success: false,
             error: `Gagal mengirim WhatsApp: ${err.message}`

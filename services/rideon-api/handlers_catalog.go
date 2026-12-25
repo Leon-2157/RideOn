@@ -289,6 +289,12 @@ func (s *Server) authorizeStoreOwner(w http.ResponseWriter, r *http.Request, sto
 		return false
 	}
 	if strings.EqualFold(claims.Role, "ADMIN") {
+		var exists int
+		_ = s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM stores WHERE id = ?`, storeID).Scan(&exists)
+		if exists == 0 {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "Toko tidak ditemukan. Silakan login ulang atau lengkapi profil toko."})
+			return false
+		}
 		return true
 	}
 	var count int

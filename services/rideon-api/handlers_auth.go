@@ -227,6 +227,44 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 				INSERT INTO registrations (id, user_id, applicant_role, status, payload_json, reviewed_at)
 				VALUES (?, ?, 'CUSTOMER', 'APPROVED', ?, NOW())
 			`, newUUIDv4(), userID, string(payloadBytes))
+		} else if uRole == "STORE" {
+			storeID := newUUIDv4()
+			pinHash, _ := auth.HashPassword("123456")
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO stores (id, user_id, store_name, category, description, address, lat, lng, is_open, open_time, close_time, pin_hash)
+				VALUES (?, ?, ?, 'Kuliner', 'Mitra Toko RideOn', 'Lhokseumawe', 5.2041, 97.0638, 0, '08:00', '22:00', ?)
+			`, storeID, userID, "Toko "+uName, pinHash)
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'STORE', ?, 0)
+			`, newUUIDv4(), storeID)
+			payloadBytes, _ := json.Marshal(map[string]any{
+				"store_name": "Toko " + uName,
+				"name":       uName,
+				"email":      email,
+				"source":     "google",
+			})
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO registrations (id, user_id, applicant_role, status, payload_json)
+				VALUES (?, ?, 'STORE', 'PENDING', ?)
+			`, newUUIDv4(), userID, string(payloadBytes))
+		} else if uRole == "DRIVER" {
+			driverID := newUUIDv4()
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO drivers (id, user_id, vehicle_type, vehicle_brand, vehicle_plate, is_online, cash_float_amount, last_lat, last_lng)
+				VALUES (?, ?, 'MOTOR', 'Honda Beat', ?, 0, 100000, 5.2039, 97.0642)
+			`, driverID, userID, "BL "+strings.ToUpper(driverID[:4])+" N")
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'DRIVER', ?, 0)
+			`, newUUIDv4(), driverID)
+			payloadBytes, _ := json.Marshal(map[string]any{
+				"name":   uName,
+				"email":  email,
+				"source": "google",
+			})
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO registrations (id, user_id, applicant_role, status, payload_json)
+				VALUES (?, ?, 'DRIVER', 'PENDING', ?)
+			`, newUUIDv4(), userID, string(payloadBytes))
 		}
 		uEmail = sql.NullString{String: email, Valid: email != ""}
 		uAvt = sql.NullString{String: req.AvatarURL, Valid: req.AvatarURL != ""}
@@ -237,6 +275,21 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 	if strings.EqualFold(uRole, "ADMIN") && idToken == "" {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: ADMIN login requires verified Google ID token"})
 		return
+	}
+
+	if strings.EqualFold(uRole, "STORE") {
+		var storeCount int
+		if cErr := s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM stores WHERE user_id = ?`, userID).Scan(&storeCount); cErr == nil && storeCount == 0 {
+			storeID := newUUIDv4()
+			pinHash, _ := auth.HashPassword("123456")
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO stores (id, user_id, store_name, category, description, address, lat, lng, is_open, open_time, close_time, pin_hash)
+				VALUES (?, ?, ?, 'Kuliner', 'Mitra Toko RideOn', 'Lhokseumawe', 5.2041, 97.0638, 0, '08:00', '22:00', ?)
+			`, storeID, userID, "Toko "+uName, pinHash)
+			_, _ = s.db.ExecContext(r.Context(), `
+				INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'STORE', ?, 0)
+			`, newUUIDv4(), storeID)
+		}
 	}
 
 	token, err := auth.GenerateJWT(s.jwtSecret, s.jwtExpiresHours, userID, uRole, uStat, uEmail.String, uName)
@@ -297,17 +350,6 @@ func (s *Server) handleOTPSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	otpID := newUUIDv4()
-	expiresAt := time.Now().Add(5 * time.Minute)
-	_, err = s.db.ExecContext(r.Context(), `
-		INSERT INTO otp_verifications (id, target, channel, otp_hash, purpose, attempts, is_used, expires_at)
-		VALUES (?, ?, ?, ?, ?, 0, 0, ?)
-	`, otpID, target, channel, otpHash, purpose, expiresAt)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
-	}
-
 	providerUsed := ""
 
 	if channel == "WHATSAPP" {
@@ -354,6 +396,17 @@ func (s *Server) handleOTPSend(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		providerUsed = prov
+	}
+
+	otpID := newUUIDv4()
+	expiresAt := time.Now().Add(5 * time.Minute)
+	_, err = s.db.ExecContext(r.Context(), `
+		INSERT INTO otp_verifications (id, target, channel, otp_hash, purpose, attempts, is_used, expires_at)
+		VALUES (?, ?, ?, ?, ?, 0, 0, ?)
+	`, otpID, target, channel, otpHash, purpose, expiresAt)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
 	}
 
 	resp := map[string]any{

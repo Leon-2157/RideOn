@@ -15,6 +15,7 @@ import '../modules/dialogs/flexride_completion_dialog.dart';
 import '../modules/dialogs/flexride_qris_dialog.dart';
 import '../modules/header/flexride_header.dart';
 import '../modules/location_picker/location_picker_module.dart';
+import '../modules/location_picker/map_destination_picker_view.dart';
 import '../modules/vehicle_selection/vehicle_selection_sheet.dart';
 import '../modules/driver_searching/driver_searching_view.dart';
 import '../modules/driver_tracking/driver_tracking_sheet.dart';
@@ -55,6 +56,7 @@ class FlexRideScreen extends StatefulWidget {
 
 enum FlexRideState {
   inputLocation,
+  pickOnMap,
   vehicleSelect,
   searchingDriver,
   driverFound,
@@ -743,11 +745,36 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
             }
           },
           onPickViaMap: () {
-            setState(() => _currentState = FlexRideState.vehicleSelect);
-            _prepareVehicleEstimatesAndRoute();
+            FocusManager.instance.primaryFocus?.unfocus();
+            setState(() => _currentState = FlexRideState.pickOnMap);
           },
           onProceedToVehicles: () {
             setState(() => _currentState = FlexRideState.vehicleSelect);
+            _prepareVehicleEstimatesAndRoute();
+          },
+        );
+
+      case FlexRideState.pickOnMap:
+        final initLat = (_dropoffLat != null && _dropoffLat != 0)
+            ? _dropoffLat!
+            : ((_pickupLat != null && _pickupLat != 0) ? _pickupLat! : 5.1801);
+        final initLng = (_dropoffLng != null && _dropoffLng != 0)
+            ? _dropoffLng!
+            : ((_pickupLng != null && _pickupLng != 0) ? _pickupLng! : 97.1507);
+        return MapDestinationPickerView(
+          initialLat: initLat,
+          initialLng: initLng,
+          initialAddress: _destinationController.text.trim(),
+          onCancel: () {
+            setState(() => _currentState = FlexRideState.inputLocation);
+          },
+          onConfirmDestination: (lat, lng, address) {
+            setState(() {
+              _dropoffLat = lat;
+              _dropoffLng = lng;
+              _destinationController.text = address;
+              _currentState = FlexRideState.vehicleSelect;
+            });
             _prepareVehicleEstimatesAndRoute();
           },
         );

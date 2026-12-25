@@ -20,15 +20,25 @@ class MutasiWebhookController extends Controller
     {
         $configuredSecret = (string) (config('mutasi.webhook_secret') ?: config('services.rideon.payg_secret'));
 
-        $incomingSecret = (string) (
-            $request->header('X-Webhook-Secret')
-            ?: ($request->header('X-PayG-Secret')
-                ?: ($request->bearerToken()
-                    ?: ($request->input('secret')
-                        ?: $request->query('secret', ''))))
-        );
+        $candidates = array_filter([
+            (string) $request->header('X-Webhook-Secret', ''),
+            (string) $request->header('X-PayG-Secret', ''),
+            (string) $request->bearerToken(),
+            (string) $request->input('secret', ''),
+            (string) $request->query('secret', ''),
+        ], static fn (string $v): bool => $v !== '');
 
-        if ($configuredSecret !== '' && !hash_equals($configuredSecret, $incomingSecret)) {
+        $authorized = $configuredSecret === '';
+        if (!$authorized) {
+            foreach ($candidates as $candidate) {
+                if (hash_equals($configuredSecret, trim($candidate))) {
+                    $authorized = true;
+                    break;
+                }
+            }
+        }
+
+        if (!$authorized) {
             Log::warning('[MutasiWebhookController] Unauthorized request', [
                 'ip' => $request->ip(),
             ]);

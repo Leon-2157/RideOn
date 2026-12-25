@@ -72,6 +72,8 @@ class _TokoAppState extends State<TokoApp> {
           ? MainTokoScreen(
               onLogout: () async {
                 await TokoApiService().logout();
+                TokoState.storeId = null;
+                TokoState.userId = null;
                 if (mounted) {
                   setState(() => _isLoggedIn = false);
                 }

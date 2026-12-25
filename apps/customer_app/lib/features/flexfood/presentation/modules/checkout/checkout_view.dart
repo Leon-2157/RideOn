@@ -173,20 +173,13 @@ class _CheckoutViewState extends State<CheckoutView> {
         _paymentError = null;
       });
 
-      if (!CustomerApiService.enableLocalFallback) {
-        if (CustomerApiService().hasSession) {
-          _prepareLiveQrisOrder();
-        } else {
-          setState(() {
-            _paymentError =
-                'Silakan masuk ke akun terlebih dahulu untuk membuat QRIS pembayaran.';
-          });
-        }
+      if (!CustomerApiService.enableLocalFallback &&
+          CustomerApiService().hasSession) {
+        _prepareLiveQrisOrder();
       } else {
-        _qrVerificationTimer = Timer(const Duration(seconds: 5), () {
-          if (mounted && _selectedPaymentMethod == 'qris') {
-            setState(() => _isQrScannedAndPaid = true);
-          }
+        setState(() {
+          _paymentError =
+              'Silakan masuk ke akun terlebih dahulu untuk membuat QRIS pembayaran.';
         });
       }
     }
@@ -346,7 +339,7 @@ class _CheckoutViewState extends State<CheckoutView> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Status QRIS (${updated.referenceId}): ${updated.status}. Transfer tepat Rp ${updated.payableAmount}.',
+              'Status QRIS (${updated.referenceId}): ${updated.status}. Transfer tepat Rp ${updated.payableAmount.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}.',
             ),
           ),
         );

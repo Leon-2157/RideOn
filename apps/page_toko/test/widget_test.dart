@@ -15,6 +15,7 @@ import 'package:page_toko/screens/menu/toko_menu_screen.dart';
 import 'package:page_toko/screens/orders/toko_orders_screen.dart';
 import 'package:page_toko/screens/profile/edit_profile_screen.dart';
 import 'package:page_toko/screens/profile/toko_profile_screen.dart';
+import 'package:page_toko/widgets/app_image.dart';
 
 void main() {
   setUp(() {
@@ -710,5 +711,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Lengkapi Daftar Toko'), findsOneWidget);
+  });
+
+  testWidgets('AppImage resolves /uploads server paths as network images',
+      (WidgetTester tester) async {
+    final api = TokoApiService();
+    expect(api.resolveUrl('/uploads/menu/jus.png'), endsWith('/uploads/menu/jus.png'));
+    expect(api.resolveUrl('uploads/menu/jus.png'), endsWith('/uploads/menu/jus.png'));
+    expect(api.resolveUrl('assets/images/food_nasgor.png'), 'assets/images/food_nasgor.png');
+    expect(api.resolveUrl('https://cdn.rideons.app/a.png'), 'https://cdn.rideons.app/a.png');
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: AppImage(assetPath: '/uploads/menu/jus.png', width: 80, height: 80),
+        ),
+      ),
+    );
+    final imageFinder = find.byType(Image);
+    expect(imageFinder, findsOneWidget);
+    final imageWidget = tester.widget<Image>(imageFinder);
+    expect(imageWidget.image, isA<NetworkImage>());
+    final netImg = imageWidget.image as NetworkImage;
+    expect(netImg.url, endsWith('/uploads/menu/jus.png'));
   });
 }

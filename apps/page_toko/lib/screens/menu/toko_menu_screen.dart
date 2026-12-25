@@ -99,9 +99,25 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
         item: item,
         onSave: (newItem) async {
           final api = TokoApiService();
-          final storeId = TokoState.storeId;
-          if (api.hasSession && storeId != null && storeId.isNotEmpty) {
+          var storeId = TokoState.storeId;
+          if (api.hasSession) {
             try {
+              if (storeId == null || storeId.isEmpty) {
+                final me = await api.getMe();
+                TokoState.hydrateFromUser(me);
+                storeId = TokoState.storeId;
+              }
+              if (storeId == null || storeId.isEmpty) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Profil toko belum terhubung. Silakan login ulang dengan akun toko.'),
+                      backgroundColor: AppColors.danger,
+                    ),
+                  );
+                }
+                return;
+              }
               var photoUrl = (newItem['image'] ?? '').toString();
               if (photoUrl.isNotEmpty && !photoUrl.startsWith('http') && !photoUrl.startsWith('/uploads') && !photoUrl.startsWith('assets/')) {
                 photoUrl = await api.uploadFile(photoUrl, category: 'menu');
