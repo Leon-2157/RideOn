@@ -564,6 +564,28 @@ class TokoApiService {
     _decodeOrThrow(res);
   }
 
+  Future<Map<String, dynamic>> updateStoreProfile(
+    String storeId, {
+    String? storeName,
+    String? bannerUrl,
+  }) async {
+    final body = <String, dynamic>{};
+    if (storeName != null && storeName.isNotEmpty) {
+      body['store_name'] = storeName;
+    }
+    if (bannerUrl != null) {
+      body['banner_url'] = bannerUrl;
+    }
+    final res = await _requestWithFallback(
+      (base, headers) => _client.put(
+        Uri.parse('$base/v1/stores/$storeId'),
+        headers: headers,
+        body: jsonEncode(body),
+      ),
+    );
+    return _decodeOrThrow(res);
+  }
+
   Future<bool> setStoreOpenStatus(String storeId, bool isOpen) async {
     final res = await _requestWithFallback(
       (base, headers) => _client.patch(
@@ -592,6 +614,7 @@ class TokoApiService {
     required int price,
     String description = '',
     String? photoUrl,
+    Map<String, int>? toppings,
     bool isAvailable = true,
   }) async {
     final body = <String, dynamic>{
@@ -603,6 +626,9 @@ class TokoApiService {
     };
     if (photoUrl != null && photoUrl.isNotEmpty) {
       body['photo_url'] = photoUrl;
+    }
+    if (toppings != null) {
+      body['toppings'] = toppings;
     }
     final res = await _requestWithFallback(
       (base, headers) => _client.post(
@@ -622,6 +648,7 @@ class TokoApiService {
     int? price,
     String? description,
     String? photoUrl,
+    Map<String, int>? toppings,
     bool? isAvailable,
   }) async {
     final body = <String, dynamic>{};
@@ -630,6 +657,7 @@ class TokoApiService {
     if (price != null) body['price'] = price;
     if (description != null) body['description'] = description;
     if (photoUrl != null) body['photo_url'] = photoUrl;
+    if (toppings != null) body['toppings'] = toppings;
     if (isAvailable != null) body['is_available'] = isAvailable;
 
     final res = await _requestWithFallback(

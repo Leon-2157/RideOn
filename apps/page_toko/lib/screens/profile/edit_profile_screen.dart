@@ -10,6 +10,7 @@ class EditProfileScreen extends StatefulWidget {
   final String initialName;
   final String initialStoreName;
   final String? initialAvatar;
+  final String? initialBanner;
   final ValueChanged<String>? onSave;
 
   const EditProfileScreen({
@@ -17,6 +18,7 @@ class EditProfileScreen extends StatefulWidget {
     this.initialName = 'Muhammad Taufiq',
     this.initialStoreName = 'Warung Taufiq',
     this.initialAvatar,
+    this.initialBanner,
     this.onSave,
   });
 
@@ -28,6 +30,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _storeNameController;
   File? _pickedImageFile;
+  File? _pickedBannerFile;
   bool _isSaving = false;
   final ImagePicker _picker = ImagePicker();
 
@@ -76,6 +79,129 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         ),
       );
     }
+  }
+
+  Future<void> _pickBanner(ImageSource source) async {
+    Navigator.of(context).pop();
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 900,
+        imageQuality: 85,
+      );
+
+      if (picked != null && mounted) {
+        setState(() {
+          _pickedBannerFile = File(picked.path);
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Banner toko berhasil dipilih!'),
+            backgroundColor: AppColors.success,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memilih banner: $e'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
+
+  void _openBannerPickerSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF17152B),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.panorama_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  const Text(
+                    'Pilih Banner Toko',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Disarankan rasio melebar (16:9) agar tidak terpotong di aplikasi pelanggan.',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 16),
+              _buildPickerOption(
+                icon: Icons.camera_alt_rounded,
+                title: 'Ambil Dari Kamera',
+                subtitle: 'Foto spanduk atau suasana toko Anda',
+                onTap: () => _pickBanner(ImageSource.camera),
+              ),
+              const SizedBox(height: 12),
+              _buildPickerOption(
+                icon: Icons.image_rounded,
+                title: 'Pilih Dari Galeri',
+                subtitle: 'Pilih gambar banner dari perangkat',
+                onTap: () => _pickBanner(ImageSource.gallery),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF17152B),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text(
+                    'BATAL',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _openPhotoPickerSheet() {
@@ -256,6 +382,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     setState(() => _isSaving = true);
     String? uploadedUrl;
+    String? uploadedBannerUrl;
     try {
       final api = TokoApiService();
       if (api.hasSession) {
@@ -265,11 +392,29 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             category: 'store_profile',
           );
         }
+        if (_pickedBannerFile != null && _pickedBannerFile!.existsSync()) {
+          uploadedBannerUrl = await api.uploadFile(
+            _pickedBannerFile!.path,
+            category: 'store_banner',
+          );
+        }
         final user = await api.updateProfile(
           name: updatedName,
           avatarUrl: uploadedUrl,
         );
+        final sid = TokoState.storeId ?? user.store?.id;
+        if (sid != null && sid.isNotEmpty &&
+            (updatedStoreName.isNotEmpty || uploadedBannerUrl != null)) {
+          await api.updateStoreProfile(
+            sid,
+            storeName: updatedStoreName.isNotEmpty ? updatedStoreName : null,
+            bannerUrl: uploadedBannerUrl,
+          );
+        }
         TokoState.hydrateFromUser(user);
+        if (uploadedBannerUrl != null && uploadedBannerUrl.isNotEmpty) {
+          TokoState.storeBanner.value = uploadedBannerUrl;
+        }
       }
 
       if (!mounted) return;
@@ -285,6 +430,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         'storeName': updatedStoreName,
         'photoPath': _pickedImageFile?.path,
         if (uploadedUrl != null && uploadedUrl.isNotEmpty) 'photoUrl': uploadedUrl,
+        if (uploadedBannerUrl != null && uploadedBannerUrl.isNotEmpty)
+          'bannerUrl': uploadedBannerUrl,
       });
     } catch (e) {
       if (!mounted) return;
@@ -567,6 +714,108 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               border: InputBorder.none,
                               contentPadding: EdgeInsets.zero,
                             ),
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      // Banner Toko (Opsional)
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Banner Toko (Opsional • 16:9)',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      GestureDetector(
+                        key: const Key('btn_pick_store_banner'),
+                        onTap: _openBannerPickerSheet,
+                        child: Container(
+                          width: double.infinity,
+                          height: 120,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDDD4FB),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (_pickedBannerFile != null)
+                                Image.file(
+                                  _pickedBannerFile!,
+                                  fit: BoxFit.cover,
+                                )
+                              else if ((widget.initialBanner ?? '').isNotEmpty)
+                                AppImage(
+                                  assetPath: widget.initialBanner!,
+                                  width: double.infinity,
+                                  height: 120,
+                                  fit: BoxFit.cover,
+                                )
+                              else
+                                const Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.add_photo_alternate_rounded,
+                                      size: 32,
+                                      color: AppColors.primary,
+                                    ),
+                                    SizedBox(height: 6),
+                                    Text(
+                                      'Tambah Banner Toko (Melebar 16:9)',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              Positioned(
+                                right: 10,
+                                bottom: 10,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xCC17152B),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.camera_alt_rounded,
+                                        color: Colors.white,
+                                        size: 13,
+                                      ),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'Ubah Banner',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),

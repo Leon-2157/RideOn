@@ -25,6 +25,7 @@ class TokoState {
   static final ValueNotifier<String> storePostal = ValueNotifier<String>('24374');
   static final ValueNotifier<String> storeCountry = ValueNotifier<String>('Indonesia');
   static final ValueNotifier<String> ownerAvatar = ValueNotifier<String>('assets/images/avatar_owner.png');
+  static final ValueNotifier<String> storeBanner = ValueNotifier<String>('');
   static const String securityPin = '123456';
 
   static List<Map<String, dynamic>> _defaultOrders() => [
@@ -183,6 +184,7 @@ class TokoState {
       ratingAvg.value = st.ratingAvg;
       isStoreOpen.value = user.isActive ? st.isOpen : false;
       balance.value = st.walletBalance;
+      storeBanner.value = st.bannerUrl;
     } else {
       storeId = null;
     }
@@ -205,6 +207,7 @@ class TokoState {
     storeCategory.value = '';
     storeAddress.value = '';
     ownerAvatar.value = 'assets/images/avatar_owner.png';
+    storeBanner.value = '';
     orders.value = [];
     transactions.value = [];
   }

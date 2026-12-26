@@ -895,15 +895,18 @@ func (s *Server) buildUserProfile(ctx context.Context, userID, email, phone, nam
 	} else if role == "STORE" {
 		var (
 			sID, sName, cat, desc, addr string
-			openTime, closeTime         string
-			lat, lng, ratingAvg         float64
-			isOpen                      int
+			openTime, closeTime, bannerURL string
+			lat, lng, ratingAvg            float64
+			isOpen                         int
 		)
 		if err := s.db.QueryRowContext(ctx, `
 			SELECT id, store_name, category, COALESCE(description, ''), address, lat, lng, is_open,
-			       COALESCE(open_time, '08:00'), COALESCE(close_time, '22:00'), rating_avg
+			       COALESCE(open_time, '08:00'), COALESCE(close_time, '22:00'), rating_avg, COALESCE(banner_url, '')
 			FROM stores WHERE user_id = ? LIMIT 1
-		`, userID).Scan(&sID, &sName, &cat, &desc, &addr, &lat, &lng, &isOpen, &openTime, &closeTime, &ratingAvg); err == nil {
+		`, userID).Scan(&sID, &sName, &cat, &desc, &addr, &lat, &lng, &isOpen, &openTime, &closeTime, &ratingAvg, &bannerURL); err == nil {
+			if isStoreRegistrationDocURL(bannerURL) {
+				bannerURL = ""
+			}
 			var bal int64
 			_ = s.db.QueryRowContext(ctx, `SELECT balance FROM wallets WHERE owner_type = 'STORE' AND owner_id = ? LIMIT 1`, sID).Scan(&bal)
 			profile["store"] = map[string]any{
@@ -914,6 +917,7 @@ func (s *Server) buildUserProfile(ctx context.Context, userID, email, phone, nam
 				"address":        addr,
 				"lat":            lat,
 				"lng":            lng,
+				"banner_url":     bannerURL,
 				"is_open":        isOpen == 1,
 				"open_time":      openTime,
 				"close_time":     closeTime,

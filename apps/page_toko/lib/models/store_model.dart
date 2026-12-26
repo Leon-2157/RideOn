@@ -11,6 +11,7 @@ class StoreProfile {
   final String closeTime;
   final double ratingAvg;
   final int walletBalance;
+  final String bannerUrl;
 
   const StoreProfile({
     required this.id,
@@ -25,6 +26,7 @@ class StoreProfile {
     required this.closeTime,
     required this.ratingAvg,
     required this.walletBalance,
+    this.bannerUrl = '',
   });
 
   factory StoreProfile.fromJson(Map<String, dynamic> json) {
@@ -41,6 +43,7 @@ class StoreProfile {
       closeTime: (json['close_time'] ?? '22:00').toString(),
       ratingAvg: (json['rating_avg'] as num?)?.toDouble() ?? 5.0,
       walletBalance: (json['wallet_balance'] as num?)?.toInt() ?? 0,
+      bannerUrl: (json['banner_url'] ?? '').toString(),
     );
   }
 
@@ -57,6 +60,7 @@ class StoreProfile {
         'close_time': closeTime,
         'rating_avg': ratingAvg,
         'wallet_balance': walletBalance,
+        'banner_url': bannerUrl,
       };
 }
 

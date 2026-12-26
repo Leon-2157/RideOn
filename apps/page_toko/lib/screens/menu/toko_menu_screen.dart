@@ -138,6 +138,7 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
                   price: newItem['price'] as int?,
                   description: newItem['desc'] as String?,
                   photoUrl: photoUrl.isNotEmpty ? photoUrl : null,
+                  toppings: newItem['toppings'] as Map<String, int>?,
                 );
                 if (!mounted) return;
                 setState(() {
@@ -154,6 +155,7 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
                     price: newItem['price'] as int,
                     description: (newItem['desc'] ?? '').toString(),
                     photoUrl: photoUrl.isNotEmpty ? photoUrl : null,
+                    toppings: newItem['toppings'] as Map<String, int>?,
                   );
                 } catch (firstErr) {
                   // Refresh storeId from /v1/auth/me in case client held a stale storeId
@@ -170,6 +172,7 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
                     price: newItem['price'] as int,
                     description: (newItem['desc'] ?? '').toString(),
                     photoUrl: photoUrl.isNotEmpty ? photoUrl : null,
+                    toppings: newItem['toppings'] as Map<String, int>?,
                   );
                 }
                 if (!mounted) return;

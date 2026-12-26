@@ -26,6 +26,7 @@ class _TokoProfileScreenState extends State<TokoProfileScreen> {
           initialName: TokoState.ownerName.value,
           initialStoreName: TokoState.storeName.value,
           initialAvatar: TokoState.ownerAvatar.value,
+          initialBanner: TokoState.storeBanner.value,
         ),
       ),
     );
@@ -39,6 +40,9 @@ class _TokoProfileScreenState extends State<TokoProfileScreen> {
       }
       if (result['photoPath'] != null) {
         TokoState.ownerAvatar.value = result['photoPath'] as String;
+      }
+      if (result['bannerUrl'] != null) {
+        TokoState.storeBanner.value = result['bannerUrl'] as String;
       }
     }
   }

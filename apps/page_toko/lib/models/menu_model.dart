@@ -8,6 +8,7 @@ class StoreMenuModel {
   final String photoUrl;
   final bool isAvailable;
   final int stock;
+  final Map<String, int> toppings;
 
   const StoreMenuModel({
     required this.id,
@@ -19,7 +20,22 @@ class StoreMenuModel {
     required this.photoUrl,
     required this.isAvailable,
     this.stock = 100,
+    this.toppings = const {},
   });
+
+  static Map<String, int> _parseToppings(dynamic raw) {
+    if (raw is! Map) return const {};
+    final out = <String, int>{};
+    raw.forEach((key, value) {
+      final name = key.toString().trim();
+      if (name.isEmpty) return;
+      final price = value is num
+          ? value.toInt()
+          : int.tryParse(value?.toString() ?? '') ?? 0;
+      out[name] = price < 0 ? 0 : price;
+    });
+    return out;
+  }
 
   factory StoreMenuModel.fromJson(Map<String, dynamic> json) {
     return StoreMenuModel(
@@ -34,6 +50,7 @@ class StoreMenuModel {
           ? (json['isAvailable'] != false)
           : (json['is_available'] == true || json['is_available'] == 1),
       stock: (json['stock'] as num?)?.toInt() ?? 100,
+      toppings: _parseToppings(json['toppings']),
     );
   }
 
@@ -47,6 +64,7 @@ class StoreMenuModel {
         'photo_url': photoUrl,
         'is_available': isAvailable,
         'stock': stock,
+        'toppings': toppings,
       };
 
   Map<String, dynamic> toScreenMap() {
@@ -57,6 +75,7 @@ class StoreMenuModel {
       'desc': description,
       'price': price,
       'isAvailable': isAvailable,
+      'toppings': Map<String, int>.of(toppings),
     };
     if (photoUrl.isNotEmpty) {
       map['image'] = photoUrl;

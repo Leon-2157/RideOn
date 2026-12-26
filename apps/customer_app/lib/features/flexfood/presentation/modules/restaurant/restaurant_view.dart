@@ -299,7 +299,8 @@ class _RestaurantViewState extends State<RestaurantView> {
 
   Widget _buildLiveContent(String displayTitle) {
     final store = _store;
-    final bannerPath = (store?.bannerUrl.isNotEmpty ?? false)
+    final hasCustomBanner = store?.bannerUrl.isNotEmpty ?? false;
+    final bannerPath = hasCustomBanner
         ? store!.bannerUrl
         : ((store?.logoUrl.isNotEmpty ?? false)
             ? store!.logoUrl
@@ -310,14 +311,15 @@ class _RestaurantViewState extends State<RestaurantView> {
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
-          child: SizedBox(
+          child: Container(
             height: 168,
             width: double.infinity,
+            color: hasCustomBanner ? Colors.transparent : const Color(0xFFF5F3FF),
             child: RideOnNetworkImage(
               imageUrl: bannerPath,
               width: double.infinity,
               height: 168,
-              fit: BoxFit.cover,
+              fit: hasCustomBanner ? BoxFit.cover : BoxFit.contain,
               fallbackAsset: AppAssets.bankuBanner,
             ),
           ),
