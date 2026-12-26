@@ -501,6 +501,27 @@ class CustomerApiService {
     return data['verified'] == true || data['success'] == true;
   }
 
+  Future<bool> resetPassword({
+    required String target,
+    String channel = 'WHATSAPP',
+    required String code,
+    required String newPassword,
+    String role = 'CUSTOMER',
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/v1/auth/reset-password',
+      body: {
+        'target': target,
+        'channel': channel,
+        'code': code,
+        'new_password': newPassword,
+        'role': role,
+      },
+    );
+    return data['success'] == true || data['reset'] == true;
+  }
+
   Future<String> uploadFile(
     String filePath, {
     String category = 'profil',

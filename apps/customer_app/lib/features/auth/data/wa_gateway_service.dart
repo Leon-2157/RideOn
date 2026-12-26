@@ -31,6 +31,7 @@ class WaGatewayService {
   ];
 
   String? _resolvedBaseUrl;
+  String? _lastVerifiedCode;
 
   WaGatewayService({
     this.customBaseUrl,
@@ -142,11 +143,13 @@ class WaGatewayService {
   Future<bool> verifyOtp(String phoneNumber, String code) async {
     if (customBaseUrl == null && clientFactory == null) {
       try {
-        return await CustomerApiService().verifyOtp(
+        final ok = await CustomerApiService().verifyOtp(
           target: phoneNumber,
           channel: 'WHATSAPP',
           code: code,
         );
+        if (ok) _lastVerifiedCode = code.trim();
+        return ok;
       } on CustomerApiException catch (e) {
         throw e.message;
       } catch (e) {
@@ -180,11 +183,39 @@ class WaGatewayService {
     return false;
   }
 
-  /// Reset kata sandi pengguna via WhatsApp Gateway (Firebase Admin SDK)
+  /// Reset kata sandi pengguna via RideOn API (`/v1/auth/reset-password`)
   Future<Map<String, dynamic>> resetPassword({
     required String phoneNumber,
     required String newPassword,
   }) async {
+    if (customBaseUrl == null && clientFactory == null) {
+      final code = _lastVerifiedCode ?? '';
+      try {
+        final ok = await CustomerApiService().resetPassword(
+          target: phoneNumber,
+          channel: 'WHATSAPP',
+          code: code,
+          newPassword: newPassword,
+          role: 'CUSTOMER',
+        );
+        if (ok) {
+          _lastVerifiedCode = null;
+          return {
+            'success': true,
+            'message': 'Kata sandi berhasil diperbarui',
+          };
+        }
+        return {
+          'success': false,
+          'error': 'Gagal memperbarui kata sandi',
+        };
+      } on CustomerApiException catch (e) {
+        return {'success': false, 'error': e.message};
+      } catch (e) {
+        return {'success': false, 'error': 'Gagal memperbarui kata sandi: $e'};
+      }
+    }
+
     String? lastError;
     for (final candidate in _candidates) {
       HttpClient? client;
