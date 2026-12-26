@@ -561,7 +561,7 @@
   document.querySelectorAll('.js-download-apk').forEach((btn) => {
     btn.addEventListener('click', () => {
       const app = btn.getAttribute('data-app') || 'RideOn';
-      const version = btn.getAttribute('data-version') || 'v1.0.5';
+      const version = btn.getAttribute('data-version') || 'v1.0.0';
       const size = btn.getAttribute('data-size') || '62.7 MB';
       openDownloadModal(app, version, size);
     });
