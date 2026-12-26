@@ -231,6 +231,7 @@ class PublicStore {
   final double lng;
   final String bannerUrl;
   final String logoUrl;
+  final String avatarUrl;
   final bool isOpen;
   final String openTime;
   final String closeTime;
@@ -248,6 +249,7 @@ class PublicStore {
     this.lng = 97.0638,
     this.bannerUrl = '',
     this.logoUrl = '',
+    this.avatarUrl = '',
     this.isOpen = true,
     this.openTime = '08:00',
     this.closeTime = '22:00',
@@ -266,6 +268,7 @@ class PublicStore {
         lng: (j['lng'] as num?)?.toDouble() ?? 97.0638,
         bannerUrl: (j['banner_url'] ?? '').toString(),
         logoUrl: (j['logo_url'] ?? '').toString(),
+        avatarUrl: (j['avatar_url'] ?? '').toString(),
         isOpen: j['is_open'] != false,
         openTime: (j['open_time'] ?? '08:00').toString(),
         closeTime: (j['close_time'] ?? '22:00').toString(),
@@ -287,6 +290,7 @@ class PublicStore {
         'lng': lng,
         'banner_url': bannerUrl,
         'logo_url': logoUrl,
+        'avatar_url': avatarUrl,
         'is_open': isOpen,
         'open_time': openTime,
         'close_time': closeTime,

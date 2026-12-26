@@ -9,6 +9,17 @@ import (
 	"time"
 )
 
+func isStoreRegistrationDocURL(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	if lower == "" {
+		return false
+	}
+	return strings.Contains(lower, "/store_doc") ||
+		strings.Contains(lower, "/driver_ktp") ||
+		strings.Contains(lower, "/pending/") ||
+		strings.Contains(lower, "ktp")
+}
+
 func (s *Server) handleStores(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
@@ -18,7 +29,7 @@ func (s *Server) handleStores(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT st.id, st.user_id, st.store_name, st.category, COALESCE(st.description, ''),
 		       st.address, st.lat, st.lng, COALESCE(st.banner_url, ''), COALESCE(st.logo_url, ''),
-		       st.is_open, st.open_time, st.close_time, st.rating_avg, u.status
+		       COALESCE(u.avatar_url, ''), st.is_open, st.open_time, st.close_time, st.rating_avg, u.status
 		FROM stores st
 		JOIN users u ON u.id = st.user_id
 		WHERE u.status = 'ACTIVE'
@@ -33,12 +44,18 @@ func (s *Server) handleStores(w http.ResponseWriter, r *http.Request) {
 	var stores []map[string]any
 	for rows.Next() {
 		var (
-			id, userID, storeName, cat, desc, addr, banner, logo, openT, closeT, uStatus string
-			lat, lng, ratingAvg                                                          float64
-			isOpen                                                                       int
+			id, userID, storeName, cat, desc, addr, banner, logo, avatarURL, openT, closeT, uStatus string
+			lat, lng, ratingAvg                                                                     float64
+			isOpen                                                                                  int
 		)
-		if err := rows.Scan(&id, &userID, &storeName, &cat, &desc, &addr, &lat, &lng, &banner, &logo, &isOpen, &openT, &closeT, &ratingAvg, &uStatus); err != nil {
+		if err := rows.Scan(&id, &userID, &storeName, &cat, &desc, &addr, &lat, &lng, &banner, &logo, &avatarURL, &isOpen, &openT, &closeT, &ratingAvg, &uStatus); err != nil {
 			continue
+		}
+		if isStoreRegistrationDocURL(banner) {
+			banner = ""
+		}
+		if strings.TrimSpace(logo) == "" && strings.TrimSpace(avatarURL) != "" {
+			logo = avatarURL
 		}
 		stores = append(stores, map[string]any{
 			"id":          id,
@@ -51,6 +68,7 @@ func (s *Server) handleStores(w http.ResponseWriter, r *http.Request) {
 			"lng":         lng,
 			"banner_url":  banner,
 			"logo_url":    logo,
+			"avatar_url":  avatarURL,
 			"is_open":     isOpen == 1,
 			"open_time":   openT,
 			"close_time":  closeT,
@@ -111,15 +129,18 @@ func (s *Server) handleStoreSubtree(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetStoreDetail(w http.ResponseWriter, r *http.Request, storeID string) {
 	var (
-		id, userID, storeName, cat, desc, addr, banner, logo, openT, closeT string
-		lat, lng, ratingAvg                                                 float64
-		isOpen                                                              int
+		id, userID, storeName, cat, desc, addr, banner, logo, avatarURL, openT, closeT string
+		lat, lng, ratingAvg                                                            float64
+		isOpen                                                                         int
 	)
 	err := s.db.QueryRowContext(r.Context(), `
-		SELECT id, user_id, store_name, category, COALESCE(description, ''), address, lat, lng,
-		       COALESCE(banner_url, ''), COALESCE(logo_url, ''), is_open, open_time, close_time, rating_avg
-		FROM stores WHERE id = ?
-	`, storeID).Scan(&id, &userID, &storeName, &cat, &desc, &addr, &lat, &lng, &banner, &logo, &isOpen, &openT, &closeT, &ratingAvg)
+		SELECT st.id, st.user_id, st.store_name, st.category, COALESCE(st.description, ''), st.address, st.lat, st.lng,
+		       COALESCE(st.banner_url, ''), COALESCE(st.logo_url, ''), COALESCE(u.avatar_url, ''),
+		       st.is_open, st.open_time, st.close_time, st.rating_avg
+		FROM stores st
+		JOIN users u ON u.id = st.user_id
+		WHERE st.id = ?
+	`, storeID).Scan(&id, &userID, &storeName, &cat, &desc, &addr, &lat, &lng, &banner, &logo, &avatarURL, &isOpen, &openT, &closeT, &ratingAvg)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Store not found"})
 		return
@@ -127,6 +148,12 @@ func (s *Server) handleGetStoreDetail(w http.ResponseWriter, r *http.Request, st
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
+	}
+	if isStoreRegistrationDocURL(banner) {
+		banner = ""
+	}
+	if strings.TrimSpace(logo) == "" && strings.TrimSpace(avatarURL) != "" {
+		logo = avatarURL
 	}
 
 	menus := s.fetchMenusForStore(r, storeID)
@@ -142,6 +169,7 @@ func (s *Server) handleGetStoreDetail(w http.ResponseWriter, r *http.Request, st
 			"lng":         lng,
 			"banner_url":  banner,
 			"logo_url":    logo,
+			"avatar_url":  avatarURL,
 			"is_open":     isOpen == 1,
 			"open_time":   openT,
 			"close_time":  closeT,

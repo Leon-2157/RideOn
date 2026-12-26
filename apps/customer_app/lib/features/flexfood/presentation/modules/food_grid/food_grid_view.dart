@@ -166,6 +166,9 @@ class _FoodGridViewState extends State<FoodGridView> {
 
       final mappedStores = stores.map((s) {
         final hasStorePromo = activePromos.any((p) => p.storeId == s.id);
+        final profileLogo = s.logoUrl.isNotEmpty
+            ? s.logoUrl
+            : (s.avatarUrl.isNotEmpty ? s.avatarUrl : s.bannerUrl);
         return <String, dynamic>{
           'storeId': s.id,
           'name': s.storeName,
@@ -175,12 +178,8 @@ class _FoodGridViewState extends State<FoodGridView> {
           'duration': formatStoreDuration(s.lat, s.lng),
           'lat': s.lat,
           'lng': s.lng,
-          'image': s.bannerUrl.isNotEmpty
-              ? s.bannerUrl
-              : (s.logoUrl.isNotEmpty ? s.logoUrl : ''),
-          'logo': s.logoUrl.isNotEmpty
-              ? s.logoUrl
-              : (s.bannerUrl.isNotEmpty ? s.bannerUrl : ''),
+          'image': s.bannerUrl.isNotEmpty ? s.bannerUrl : profileLogo,
+          'logo': profileLogo,
           'tag': hasStorePromo
               ? 'Promo Diskon'
               : (s.isOpen ? 'Buka Sekarang' : 'Tutup'),

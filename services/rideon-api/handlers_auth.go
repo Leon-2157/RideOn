@@ -702,10 +702,6 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		if closeTime == "" {
 			closeTime = "22:00"
 		}
-		var docVal any = nil
-		if strings.TrimSpace(req.BusinessDocURL) != "" {
-			docVal = strings.TrimSpace(req.BusinessDocURL)
-		}
 		ktpNumber := strings.TrimSpace(req.KTPNumber)
 		var ktpVal any = nil
 		if ktpNumber != "" {
@@ -719,8 +715,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		pinHash, _ := auth.HashPassword(pinPlain)
 		_, err = tx.ExecContext(r.Context(), `
 			INSERT INTO stores (id, user_id, ktp_number, store_name, category, description, address, lat, lng, banner_url, is_open, open_time, close_time, pin_hash)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
-		`, storeID, userID, ktpVal, sName, cat, req.Description, addr, lat, lng, docVal, openTime, closeTime, pinHash)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?)
+		`, storeID, userID, ktpVal, sName, cat, req.Description, addr, lat, lng, openTime, closeTime, pinHash)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Gagal membuat profil toko: " + err.Error()})
 			return
@@ -834,6 +830,9 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 				}
 				writeJSON(w, status, map[string]any{"error": uErr.Error()})
 				return
+			}
+			if body.AvatarURL != nil && strings.TrimSpace(*body.AvatarURL) != "" {
+				_, _ = s.db.ExecContext(r.Context(), `UPDATE stores SET logo_url = ? WHERE user_id = ?`, strings.TrimSpace(*body.AvatarURL), claims.UserID)
 			}
 		}
 	}
