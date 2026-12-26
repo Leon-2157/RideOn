@@ -65,13 +65,17 @@ if ($OldApk -ne "" -and (Test-Path $OldApk) -and $FromBuild -gt 0) {
 
 Write-Host ""
 Write-Host "=== SQL system_settings untuk rideon-vps ===" -ForegroundColor Yellow
-@"
+@'
 INSERT INTO system_settings (`key`, `value`) VALUES
+'@ | Write-Host
+@"
   ('${App}_latest_version',    '$ver'),
   ('${App}_latest_build',      '$build'),
   ('${App}_update_url_arm64',  'https://rideon.my.id/downloads/rideon-$App-arm64.apk'),
   ('${App}_apk_sha256_arm64',  '$sha'),
 $patchInfo
   ('${App}_update_message',    'Pembaruan RideOn $App v$ver tersedia. Klik Update untuk mengunduh versi terbaru.')
-ON DUPLICATE KEY UPDATE `value` = VALUES(`value`);
 "@ | Write-Host
+@'
+ON DUPLICATE KEY UPDATE `value` = VALUES(`value`);
+'@ | Write-Host
