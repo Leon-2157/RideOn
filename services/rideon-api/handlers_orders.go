@@ -248,6 +248,7 @@ type createOrderRequest struct {
 	ExtraStops        int              `json:"extra_stops"`
 	PromoCode         string           `json:"promo_code"`
 	Notes             string           `json:"notes"`
+	IdempotencyKey    string           `json:"idempotency_key"`
 }
 
 func (s *Server) handleOrders(w http.ResponseWriter, r *http.Request) {
@@ -555,8 +556,22 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 			unitPrice := it.UnitPrice
 			if serviceType == "FLEX_FOOD" && it.MenuID != nil && strings.TrimSpace(*it.MenuID) != "" {
 				menuID := strings.TrimSpace(*it.MenuID)
-				var dbPrice int64
-				if pErr := s.db.QueryRowContext(r.Context(), `SELECT price FROM store_menus WHERE id = ? LIMIT 1`, menuID).Scan(&dbPrice); pErr == nil && dbPrice > 0 {
+				var (
+					menuName string
+					dbPrice  int64
+					isAvail  int
+					stock    int
+				)
+				if pErr := s.db.QueryRowContext(r.Context(), `
+					SELECT name, price, is_available, stock FROM store_menus WHERE id = ? LIMIT 1
+				`, menuID).Scan(&menuName, &dbPrice, &isAvail, &stock); pErr == nil {
+					if isAvail == 0 || stock <= 0 || stock < qty {
+						writeJSON(w, http.StatusConflict, map[string]any{
+							"error": fmt.Sprintf("Menu \"%s\" sedang habis atau stok tidak mencukupi (tersisa %d).", menuName, stock),
+							"code":  "OUT_OF_STOCK",
+						})
+						return
+					}
 					if dbPrice > unitPrice {
 						unitPrice = dbPrice
 						req.Items[idx].UnitPrice = dbPrice
@@ -604,8 +619,64 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 	orderCode := fmt.Sprintf("ORD-%s", strings.ToUpper(orderID[:6]))
 
 	var storeIDVal any = nil
+	storeIDStr := ""
 	if req.StoreID != nil && strings.TrimSpace(*req.StoreID) != "" {
-		storeIDVal = strings.TrimSpace(*req.StoreID)
+		storeIDStr = strings.TrimSpace(*req.StoreID)
+		storeIDVal = storeIDStr
+	}
+
+	// Idempotency check #1: explicit Idempotency-Key header or body field.
+	idempKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if idempKey == "" {
+		idempKey = strings.TrimSpace(req.IdempotencyKey)
+	}
+	var idempVal any = nil
+	if idempKey != "" {
+		if len(idempKey) > 128 {
+			idempKey = idempKey[:128]
+		}
+		idempVal = idempKey
+		var existingID, existingCode, existingStatus string
+		if eErr := s.db.QueryRowContext(r.Context(), `
+			SELECT id, order_code, status FROM orders
+			WHERE idempotency_key = ? AND customer_id = ?
+			LIMIT 1
+		`, idempKey, customerID).Scan(&existingID, &existingCode, &existingStatus); eErr == nil && existingID != "" {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"id":          existingID,
+				"order_code":  existingCode,
+				"status":      existingStatus,
+				"idempotent":  true,
+				"total_pay":   totalCustomerPay,
+			})
+			return
+		}
+	}
+
+	// Idempotency check #2: deduplicate identical checkout submitted within 15 seconds.
+	var dupID, dupCode, dupStatus string
+	if dErr := s.db.QueryRowContext(r.Context(), `
+		SELECT id, order_code, status FROM orders
+		WHERE customer_id = ?
+		  AND service_type = ?
+		  AND COALESCE(store_id, '') = ?
+		  AND payment_method = ?
+		  AND total_customer_pay = ?
+		  AND pickup_address = ?
+		  AND dropoff_address = ?
+		  AND status IN ('CREATED', 'WAITING_STORE_CONFIRM', 'SEARCHING_DRIVER')
+		  AND created_at >= DATE_SUB(NOW(), INTERVAL 15 SECOND)
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, customerID, serviceType, storeIDStr, payMethod, totalCustomerPay, req.PickupAddress, req.DropoffAddress).Scan(&dupID, &dupCode, &dupStatus); dErr == nil && dupID != "" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id":          dupID,
+			"order_code":  dupCode,
+			"status":      dupStatus,
+			"idempotent":  true,
+			"total_pay":   totalCustomerPay,
+		})
+		return
 	}
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
@@ -617,16 +688,16 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	_, err = tx.ExecContext(r.Context(), `
 		INSERT INTO orders (
-			id, order_code, service_type, customer_id, store_id, vehicle_type,
+			id, order_code, idempotency_key, service_type, customer_id, store_id, vehicle_type,
 			status, payment_method, payment_status,
 			pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng,
 			distance_km, duration_min, delivery_fee, items_subtotal,
 			talangan_est_amount, discount_amount,
 			platform_commission_driver, platform_commission_store, total_customer_pay,
 			notes, promo_code, offer_expires_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
-		orderID, orderCode, serviceType, customerID, storeIDVal, vehicleType,
+		orderID, orderCode, idempVal, serviceType, customerID, storeIDVal, vehicleType,
 		initialStatus, payMethod, payStatus,
 		req.PickupAddress, req.PickupLat, req.PickupLng, req.DropoffAddress, req.DropoffLat, req.DropoffLng,
 		distanceKm, durationMin, deliveryFee, itemsSubtotal,
@@ -646,7 +717,25 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		}
 		var mVal any = nil
 		if it.MenuID != nil && strings.TrimSpace(*it.MenuID) != "" {
-			mVal = strings.TrimSpace(*it.MenuID)
+			menuID := strings.TrimSpace(*it.MenuID)
+			mVal = menuID
+			if serviceType == "FLEX_FOOD" {
+				res, decErr := tx.ExecContext(r.Context(), `
+					UPDATE store_menus SET stock = stock - ?
+					WHERE id = ? AND is_available = 1 AND stock >= ?
+				`, qty, menuID, qty)
+				if decErr != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to update menu stock: " + decErr.Error()})
+					return
+				}
+				if aff, _ := res.RowsAffected(); aff == 0 {
+					writeJSON(w, http.StatusConflict, map[string]any{
+						"error": fmt.Sprintf("Menu \"%s\" sedang habis atau stok tidak mencukupi.", it.ItemName),
+						"code":  "OUT_OF_STOCK",
+					})
+					return
+				}
+			}
 		}
 		_, err = tx.ExecContext(r.Context(), `
 			INSERT INTO order_items (id, order_id, menu_id, item_name, unit_price, qty, subtotal, notes)

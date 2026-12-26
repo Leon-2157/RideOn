@@ -133,6 +133,8 @@ func ensureSchemaMigrations(db *sql.DB) {
 		`ALTER TABLE users ADD UNIQUE KEY uk_users_phone_role (phone, role)`,
 		`ALTER TABLE users ADD UNIQUE KEY uk_users_google_uid_role (google_uid, role)`,
 		`ALTER TABLE users ADD UNIQUE KEY uk_users_firebase_uid_role (firebase_uid, role)`,
+		`ALTER TABLE orders ADD COLUMN idempotency_key VARCHAR(128) DEFAULT NULL AFTER order_code`,
+		`ALTER TABLE orders ADD UNIQUE KEY uk_orders_idempotency_key (idempotency_key)`,
 	}
 
 	for _, stmt := range alterStmts {

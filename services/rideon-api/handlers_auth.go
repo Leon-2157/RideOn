@@ -111,6 +111,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if (strings.EqualFold(role, "DRIVER") || strings.EqualFold(role, "STORE")) && !strings.EqualFold(status, "ACTIVE") {
+		msg := fmt.Sprintf("Akun Mitra Anda berstatus %s. Hubungi Admin RideOn.", status)
+		if strings.EqualFold(status, "PENDING_APPROVAL") {
+			msg = "Akun Mitra Anda masih menunggu persetujuan Admin. Silakan tunggu verifikasi maksimal 1x24 jam."
+		}
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":  msg,
+			"status": status,
+			"role":   role,
+		})
+		return
+	}
+
 	token, err := auth.GenerateJWT(s.jwtSecret, s.jwtExpiresHours, userID, role, status, email.String, name)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -227,20 +240,25 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 	`, googleUID, email, reqRole).Scan(&userID, &uEmail, &uPhone, &uName, &uRole, &uStat, &uAvt)
 
 	if errors.Is(err, sql.ErrNoRows) {
+		if reqRole == "DRIVER" || reqRole == "STORE" {
+			roleLabel := "Driver"
+			if reqRole == "STORE" {
+				roleLabel = "Toko"
+			}
+			writeJSON(w, http.StatusNotFound, map[string]any{
+				"error": fmt.Sprintf("Akun Mitra %s dengan email ini belum terdaftar. Silakan daftar terlebih dahulu dan lengkapi data serta dokumen.", roleLabel),
+				"code":  "PARTNER_NOT_REGISTERED",
+				"role":  reqRole,
+			})
+			return
+		}
 		userID = newUUIDv4()
 		uName = strings.TrimSpace(req.Name)
 		if uName == "" {
 			uName = strings.Split(email, "@")[0]
 		}
-		uRole = strings.ToUpper(strings.TrimSpace(req.Role))
-		if uRole != "DRIVER" && uRole != "STORE" {
-			uRole = "CUSTOMER"
-		}
-		if uRole == "CUSTOMER" {
-			uStat = "ACTIVE"
-		} else {
-			uStat = "PENDING_APPROVAL"
-		}
+		uRole = "CUSTOMER"
+		uStat = "ACTIVE"
 		var gVal any = nil
 		if googleUID != "" {
 			gVal = googleUID
@@ -257,60 +275,18 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": iErr.Error()})
 			return
 		}
-		if uRole == "CUSTOMER" {
-			_, _ = s.db.ExecContext(r.Context(), `
-				INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'CUSTOMER', ?, 0)
-			`, newUUIDv4(), userID)
-			payloadBytes, _ := json.Marshal(map[string]any{
-				"name":   uName,
-				"email":  email,
-				"source": "google",
-			})
-			_, _ = s.db.ExecContext(r.Context(), `
-				INSERT INTO registrations (id, user_id, applicant_role, status, payload_json, reviewed_at)
-				VALUES (?, ?, 'CUSTOMER', 'APPROVED', ?, NOW())
-			`, newUUIDv4(), userID, string(payloadBytes))
-		} else if uRole == "STORE" {
-			storeID := newUUIDv4()
-			sName := "Toko " + uName
-			pinHash, _ := auth.HashPassword("123456")
-			_, _ = s.db.ExecContext(r.Context(), `
-				INSERT INTO stores (id, user_id, store_name, category, description, address, lat, lng, is_open, open_time, close_time, pin_hash)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
-			`, storeID, userID, sName, "Kuliner", "", "Belum diatur", 5.2041, 97.0638, "08:00", "22:00", pinHash)
-			_, _ = s.db.ExecContext(r.Context(), `
-				INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'STORE', ?, 0)
-			`, newUUIDv4(), storeID)
-			payloadBytes, _ := json.Marshal(map[string]any{
-				"store_name": sName,
-				"name":       uName,
-				"email":      email,
-				"source":     "google",
-			})
-			_, _ = s.db.ExecContext(r.Context(), `
-				INSERT INTO registrations (id, user_id, applicant_role, status, payload_json)
-				VALUES (?, ?, 'STORE', 'PENDING', ?)
-			`, newUUIDv4(), userID, string(payloadBytes))
-		} else if uRole == "DRIVER" {
-			driverID := newUUIDv4()
-			vPlate := "BL " + strings.ToUpper(driverID[:4]) + " N"
-			_, _ = s.db.ExecContext(r.Context(), `
-				INSERT INTO drivers (id, user_id, vehicle_type, vehicle_brand, vehicle_plate, is_online, cash_float_amount, last_lat, last_lng)
-				VALUES (?, ?, 'MOTOR', 'Honda Beat', ?, 0, 100000, 5.2039, 97.0642)
-			`, driverID, userID, vPlate)
-			_, _ = s.db.ExecContext(r.Context(), `
-				INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'DRIVER', ?, 0)
-			`, newUUIDv4(), driverID)
-			payloadBytes, _ := json.Marshal(map[string]any{
-				"name":   uName,
-				"email":  email,
-				"source": "google",
-			})
-			_, _ = s.db.ExecContext(r.Context(), `
-				INSERT INTO registrations (id, user_id, applicant_role, status, payload_json)
-				VALUES (?, ?, 'DRIVER', 'PENDING', ?)
-			`, newUUIDv4(), userID, string(payloadBytes))
-		}
+		_, _ = s.db.ExecContext(r.Context(), `
+			INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'CUSTOMER', ?, 0)
+		`, newUUIDv4(), userID)
+		payloadBytes, _ := json.Marshal(map[string]any{
+			"name":   uName,
+			"email":  email,
+			"source": "google",
+		})
+		_, _ = s.db.ExecContext(r.Context(), `
+			INSERT INTO registrations (id, user_id, applicant_role, status, payload_json, reviewed_at)
+			VALUES (?, ?, 'CUSTOMER', 'APPROVED', ?, NOW())
+		`, newUUIDv4(), userID, string(payloadBytes))
 		uEmail = sql.NullString{String: email, Valid: email != ""}
 		uAvt = sql.NullString{String: req.AvatarURL, Valid: req.AvatarURL != ""}
 	} else if err != nil {
@@ -319,6 +295,18 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.EqualFold(uRole, "ADMIN") && idToken == "" {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: ADMIN login requires verified Google ID token"})
+		return
+	}
+	if (strings.EqualFold(uRole, "DRIVER") || strings.EqualFold(uRole, "STORE")) && !strings.EqualFold(uStat, "ACTIVE") {
+		msg := fmt.Sprintf("Akun Mitra Anda berstatus %s. Hubungi Admin RideOn.", uStat)
+		if strings.EqualFold(uStat, "PENDING_APPROVAL") {
+			msg = "Akun Mitra Anda masih menunggu persetujuan Admin. Silakan tunggu verifikasi maksimal 1x24 jam."
+		}
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":  msg,
+			"status": uStat,
+			"role":   uRole,
+		})
 		return
 	}
 
@@ -696,12 +684,17 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		payloadBytes, _ := json.Marshal(map[string]any{
-			"vehicle_type":  vType,
-			"vehicle_brand": vBrand,
-			"vehicle_plate": vPlate,
-			"ktp_number":    req.KTPNumber,
-			"sim_number":    req.SIMNumber,
-			"area":          "Lhokseumawe & Aceh Utara",
+			"vehicle_type":   vType,
+			"vehicle_brand":  vBrand,
+			"vehicle_plate":  vPlate,
+			"ktp_number":     req.KTPNumber,
+			"sim_number":     req.SIMNumber,
+			"ktp_photo_url":  strings.TrimSpace(req.KTPPhotoURL),
+			"sim_photo_url":  strings.TrimSpace(req.SIMPhotoURL),
+			"stnk_photo_url": strings.TrimSpace(req.STNKPhotoURL),
+			"lat":            lat,
+			"lng":            lng,
+			"area":           "Lhokseumawe & Aceh Utara",
 		})
 		_, err = tx.ExecContext(r.Context(), `
 			INSERT INTO registrations (id, user_id, applicant_role, status, payload_json)
@@ -772,13 +765,14 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		payloadBytes, _ := json.Marshal(map[string]any{
-			"store_name": sName,
-			"category":   cat,
-			"address":    addr,
-			"lat":        lat,
-			"lng":        lng,
-			"ktp_number": ktpNumber,
-			"open_time":  openTime,
+			"store_name":       sName,
+			"category":         cat,
+			"description":      strings.TrimSpace(req.Description),
+			"address":          addr,
+			"lat":              lat,
+			"lng":              lng,
+			"ktp_number":       ktpNumber,
+			"open_time":        openTime,
 			"close_time":       closeTime,
 			"business_doc_url": strings.TrimSpace(req.BusinessDocURL),
 			"area":             addr,
@@ -806,7 +800,10 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}(email, req.Password, name)
 	}
 
-	token, _ := auth.GenerateJWT(s.jwtSecret, s.jwtExpiresHours, userID, role, userStatus, email, name)
+	token := ""
+	if strings.EqualFold(userStatus, "ACTIVE") {
+		token, _ = auth.GenerateJWT(s.jwtSecret, s.jwtExpiresHours, userID, role, userStatus, email, name)
+	}
 	profile := s.buildUserProfile(r.Context(), userID, email, phone, name, role, userStatus, "")
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"token": token,
@@ -1068,6 +1065,7 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		Channel     string `json:"channel"`
 		Code        string `json:"code"`
 		NewPassword string `json:"new_password"`
+		Role        string `json:"role"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -1138,10 +1136,17 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var userID string
-	if channel == "EMAIL" {
-		err = s.db.QueryRowContext(r.Context(), `SELECT id FROM users WHERE email = ? LIMIT 1`, target).Scan(&userID)
+	reqRole := strings.ToUpper(strings.TrimSpace(body.Role))
+	if reqRole == "CUSTOMER" || reqRole == "DRIVER" || reqRole == "STORE" {
+		if channel == "EMAIL" {
+			err = s.db.QueryRowContext(r.Context(), `SELECT id FROM users WHERE email = ? AND role = ? LIMIT 1`, target, reqRole).Scan(&userID)
+		} else {
+			err = s.db.QueryRowContext(r.Context(), `SELECT id FROM users WHERE phone = ? AND role = ? LIMIT 1`, target, reqRole).Scan(&userID)
+		}
+	} else if channel == "EMAIL" {
+		err = s.db.QueryRowContext(r.Context(), `SELECT id FROM users WHERE email = ? ORDER BY FIELD(role, 'CUSTOMER', 'STORE', 'DRIVER', 'ADMIN', 'OWNER') LIMIT 1`, target).Scan(&userID)
 	} else {
-		err = s.db.QueryRowContext(r.Context(), `SELECT id FROM users WHERE phone = ? LIMIT 1`, target).Scan(&userID)
+		err = s.db.QueryRowContext(r.Context(), `SELECT id FROM users WHERE phone = ? ORDER BY FIELD(role, 'CUSTOMER', 'STORE', 'DRIVER', 'ADMIN', 'OWNER') LIMIT 1`, target).Scan(&userID)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Akun tidak ditemukan"})
