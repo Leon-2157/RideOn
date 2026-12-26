@@ -33,7 +33,7 @@ try {
   if ($UseShorebird) {
     $sb = "$env:USERPROFILE\.shorebird\bin\shorebird.bat"
     if (Get-Command shorebird -ErrorAction SilentlyContinue) { $sb = "shorebird" }
-    & $sb release android --artifact=apk -- --split-per-abi --target-platform android-arm64
+    "y" | & $sb release android --artifact=apk --target-platform=android-arm64 -- --android-skip-build-dependency-validation
     if (-not $?) { throw "shorebird release gagal" }
   } else {
     flutter build apk --release --split-per-abi --target-platform android-arm64
@@ -43,7 +43,11 @@ try {
   Pop-Location
 }
 
-$builtApk = Join-Path $appDir "build\app\outputs\flutter-apk\app-arm64-v8a-release.apk"
+$builtApk = if ($UseShorebird) {
+  Join-Path $appDir "build\app\outputs\flutter-apk\app-release.apk"
+} else {
+  Join-Path $appDir "build\app\outputs\flutter-apk\app-arm64-v8a-release.apk"
+}
 $destApk = Join-Path $downloadsDir "rideon-$App-arm64.apk"
 Copy-Item -Force $builtApk $destApk
 
