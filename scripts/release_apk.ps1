@@ -4,7 +4,8 @@ param(
   [string]$App,
 
   [string]$OldApk = "",
-  [int]$FromBuild = 0
+  [int]$FromBuild = 0,
+  [switch]$UseShorebird
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,11 +27,18 @@ if ($pubspec -match 'version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)') {
   throw "Tidak bisa membaca versi dari $appDir\pubspec.yaml"
 }
 
-Write-Host "=== Building $App v$ver+$build (Split ABI arm64-v8a) ===" -ForegroundColor Cyan
+Write-Host "=== Building $App v$ver+$build (Split ABI arm64-v8a$(if ($UseShorebird) { ' + Shorebird' })) ===" -ForegroundColor Cyan
 Push-Location $appDir
 try {
-  flutter build apk --release --split-per-abi --target-platform android-arm64
-  if (-not $?) { throw "flutter build apk gagal" }
+  if ($UseShorebird) {
+    $sb = "$env:USERPROFILE\.shorebird\bin\shorebird.bat"
+    if (Get-Command shorebird -ErrorAction SilentlyContinue) { $sb = "shorebird" }
+    & $sb release android --artifact=apk -- --split-per-abi --target-platform android-arm64
+    if (-not $?) { throw "shorebird release gagal" }
+  } else {
+    flutter build apk --release --split-per-abi --target-platform android-arm64
+    if (-not $?) { throw "flutter build apk gagal" }
+  }
 } finally {
   Pop-Location
 }
