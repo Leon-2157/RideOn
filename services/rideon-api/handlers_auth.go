@@ -21,6 +21,7 @@ type loginRequest struct {
 	Email      string `json:"email"`
 	Phone      string `json:"phone"`
 	Password   string `json:"password"`
+	Role       string `json:"role"`
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -46,30 +47,67 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var (
-		userID       string
-		email        sql.NullString
-		phone        sql.NullString
-		passwordHash sql.NullString
-		name         string
-		role         string
-		status       string
-		avatarURL    sql.NullString
+		userID    string
+		email     sql.NullString
+		phone     sql.NullString
+		name      string
+		role      string
+		status    string
+		avatarURL sql.NullString
 	)
 
-	query := `SELECT id, email, phone, password_hash, name, role, status, avatar_url FROM users WHERE email = ? OR phone = ? LIMIT 1`
+	reqRole := strings.ToUpper(strings.TrimSpace(req.Role))
 	normPhone := normalizePhone(ident)
 	if normPhone == "" {
 		normPhone = ident
 	}
-	err := s.db.QueryRowContext(r.Context(), query, ident, normPhone).Scan(
-		&userID, &email, &phone, &passwordHash, &name, &role, &status, &avatarURL,
+	var (
+		rows *sql.Rows
+		err  error
 	)
-	if errors.Is(err, sql.ErrNoRows) || !passwordHash.Valid || !auth.CheckPassword(passwordHash.String, req.Password) {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Email/Nomor WA atau kata sandi salah"})
-		return
+	if reqRole == "ADMIN" || reqRole == "OWNER" {
+		rows, err = s.db.QueryContext(r.Context(), `
+			SELECT id, email, phone, password_hash, name, role, status, avatar_url
+			FROM users WHERE (email = ? OR phone = ?) AND role IN ('ADMIN', 'OWNER')
+			LIMIT 5
+		`, ident, normPhone)
+	} else if reqRole == "CUSTOMER" || reqRole == "DRIVER" || reqRole == "STORE" {
+		rows, err = s.db.QueryContext(r.Context(), `
+			SELECT id, email, phone, password_hash, name, role, status, avatar_url
+			FROM users WHERE (email = ? OR phone = ?) AND role = ?
+			LIMIT 5
+		`, ident, normPhone, reqRole)
+	} else {
+		rows, err = s.db.QueryContext(r.Context(), `
+			SELECT id, email, phone, password_hash, name, role, status, avatar_url
+			FROM users WHERE email = ? OR phone = ?
+			ORDER BY FIELD(role, 'CUSTOMER', 'STORE', 'DRIVER', 'ADMIN', 'OWNER')
+			LIMIT 10
+		`, ident, normPhone)
 	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+
+	matched := false
+	for rows.Next() {
+		var (
+			cID, cName, cRole, cStatus         string
+			cEmail, cPhone, cPassHash, cAvatar sql.NullString
+		)
+		if scanErr := rows.Scan(&cID, &cEmail, &cPhone, &cPassHash, &cName, &cRole, &cStatus, &cAvatar); scanErr != nil {
+			continue
+		}
+		if cPassHash.Valid && auth.CheckPassword(cPassHash.String, req.Password) {
+			userID, email, phone, name, role, status, avatarURL = cID, cEmail, cPhone, cName, cRole, cStatus, cAvatar
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Email/Nomor WA atau kata sandi salah"})
 		return
 	}
 
@@ -176,12 +214,17 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 		uStat  string
 		uAvt   sql.NullString
 	)
+	reqRole := strings.ToUpper(strings.TrimSpace(req.Role))
+	if reqRole != "DRIVER" && reqRole != "STORE" && reqRole != "ADMIN" && reqRole != "OWNER" {
+		reqRole = "CUSTOMER"
+	}
 	err := s.db.QueryRowContext(r.Context(), `
 		SELECT id, email, phone, name, role, status, avatar_url
 		FROM users
-		WHERE (google_uid IS NOT NULL AND google_uid = ?) OR (email IS NOT NULL AND email = ?)
+		WHERE ((google_uid IS NOT NULL AND google_uid = ?) OR (email IS NOT NULL AND email = ?))
+		  AND role = ?
 		LIMIT 1
-	`, googleUID, email).Scan(&userID, &uEmail, &uPhone, &uName, &uRole, &uStat, &uAvt)
+	`, googleUID, email, reqRole).Scan(&userID, &uEmail, &uPhone, &uName, &uRole, &uStat, &uAvt)
 
 	if errors.Is(err, sql.ErrNoRows) {
 		userID = newUUIDv4()
@@ -590,7 +633,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 	`, userID, eVal, pVal, passHash, "fb-"+userID[:12], name, role, userStatus)
 	if err != nil {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "Email atau Nomor WA sudah terdaftar: " + err.Error()})
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Email atau Nomor WA sudah terdaftar untuk peran " + role + "."})
 		return
 	}
 

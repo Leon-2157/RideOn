@@ -125,12 +125,20 @@ func ensureSchemaMigrations(db *sql.DB) {
 			KEY idx_audit_logs_entity (entity_type, entity_id),
 			KEY idx_audit_logs_actor_created (actor_user_id, created_at)
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`ALTER TABLE users DROP INDEX uk_users_email`,
+		`ALTER TABLE users DROP INDEX uk_users_phone`,
+		`ALTER TABLE users DROP INDEX uk_users_google_uid`,
+		`ALTER TABLE users DROP INDEX uk_users_firebase_uid`,
+		`ALTER TABLE users ADD UNIQUE KEY uk_users_email_role (email, role)`,
+		`ALTER TABLE users ADD UNIQUE KEY uk_users_phone_role (phone, role)`,
+		`ALTER TABLE users ADD UNIQUE KEY uk_users_google_uid_role (google_uid, role)`,
+		`ALTER TABLE users ADD UNIQUE KEY uk_users_firebase_uid_role (firebase_uid, role)`,
 	}
 
 	for _, stmt := range alterStmts {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			msg := strings.ToLower(err.Error())
-			if !strings.Contains(msg, "duplicate column") && !strings.Contains(msg, "duplicate key name") && !strings.Contains(msg, "1060") && !strings.Contains(msg, "1061") {
+			if !strings.Contains(msg, "duplicate column") && !strings.Contains(msg, "duplicate key name") && !strings.Contains(msg, "can't drop") && !strings.Contains(msg, "1060") && !strings.Contains(msg, "1061") && !strings.Contains(msg, "1091") {
 				log.Printf("[RIDEON-API] schema migration warning: %v", err)
 			}
 		}

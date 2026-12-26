@@ -322,7 +322,7 @@ class DriverApiService {
     final data = await _requestJson(
       'POST',
       '/v1/auth/login',
-      body: {'identifier': identifier, 'password': password},
+      body: {'identifier': identifier, 'password': password, 'role': 'DRIVER'},
     );
     final token = (data['token'] ?? '').toString();
     final userMap = data['user'] as Map<String, dynamic>? ?? {};

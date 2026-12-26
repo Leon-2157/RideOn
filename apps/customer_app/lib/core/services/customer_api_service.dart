@@ -284,7 +284,7 @@ class CustomerApiService {
     final data = await _requestJson(
       'POST',
       '/v1/auth/login',
-      body: {'identifier': identifier, 'password': password},
+      body: {'identifier': identifier, 'password': password, 'role': 'CUSTOMER'},
     );
     final token = (data['token'] ?? '').toString();
     final user = CustomerUser.fromJson(

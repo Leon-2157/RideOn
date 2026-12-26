@@ -168,7 +168,7 @@ class TokoApiService {
       (base, headers) => _client.post(
         Uri.parse('$base/v1/auth/login'),
         headers: headers,
-        body: jsonEncode({'identifier': identifier, 'password': password}),
+        body: jsonEncode({'identifier': identifier, 'password': password, 'role': 'STORE'}),
       ),
     );
     final data = _decodeOrThrow(res);
