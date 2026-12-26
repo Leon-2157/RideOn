@@ -49,20 +49,15 @@ $builtApk = if ($UseShorebird) {
   Join-Path $appDir "build\app\outputs\flutter-apk\app-arm64-v8a-release.apk"
 }
 $destApk = Join-Path $downloadsDir "rideon-$App-arm64.apk"
-Copy-Item -Force $builtApk $destApk
-
-$sha = (Get-FileHash -Algorithm SHA256 $destApk).Hash.ToLower()
-$sizeMb = [math]::Round((Get-Item $destApk).Length / 1MB, 2)
-Write-Host "OK: $destApk ($sizeMb MB, SHA-256: $sha)" -ForegroundColor Green
 
 $patchInfo = ""
 if ($OldApk -ne "" -and (Test-Path $OldApk) -and $FromBuild -gt 0) {
   $patchName = "rideon-$App-$FromBuild-to-$build-arm64.patch"
   $patchPath = Join-Path $downloadsDir $patchName
   Write-Host "=== Generating delta patch $FromBuild -> $build ===" -ForegroundColor Cyan
-  node d:\RideOn\scripts\generate_apk_patch.mjs $OldApk $destApk $patchPath
+  node d:\RideOn\scripts\generate_apk_patch.mjs $OldApk $builtApk $patchPath
   if (-not $?) { throw "generate_apk_patch.mjs gagal" }
-  node d:\RideOn\scripts\generate_apk_patch.mjs --verify $OldApk $patchPath $destApk
+  node d:\RideOn\scripts\generate_apk_patch.mjs --verify $OldApk $patchPath $builtApk
   if (-not $?) { throw "Verifikasi delta patch gagal" }
 
   $patchSize = (Get-Item $patchPath).Length
@@ -74,6 +69,11 @@ if ($OldApk -ne "" -and (Test-Path $OldApk) -and $FromBuild -gt 0) {
   ('${App}_patch_size_arm64', '$patchSize'),
 "@
 }
+
+Copy-Item -Force $builtApk $destApk
+$sha = (Get-FileHash -Algorithm SHA256 $destApk).Hash.ToLower()
+$sizeMb = [math]::Round((Get-Item $destApk).Length / 1MB, 2)
+Write-Host "OK: $destApk ($sizeMb MB, SHA-256: $sha)" -ForegroundColor Green
 
 Write-Host ""
 Write-Host "=== SQL system_settings untuk rideon-vps ===" -ForegroundColor Yellow

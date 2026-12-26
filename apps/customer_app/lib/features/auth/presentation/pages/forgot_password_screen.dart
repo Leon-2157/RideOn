@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/customer_api_service.dart';
 import '../../data/auth_service.dart';
 import '../../data/wa_gateway_service.dart';
 import '../modules/forgot_password/forgot_password_dialogs.dart';
@@ -50,6 +50,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   String? _errorMessage;
 
   String _normalizedPhone = '';
+  String _resetChannel = 'WHATSAPP';
+  String _verifiedEmailOtp = '';
   String? _matchedUserEmail;
   int _resendCountdown = 60;
   Timer? _countdownTimer;
@@ -131,27 +133,31 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         return;
       }
 
+      final emailLower = text.toLowerCase();
       try {
-        await _authService.auth
-            .sendPasswordResetEmail(email: text.toLowerCase());
+        await CustomerApiService().sendOtp(
+          target: emailLower,
+          channel: 'EMAIL',
+          purpose: 'reset_password',
+        );
         if (!mounted) return;
-        setState(() => _isLoading = false);
-        showForgotEmailSentDialog(context, text.toLowerCase());
-      } on FirebaseAuthException catch (e) {
-        if (!mounted) return;
+        for (var c in _otpControllers) {
+          c.clear();
+        }
         setState(() {
           _isLoading = false;
-          if (e.code == 'user-not-found') {
-            _errorMessage = 'Alamat email ini belum terdaftar di RideOn.';
-          } else {
-            _errorMessage = e.message ?? 'Gagal mengirim email reset kata sandi.';
-          }
+          _resetChannel = 'EMAIL';
+          _normalizedPhone = emailLower;
+          _currentStep = ForgotPasswordStep.verifyOtp;
+          _hasOtpError = false;
+          _errorMessage = null;
         });
+        _startCountdown();
       } catch (e) {
         if (!mounted) return;
         setState(() {
           _isLoading = false;
-          _errorMessage = 'Gagal mengirim email: $e';
+          _errorMessage = 'Gagal mengirim OTP ke email: $e';
         });
       }
     } else {
@@ -186,6 +192,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
         setState(() {
           _isLoading = false;
+          _resetChannel = 'WHATSAPP';
           _normalizedPhone = normalized;
           _currentStep = ForgotPasswordStep.verifyOtp;
           _hasOtpError = false;
@@ -220,16 +227,27 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     });
 
     try {
-      final isValid = await _waGatewayService.verifyOtp(_normalizedPhone, otp);
+      final isValid = _resetChannel == 'EMAIL'
+          ? await CustomerApiService().verifyOtp(
+              target: _normalizedPhone,
+              channel: 'EMAIL',
+              code: otp,
+            )
+          : await _waGatewayService.verifyOtp(_normalizedPhone, otp);
       if (!mounted) return;
 
       if (!isValid) {
         setState(() {
           _isLoading = false;
           _hasOtpError = true;
-          _errorMessage = 'Kode OTP WhatsApp tidak valid atau telah kedaluwarsa.';
+          _errorMessage = _resetChannel == 'EMAIL'
+              ? 'Kode OTP Email tidak valid atau telah kedaluwarsa.'
+              : 'Kode OTP WhatsApp tidak valid atau telah kedaluwarsa.';
         });
         return;
+      }
+      if (_resetChannel == 'EMAIL') {
+        _verifiedEmailOtp = otp;
       }
 
       setState(() {
@@ -275,6 +293,28 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     });
 
     try {
+      if (_resetChannel == 'EMAIL') {
+        final ok = await CustomerApiService().resetPassword(
+          target: _normalizedPhone,
+          channel: 'EMAIL',
+          code: _verifiedEmailOtp,
+          newPassword: p1,
+          role: 'CUSTOMER',
+        );
+        if (!mounted) return;
+        if (ok) {
+          setState(() => _isLoading = false);
+          showForgotSuccessDialog(context);
+          return;
+        }
+        setState(() {
+          _isLoading = false;
+          _hasPasswordError = true;
+          _errorMessage = 'Gagal memperbarui kata sandi.';
+        });
+        return;
+      }
+
       final result = await _waGatewayService.resetPassword(
         phoneNumber: _normalizedPhone,
         newPassword: p1,
