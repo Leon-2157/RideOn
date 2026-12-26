@@ -501,9 +501,9 @@
   let downloadTimer = null;
 
   const apkDownloadMap = {
-    'RideOn Customer': '/downloads/rideon-customer.apk',
-    'RideOn Driver': '/downloads/rideon-driver.apk',
-    'RideOn Toko': '/downloads/rideon-toko.apk'
+    'RideOn Customer': '/downloads/rideon-customer-arm64.apk',
+    'RideOn Driver': '/downloads/rideon-driver-arm64.apk',
+    'RideOn Toko': '/downloads/rideon-toko-arm64.apk'
   };
 
   function triggerRealApkDownload(url, filename) {
@@ -520,7 +520,7 @@
     if (!downloadModal) return;
     if (downloadTimer) window.clearInterval(downloadTimer);
 
-    const downloadUrl = apkDownloadMap[app] || '/downloads/rideon-customer.apk';
+    const downloadUrl = apkDownloadMap[app] || '/downloads/rideon-customer-arm64.apk';
     const filename = downloadUrl.split('/').pop() || 'rideon.apk';
 
     downloadModalVersion.textContent = `${version} · Android APK`;
@@ -561,8 +561,8 @@
   document.querySelectorAll('.js-download-apk').forEach((btn) => {
     btn.addEventListener('click', () => {
       const app = btn.getAttribute('data-app') || 'RideOn';
-      const version = btn.getAttribute('data-version') || 'v1.0.0';
-      const size = btn.getAttribute('data-size') || '99.5 MB';
+      const version = btn.getAttribute('data-version') || 'v1.0.5';
+      const size = btn.getAttribute('data-size') || '62.7 MB';
       openDownloadModal(app, version, size);
     });
   });
