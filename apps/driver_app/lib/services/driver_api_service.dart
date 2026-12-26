@@ -803,7 +803,16 @@ class DriverApiService {
         .toString();
   }
 
-  Future<Map<String, dynamic>> getAppVersion({String app = 'driver'}) async {
-    return _requestJson('GET', '/v1/app-version?app=$app');
+  Future<Map<String, dynamic>> getAppVersion({
+    String app = 'driver',
+    int? build,
+    String? abi,
+  }) async {
+    final params = <String>['app=$app'];
+    if (build != null && build > 0) params.add('build=$build');
+    if (abi != null && abi.isNotEmpty) {
+      params.add('abi=${Uri.encodeQueryComponent(abi)}');
+    }
+    return _requestJson('GET', '/v1/app-version?${params.join('&')}');
   }
 }

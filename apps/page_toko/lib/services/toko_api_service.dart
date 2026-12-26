@@ -784,10 +784,19 @@ class TokoApiService {
   }
 
   /// Fetches the latest app version configuration from `/v1/app-version`.
-  Future<Map<String, dynamic>> getAppVersion({String app = 'toko'}) async {
+  Future<Map<String, dynamic>> getAppVersion({
+    String app = 'toko',
+    int? build,
+    String? abi,
+  }) async {
+    final params = <String>['app=$app'];
+    if (build != null && build > 0) params.add('build=$build');
+    if (abi != null && abi.isNotEmpty) {
+      params.add('abi=${Uri.encodeQueryComponent(abi)}');
+    }
     final res = await _requestWithFallback(
       (base, headers) => _client.get(
-        Uri.parse('$base/v1/app-version?app=$app'),
+        Uri.parse('$base/v1/app-version?${params.join('&')}'),
         headers: headers,
       ),
     );

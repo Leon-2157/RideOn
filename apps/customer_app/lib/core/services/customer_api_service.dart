@@ -536,7 +536,16 @@ class CustomerApiService {
   }
 
   /// Fetches the latest app version configuration from `/v1/app-version`.
-  Future<Map<String, dynamic>> getAppVersion({String app = 'customer'}) async {
-    return _requestJson('GET', '/v1/app-version?app=$app');
+  Future<Map<String, dynamic>> getAppVersion({
+    String app = 'customer',
+    int? build,
+    String? abi,
+  }) async {
+    final params = <String>['app=$app'];
+    if (build != null && build > 0) params.add('build=$build');
+    if (abi != null && abi.isNotEmpty) {
+      params.add('abi=${Uri.encodeQueryComponent(abi)}');
+    }
+    return _requestJson('GET', '/v1/app-version?${params.join('&')}');
   }
 }

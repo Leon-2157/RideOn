@@ -28,6 +28,38 @@ class MainActivity : FlutterActivity() {
                         val dir = File(cacheDir, "updates").apply { mkdirs() }
                         result.success(File(dir, "rideon-update.apk").absolutePath)
                     }
+                    "getUpdatePatchPath" -> {
+                        val dir = File(cacheDir, "updates").apply { mkdirs() }
+                        result.success(File(dir, "rideon-update.patch").absolutePath)
+                    }
+                    "getDeviceAbi" -> {
+                        result.success(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
+                    }
+                    "applyDeltaPatch" -> {
+                        val patchPath = call.argument<String>("patchPath")
+                        val outputPath = call.argument<String>("outputPath")
+                        val expectedSha256 = call.argument<String>("expectedSha256")
+                        if (patchPath.isNullOrBlank() || outputPath.isNullOrBlank()) {
+                            result.error("INVALID_ARGS", "patchPath/outputPath is empty", null)
+                            return@setMethodCallHandler
+                        }
+                        val oldApkPath = applicationInfo.sourceDir
+                        Thread {
+                            try {
+                                val ok = ApkDeltaPatcher.apply(
+                                    oldApkPath = oldApkPath,
+                                    patchPath = patchPath,
+                                    outputApkPath = outputPath,
+                                    expectedSha256Hex = expectedSha256,
+                                )
+                                runOnUiThread { result.success(ok) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("PATCH_FAILED", e.message, null)
+                                }
+                            }
+                        }.start()
+                    }
                     "installApk" -> {
                         val path = call.argument<String>("path")
                         if (path.isNullOrBlank()) {

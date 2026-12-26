@@ -56,12 +56,27 @@ class AppUpdateService {
         // Fallback to build 1 if platform channel is unavailable (e.g. tests).
       }
 
-      final data = await api.getAppVersion(app: 'driver');
+      String? abi;
+      if (Platform.isAndroid) {
+        try {
+          abi = await _updaterChannel.invokeMethod<String>('getDeviceAbi');
+        } catch (_) {}
+      }
+
+      final data = await api.getAppVersion(
+        app: 'driver',
+        build: currentBuild,
+        abi: abi,
+      );
 
       final minBuild = _asInt(data['min_build'], 1);
       final latestBuild = _asInt(data['latest_build'], minBuild);
       final latestVersion = (data['latest_version'] ?? '1.0.0').toString();
       final updateUrl = (data['update_url'] ?? '').toString().trim();
+      final patchUrl = (data['patch_url'] ?? '').toString().trim();
+      final patchFromBuild = _asInt(data['patch_from_build'], 0);
+      final patchSize = _asInt(data['patch_size'], 0);
+      final targetSha256 = (data['target_sha256'] ?? '').toString().trim();
       final message = (data['message'] ??
               'Pembaruan aplikasi RideOn Driver tersedia untuk pengalaman yang lebih baik.')
           .toString()
@@ -80,8 +95,13 @@ class AppUpdateService {
         builder: (dialogContext) => _AppUpdateDialog(
           latestVersion: latestVersion,
           latestBuild: latestBuild,
+          currentBuild: currentBuild,
           message: message,
           updateUrl: updateUrl,
+          patchUrl: patchUrl,
+          patchFromBuild: patchFromBuild,
+          patchSize: patchSize,
+          targetSha256: targetSha256,
           isForceUpdate: isForceUpdate,
           updaterChannel: _updaterChannel,
         ),
@@ -107,16 +127,26 @@ class AppUpdateService {
 class _AppUpdateDialog extends StatefulWidget {
   final String latestVersion;
   final int latestBuild;
+  final int currentBuild;
   final String message;
   final String updateUrl;
+  final String patchUrl;
+  final int patchFromBuild;
+  final int patchSize;
+  final String targetSha256;
   final bool isForceUpdate;
   final MethodChannel updaterChannel;
 
   const _AppUpdateDialog({
     required this.latestVersion,
     required this.latestBuild,
+    required this.currentBuild,
     required this.message,
     required this.updateUrl,
+    this.patchUrl = '',
+    this.patchFromBuild = 0,
+    this.patchSize = 0,
+    this.targetSha256 = '',
     required this.isForceUpdate,
     required this.updaterChannel,
   });
@@ -185,6 +215,22 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
         apkFile.deleteSync();
       }
 
+      final canTryPatch = widget.patchUrl.isNotEmpty &&
+          (widget.patchFromBuild <= 0 ||
+              widget.currentBuild == widget.patchFromBuild);
+      if (canTryPatch) {
+        final patchUri = Uri.tryParse(widget.patchUrl);
+        if (patchUri != null) {
+          final patched = await _tryDeltaPatch(patchUri, apkFile);
+          if (patched) return;
+          if (!mounted) return;
+          setState(() {
+            _progress = 0;
+            _statusText = 'Mengunduh APK penuh...';
+          });
+        }
+      }
+
       final client = http.Client();
       _httpClient = client;
       final request = http.Request('GET', uri);
@@ -245,6 +291,102 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
         _errorText = 'Gagal mengunduh pembaruan: $e';
         _statusText = null;
       });
+    }
+  }
+
+  Future<bool> _tryDeltaPatch(Uri patchUri, File apkFile) async {
+    IOSink? sink;
+    File? patchFile;
+    try {
+      final patchPath = await widget.updaterChannel.invokeMethod<String>(
+        'getUpdatePatchPath',
+      );
+      if (patchPath == null || patchPath.isEmpty) return false;
+      patchFile = File(patchPath);
+      if (!patchFile.parent.existsSync()) {
+        patchFile.parent.createSync(recursive: true);
+      }
+      if (patchFile.existsSync()) patchFile.deleteSync();
+
+      final client = http.Client();
+      _httpClient = client;
+      final response = await client.send(http.Request('GET', patchUri));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        client.close();
+        _httpClient = null;
+        return false;
+      }
+
+      final totalBytes = response.contentLength ?? widget.patchSize;
+      int receivedBytes = 0;
+      sink = patchFile.openWrite();
+      await for (final chunk in response.stream) {
+        sink.add(chunk);
+        receivedBytes += chunk.length;
+        if (!mounted) {
+          await sink.close();
+          return false;
+        }
+        if (totalBytes > 0) {
+          final pct = (receivedBytes / totalBytes).clamp(0.0, 1.0);
+          final recvMb = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
+          final totalMb = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
+          setState(() {
+            _progress = pct;
+            _statusText =
+                'Mengunduh patch hemat... ${(pct * 100).round()}% ($recvMb / $totalMb MB)';
+          });
+        } else {
+          final recvMb = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
+          setState(() {
+            _progress = null;
+            _statusText = 'Mengunduh patch hemat... $recvMb MB';
+          });
+        }
+      }
+
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      client.close();
+      _httpClient = null;
+
+      if (!mounted) return false;
+      setState(() {
+        _progress = null;
+        _statusText = 'Menerapkan patch pembaruan...';
+      });
+
+      final ok = await widget.updaterChannel.invokeMethod<bool>(
+        'applyDeltaPatch',
+        {
+          'patchPath': patchFile.path,
+          'outputPath': apkFile.path,
+          if (widget.targetSha256.isNotEmpty)
+            'expectedSha256': widget.targetSha256,
+        },
+      );
+      if (patchFile.existsSync()) patchFile.deleteSync();
+      if (ok != true || !apkFile.existsSync()) return false;
+
+      if (!mounted) return false;
+      _downloadedApkPath = apkFile.path;
+      setState(() {
+        _isDownloading = false;
+        _progress = 1.0;
+        _statusText = 'Patch selesai. Membuka pemasang...';
+      });
+      await _installApk(apkFile.path);
+      return true;
+    } catch (_) {
+      await sink?.close();
+      _httpClient?.close();
+      _httpClient = null;
+      try {
+        if (patchFile != null && patchFile.existsSync()) patchFile.deleteSync();
+        if (apkFile.existsSync()) apkFile.deleteSync();
+      } catch (_) {}
+      return false;
     }
   }
 

@@ -257,9 +257,21 @@ func (s *Server) handleAppVersion(w http.ResponseWriter, r *http.Request) {
 		latestBuild = minBuild
 	}
 	updateURL := s.getStringSetting(ctx, app+"_update_url", defaultURL)
+	abi := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("abi")))
+	clientBuild := 0
+	if bStr := strings.TrimSpace(r.URL.Query().Get("build")); bStr != "" {
+		if n, err := strconv.Atoi(bStr); err == nil && n > 0 {
+			clientBuild = n
+		}
+	}
+	if abi == "arm64-v8a" {
+		if arm64URL := s.getStringSetting(ctx, app+"_update_url_arm64", ""); arm64URL != "" {
+			updateURL = arm64URL
+		}
+	}
 	message := s.getStringSetting(ctx, app+"_update_message", defaultMsg)
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"app":            app,
 		"min_version":    minVersion,
 		"min_build":      minBuild,
@@ -267,7 +279,40 @@ func (s *Server) handleAppVersion(w http.ResponseWriter, r *http.Request) {
 		"latest_build":   latestBuild,
 		"update_url":     updateURL,
 		"message":        message,
-	})
+	}
+
+	targetSHA := s.getStringSetting(ctx, app+"_apk_sha256", "")
+	if abi == "arm64-v8a" {
+		if arm64SHA := s.getStringSetting(ctx, app+"_apk_sha256_arm64", ""); arm64SHA != "" {
+			targetSHA = arm64SHA
+		}
+	}
+	if targetSHA != "" {
+		resp["target_sha256"] = strings.ToLower(targetSHA)
+	}
+
+	patchURL := s.getStringSetting(ctx, app+"_patch_url", "")
+	patchFromBuild := s.getIntSetting(ctx, app+"_patch_from_build", 0)
+	patchSize := s.getInt64Setting(ctx, app+"_patch_size", 0)
+	if abi == "arm64-v8a" {
+		if arm64Patch := s.getStringSetting(ctx, app+"_patch_url_arm64", ""); arm64Patch != "" {
+			patchURL = arm64Patch
+		}
+		if arm64PatchSize := s.getInt64Setting(ctx, app+"_patch_size_arm64", 0); arm64PatchSize > 0 {
+			patchSize = arm64PatchSize
+		}
+	}
+	if patchURL != "" && (patchFromBuild <= 0 || clientBuild <= 0 || clientBuild == patchFromBuild) {
+		resp["patch_url"] = patchURL
+		if patchFromBuild > 0 {
+			resp["patch_from_build"] = patchFromBuild
+		}
+		if patchSize > 0 {
+			resp["patch_size"] = patchSize
+		}
+	}
+
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
