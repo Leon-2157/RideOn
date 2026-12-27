@@ -66,6 +66,15 @@ class _FoodGridViewState extends State<FoodGridView> {
       _allFoodItems = [];
       _trendingFoods = [];
       _restaurants = [];
+      final api = CustomerApiService();
+      if (api.cachedPublicMenus != null || api.cachedStores != null) {
+        _hydrateCatalogData(
+          menus: api.cachedPublicMenus ?? const [],
+          stores: api.cachedStores ?? const [],
+          promos: api.cachedPromotions ?? const [],
+          favs: api.cachedFavorites ?? const [],
+        );
+      }
       CustomerApiService.favoriteChangeNotifier
           .addListener(_onFavoritesChanged);
       _loadLiveCatalog();
@@ -116,95 +125,112 @@ class _FoodGridViewState extends State<FoodGridView> {
     return 'Rp $formatted';
   }
 
+  void _hydrateCatalogData({
+    required List<PublicMenuItem> menus,
+    required List<PublicStore> stores,
+    required List<PromotionItem> promos,
+    required List<UserFavorite> favs,
+  }) {
+    _favoriteIdsByMenu.clear();
+    for (final f in favs) {
+      if (f.targetType == 'MENU' && f.menuId.isNotEmpty) {
+        _favoriteIdsByMenu[f.menuId] = f.id;
+      }
+    }
+    final storeById = {for (final s in stores) s.id: s};
+    final activePromos = promos.where((p) => p.isActive).toList();
+
+    final mappedMenus = List.generate(menus.length, (i) {
+      final m = menus[i];
+      final store = storeById[m.storeId];
+      final sLat = (store != null && store.lat != 0) ? store.lat : m.storeLat;
+      final sLng = (store != null && store.lng != 0) ? store.lng : m.storeLng;
+      return <String, dynamic>{
+        'menuId': m.id,
+        'storeId': m.storeId,
+        'title': m.name,
+        'desc': m.description.isNotEmpty ? m.description : m.storeName,
+        'price': _formatRupiah(m.price),
+        'priceInt': m.price,
+        'rating': m.ratingAvg > 0 ? m.ratingAvg.toStringAsFixed(1) : 'Baru',
+        'image': m.photoUrl,
+        'resto': m.storeName,
+        'distance': '',
+        'storeLat': sLat,
+        'storeLng': sLng,
+        'fav': _favoriteIdsByMenu.containsKey(m.id),
+        'category': m.category,
+        'customizationJson': m.customizationJson,
+        'isTrending': i < 6 || m.soldCount > 0,
+        'isPromo': activePromos.any((p) =>
+            p.storeId == m.storeId ||
+            p.serviceType.toUpperCase() == 'FLEX_FOOD' ||
+            p.serviceType.toUpperCase() == 'ALL'),
+      };
+    });
+
+    final mappedStores = stores.map((s) {
+      final hasStorePromo = activePromos.any((p) => p.storeId == s.id);
+      final profileLogo = s.logoUrl.isNotEmpty
+          ? s.logoUrl
+          : (s.avatarUrl.isNotEmpty ? s.avatarUrl : s.bannerUrl);
+      return <String, dynamic>{
+        'storeId': s.id,
+        'name': s.storeName,
+        'category': s.category.isNotEmpty ? s.category : 'Kuliner',
+        'rating': s.ratingAvg > 0 ? s.ratingAvg.toStringAsFixed(1) : 'Baru',
+        'distance': '',
+        'duration': '',
+        'lat': s.lat,
+        'lng': s.lng,
+        'image': s.bannerUrl.isNotEmpty ? s.bannerUrl : profileLogo,
+        'logo': profileLogo,
+        'tag': hasStorePromo
+            ? 'Promo Diskon'
+            : (s.isOpen ? 'Buka Sekarang' : 'Tutup'),
+        'badge': s.ratingAvg >= 4.8
+            ? 'Super Partner'
+            : (s.isOpen ? 'Mitra Resmi' : 'Tutup'),
+      };
+    }).toList();
+
+    _allFoodItems = mappedMenus;
+    _trendingFoods = mappedMenus.take(6).toList();
+    _restaurants = mappedStores;
+  }
+
   Future<void> _loadLiveCatalog() async {
     if (CustomerApiService.enableLocalFallback) return;
     final api = CustomerApiService();
-    if (mounted) setState(() => _isLoadingLive = true);
+    final hasInitialData = _allFoodItems.isNotEmpty || _restaurants.isNotEmpty;
+    if (mounted && !hasInitialData) {
+      setState(() => _isLoadingLive = true);
+    }
     try {
-      final menus = await api.getPublicMenus();
-      final stores = await api.getStores();
-      final promos =
-          await api.getPromotions().catchError((_) => <PromotionItem>[]);
+      final menusFuture = api.getPublicMenus();
+      final storesFuture = api.getStores();
+      final promosFuture =
+          api.getPromotions().catchError((_) => <PromotionItem>[]);
+      final favsFuture =
+          api.getFavorites().catchError((_) => <UserFavorite>[]);
 
-      String formatStoreDistance(double lat, double lng) => '';
-      String formatStoreDuration(double lat, double lng) => '';
-
-      try {
-        final favs = await api.getFavorites();
-        _favoriteIdsByMenu.clear();
-        for (final f in favs) {
-          if (f.targetType == 'MENU' && f.menuId.isNotEmpty) {
-            _favoriteIdsByMenu[f.menuId] = f.id;
-          }
-        }
-      } catch (_) {}
+      final menus = await menusFuture;
+      final stores = await storesFuture;
+      final promos = await promosFuture;
+      final favs = await favsFuture;
 
       if (!mounted) return;
-      final storeById = {for (final s in stores) s.id: s};
-      final activePromos = promos.where((p) => p.isActive).toList();
-
-      final mappedMenus = List.generate(menus.length, (i) {
-        final m = menus[i];
-        final store = storeById[m.storeId];
-        final sLat = (store != null && store.lat != 0) ? store.lat : m.storeLat;
-        final sLng = (store != null && store.lng != 0) ? store.lng : m.storeLng;
-        return <String, dynamic>{
-          'menuId': m.id,
-          'storeId': m.storeId,
-          'title': m.name,
-          'desc': m.description.isNotEmpty ? m.description : m.storeName,
-          'price': _formatRupiah(m.price),
-          'priceInt': m.price,
-          'rating': m.ratingAvg > 0 ? m.ratingAvg.toStringAsFixed(1) : 'Baru',
-          'image': m.photoUrl,
-          'resto': m.storeName,
-          'distance': formatStoreDistance(sLat, sLng),
-          'storeLat': sLat,
-          'storeLng': sLng,
-          'fav': _favoriteIdsByMenu.containsKey(m.id),
-          'category': m.category,
-          'customizationJson': m.customizationJson,
-          'isTrending': i < 6 || m.soldCount > 0,
-          'isPromo': activePromos.any((p) =>
-              p.storeId == m.storeId ||
-              p.serviceType.toUpperCase() == 'FLEX_FOOD' ||
-              p.serviceType.toUpperCase() == 'ALL'),
-        };
-      });
-
-      final mappedStores = stores.map((s) {
-        final hasStorePromo = activePromos.any((p) => p.storeId == s.id);
-        final profileLogo = s.logoUrl.isNotEmpty
-            ? s.logoUrl
-            : (s.avatarUrl.isNotEmpty ? s.avatarUrl : s.bannerUrl);
-        return <String, dynamic>{
-          'storeId': s.id,
-          'name': s.storeName,
-          'category': s.category.isNotEmpty ? s.category : 'Kuliner',
-          'rating': s.ratingAvg > 0 ? s.ratingAvg.toStringAsFixed(1) : 'Baru',
-          'distance': formatStoreDistance(s.lat, s.lng),
-          'duration': formatStoreDuration(s.lat, s.lng),
-          'lat': s.lat,
-          'lng': s.lng,
-          'image': s.bannerUrl.isNotEmpty ? s.bannerUrl : profileLogo,
-          'logo': profileLogo,
-          'tag': hasStorePromo
-              ? 'Promo Diskon'
-              : (s.isOpen ? 'Buka Sekarang' : 'Tutup'),
-          'badge': s.ratingAvg >= 4.8
-              ? 'Super Partner'
-              : (s.isOpen ? 'Mitra Resmi' : 'Tutup'),
-        };
-      }).toList();
-
       setState(() {
-        _allFoodItems = mappedMenus;
-        _trendingFoods = mappedMenus.take(6).toList();
-        _restaurants = mappedStores;
+        _hydrateCatalogData(
+          menus: menus,
+          stores: stores,
+          promos: promos,
+          favs: favs,
+        );
         _isLoadingLive = false;
       });
 
-      if (mappedMenus.isNotEmpty || mappedStores.isNotEmpty) {
+      if (_allFoodItems.isNotEmpty || _restaurants.isNotEmpty) {
         unawaited(_enrichCatalogDistancesFromGps());
       }
     } catch (_) {

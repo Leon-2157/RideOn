@@ -39,8 +39,17 @@ class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
     } else if (CustomerApiService.enableLocalFallback) {
       _items = List<WisataItemModel>.from(WisataSectionLogic.defaultWisata);
     } else {
-      _items = [];
-      _isLoading = true;
+      final cached = CustomerApiService().cachedTourismDestinations;
+      if (cached != null) {
+        _items = cached
+            .where((d) => d.isActive)
+            .map(WisataItemModel.fromDestination)
+            .toList();
+        _isLoading = false;
+      } else {
+        _items = [];
+        _isLoading = true;
+      }
       _loadLiveTourism();
     }
   }

@@ -28,9 +28,9 @@ class TokoApiService {
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: '');
   static final List<String> _fallbackBaseUrls = <String>[
     if (_envBaseUrl.isNotEmpty) _envBaseUrl,
+    'https://rideon.my.id',
     'http://10.0.2.2:8088',
     'http://localhost:8088',
-    'https://rideon.my.id',
   ];
 
   static const _kToken = 'toko_jwt_token';
@@ -42,6 +42,7 @@ class TokoApiService {
   static const _kEmail = 'toko_email';
   static const _kPhone = 'toko_phone';
 
+  final http.Client _sharedClient = http.Client();
   http.Client? clientOverride;
   String? _token;
   String? _userId;
@@ -69,7 +70,7 @@ class TokoApiService {
     return trimmed.startsWith('/') ? '$base$trimmed' : '$base/$trimmed';
   }
 
-  http.Client get _client => clientOverride ?? http.Client();
+  http.Client get _client => clientOverride ?? _sharedClient;
 
   Future<bool> restoreSession() async {
     final prefs = await SharedPreferences.getInstance();
@@ -131,8 +132,15 @@ class TokoApiService {
       if (_token != null && _token!.isNotEmpty) {
         headers['Authorization'] = 'Bearer $_token';
       }
+      final isLocalCandidate = clientOverride == null &&
+          (base.contains('10.0.2.2') ||
+              base.contains('127.0.0.1') ||
+              base.contains('localhost'));
+      final reqTimeout = isLocalCandidate
+          ? const Duration(seconds: 2)
+          : const Duration(seconds: 8);
       try {
-        final res = await fn(base, headers).timeout(const Duration(seconds: 8));
+        final res = await fn(base, headers).timeout(reqTimeout);
         _activeBaseUrl = base;
         return res;
       } on SocketException catch (e) {
@@ -178,7 +186,10 @@ class TokoApiService {
     if (user.role != 'STORE' && user.role != 'ADMIN') {
       throw TokoApiException(403, 'Akun ini bukan akun Mitra Toko (${user.role}).');
     }
-    if (user.status == 'REJECTED' || user.status == 'SUSPENDED') {
+    if (user.status == 'PENDING_APPROVAL') {
+      throw TokoApiException(403, 'Akun toko Anda masih menunggu persetujuan Admin.');
+    }
+    if (user.status != 'ACTIVE') {
       throw TokoApiException(403, 'Akun toko Anda berstatus ${user.status}. Hubungi Admin RideOn.');
     }
     await saveSession(token, user);
@@ -213,7 +224,10 @@ class TokoApiService {
     if (user.role != 'STORE' && user.role != 'ADMIN') {
       throw TokoApiException(403, 'Akun ini bukan akun Mitra Toko (${user.role}).');
     }
-    if (user.status == 'REJECTED' || user.status == 'SUSPENDED') {
+    if (user.status == 'PENDING_APPROVAL') {
+      throw TokoApiException(403, 'Akun toko Anda masih menunggu persetujuan Admin.');
+    }
+    if (user.status != 'ACTIVE') {
       throw TokoApiException(403, 'Akun toko Anda berstatus ${user.status}. Hubungi Admin RideOn.');
     }
     await saveSession(token, user);
@@ -512,7 +526,7 @@ class TokoApiService {
     final data = _decodeOrThrow(res);
     final token = (data['token'] ?? '').toString();
     final user = StoreUser.fromJson(data['user'] as Map<String, dynamic>? ?? {});
-    if (token.isNotEmpty) {
+    if (token.isNotEmpty && user.status == 'ACTIVE') {
       await saveSession(token, user);
     }
     return user;
@@ -615,6 +629,7 @@ class TokoApiService {
     String description = '',
     String? photoUrl,
     Map<String, int>? toppings,
+    String? customizationJson,
     bool isAvailable = true,
   }) async {
     final body = <String, dynamic>{
@@ -629,6 +644,9 @@ class TokoApiService {
     }
     if (toppings != null) {
       body['toppings'] = toppings;
+    }
+    if (customizationJson != null) {
+      body['customization_json'] = customizationJson;
     }
     final res = await _requestWithFallback(
       (base, headers) => _client.post(
@@ -649,6 +667,7 @@ class TokoApiService {
     String? description,
     String? photoUrl,
     Map<String, int>? toppings,
+    String? customizationJson,
     bool? isAvailable,
   }) async {
     final body = <String, dynamic>{};
@@ -658,6 +677,7 @@ class TokoApiService {
     if (description != null) body['description'] = description;
     if (photoUrl != null) body['photo_url'] = photoUrl;
     if (toppings != null) body['toppings'] = toppings;
+    if (customizationJson != null) body['customization_json'] = customizationJson;
     if (isAvailable != null) body['is_available'] = isAvailable;
 
     final res = await _requestWithFallback(

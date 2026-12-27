@@ -34,10 +34,10 @@ class DriverApiService {
 
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
   static const List<String> _fallbackUrls = [
+    'https://rideon.my.id',
     'http://10.0.2.2:8088',
     'http://127.0.0.1:8088',
     'http://localhost:8088',
-    'https://rideon.my.id',
   ];
 
   static const String _kToken = 'driver_jwt_token';
@@ -49,7 +49,9 @@ class DriverApiService {
   static const String _kVehiclePlate = 'driver_vehicle_plate';
   static const String _kRejectedOrderIds = 'driver_rejected_order_ids';
   static const Duration _timeout = Duration(seconds: 10);
+  static const Duration _localFallbackTimeout = Duration(seconds: 2);
 
+  final http.Client _sharedClient = http.Client();
   http.Client? clientOverride;
   String? _resolvedBaseUrl;
   String? _token;
@@ -261,48 +263,49 @@ class DriverApiService {
     Object? lastNetworkError;
     for (final base in candidates) {
       final uri = Uri.parse('$base$path');
+      final isLocalCandidate = clientOverride == null &&
+          (base.contains('10.0.2.2') ||
+              base.contains('127.0.0.1') ||
+              base.contains('localhost'));
+      final reqTimeout = isLocalCandidate ? _localFallbackTimeout : _timeout;
       try {
-        final client = clientOverride ?? http.Client();
-        try {
-          late final http.Response res;
-          switch (method) {
-            case 'GET':
-              res = await client.get(uri, headers: headers).timeout(_timeout);
-              break;
-            case 'POST':
-              res = await client
-                  .post(uri, headers: headers, body: encoded)
-                  .timeout(_timeout);
-              break;
-            case 'PATCH':
-              res = await client
-                  .patch(uri, headers: headers, body: encoded)
-                  .timeout(_timeout);
-              break;
-            case 'PUT':
-              res = await client
-                  .put(uri, headers: headers, body: encoded)
-                  .timeout(_timeout);
-              break;
-            case 'DELETE':
-              res =
-                  await client.delete(uri, headers: headers).timeout(_timeout);
-              break;
-            default:
-              throw ArgumentError('Unsupported HTTP method: $method');
-          }
-          _resolvedBaseUrl = base;
-          if (res.statusCode == 401 &&
-              !path.startsWith('/v1/auth/login') &&
-              !path.startsWith('/v1/auth/register') &&
-              !path.startsWith('/v1/auth/password') &&
-              !path.startsWith('/v1/auth/verify-password')) {
-            await logout();
-          }
-          return _decodeJson(res);
-        } finally {
-          if (clientOverride == null) client.close();
+        final client = clientOverride ?? _sharedClient;
+        late final http.Response res;
+        switch (method) {
+          case 'GET':
+            res = await client.get(uri, headers: headers).timeout(reqTimeout);
+            break;
+          case 'POST':
+            res = await client
+                .post(uri, headers: headers, body: encoded)
+                .timeout(reqTimeout);
+            break;
+          case 'PATCH':
+            res = await client
+                .patch(uri, headers: headers, body: encoded)
+                .timeout(reqTimeout);
+            break;
+          case 'PUT':
+            res = await client
+                .put(uri, headers: headers, body: encoded)
+                .timeout(reqTimeout);
+            break;
+          case 'DELETE':
+            res =
+                await client.delete(uri, headers: headers).timeout(reqTimeout);
+            break;
+          default:
+            throw ArgumentError('Unsupported HTTP method: $method');
         }
+        _resolvedBaseUrl = base;
+        if (res.statusCode == 401 &&
+            !path.startsWith('/v1/auth/login') &&
+            !path.startsWith('/v1/auth/register') &&
+            !path.startsWith('/v1/auth/password') &&
+            !path.startsWith('/v1/auth/verify-password')) {
+          await logout();
+        }
+        return _decodeJson(res);
       } on ApiException {
         rethrow;
       } catch (e) {

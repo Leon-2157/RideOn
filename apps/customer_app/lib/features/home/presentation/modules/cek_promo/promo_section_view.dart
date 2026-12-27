@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
+import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/home/presentation/pages/promo_detail_screen.dart';
 import 'promo_card_item.dart';
@@ -30,6 +31,21 @@ class _CekPromoSectionState extends State<CekPromoSection> {
   late List<PromoItemModel> _items;
   bool _isLoading = false;
 
+  static List<PromoItemModel> _mapPromotions(List<PromotionItem> promos) {
+    final activePromos = promos.where((p) => p.isActive).toList();
+    const bannerCycle = [
+      AppAssets.promo1,
+      AppAssets.promo2,
+      AppAssets.promo3,
+    ];
+    return List.generate(activePromos.length, (i) {
+      return PromoItemModel.fromPromotion(
+        activePromos[i],
+        fallbackBanner: bannerCycle[i % bannerCycle.length],
+      );
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -38,8 +54,14 @@ class _CekPromoSectionState extends State<CekPromoSection> {
     } else if (CustomerApiService.enableLocalFallback) {
       _items = List<PromoItemModel>.from(PromoLogic.defaultPromos);
     } else {
-      _items = [];
-      _isLoading = true;
+      final cached = CustomerApiService().cachedPromotions;
+      if (cached != null) {
+        _items = _mapPromotions(cached);
+        _isLoading = false;
+      } else {
+        _items = [];
+        _isLoading = true;
+      }
       _loadLivePromotions();
     }
   }
@@ -49,20 +71,9 @@ class _CekPromoSectionState extends State<CekPromoSection> {
     try {
       final promos = await CustomerApiService().getPromotions();
       if (!mounted) return;
-      final activePromos = promos.where((p) => p.isActive).toList();
-      const bannerCycle = [
-        AppAssets.promo1,
-        AppAssets.promo2,
-        AppAssets.promo3,
-      ];
       setState(() {
         _isLoading = false;
-        _items = List.generate(activePromos.length, (i) {
-          return PromoItemModel.fromPromotion(
-            activePromos[i],
-            fallbackBanner: bannerCycle[i % bannerCycle.length],
-          );
-        });
+        _items = _mapPromotions(promos);
       });
     } catch (_) {
       if (!mounted) return;

@@ -58,9 +58,55 @@ class _RestaurantViewState extends State<RestaurantView> {
     super.initState();
     _resolvedStoreId = widget.storeId;
     if (!CustomerApiService.enableLocalFallback) {
+      _hydrateCachedStore();
       CustomerApiService.favoriteChangeNotifier
           .addListener(_onFavoritesChanged);
       _loadLiveStoreDetail();
+    }
+  }
+
+  void _hydrateCachedStore() {
+    final api = CustomerApiService();
+    String targetId = (_resolvedStoreId ?? '').trim();
+    if (targetId.isEmpty && api.cachedStores != null) {
+      final wanted = widget.restaurantName.trim().toLowerCase();
+      for (final s in api.cachedStores!) {
+        if (s.storeName.trim().toLowerCase() == wanted ||
+            s.storeName.trim().toLowerCase().contains(wanted)) {
+          targetId = s.id;
+          break;
+        }
+      }
+    }
+    if (targetId.isEmpty) return;
+    final detail = api.getCachedStoreDetail(targetId);
+    if (detail != null) {
+      _resolvedStoreId = detail.id;
+      _store = detail;
+      _menus = detail.menus;
+    } else {
+      final summary = api.cachedStores
+          ?.cast<PublicStore?>()
+          .firstWhere((s) => s?.id == targetId, orElse: () => null);
+      if (summary != null) {
+        _resolvedStoreId = summary.id;
+        _store = summary;
+      }
+      if (api.cachedPublicMenus != null) {
+        _menus = api.cachedPublicMenus!
+            .where((m) => m.storeId == targetId)
+            .toList();
+      }
+    }
+    final cachedFavs = api.cachedFavorites;
+    if (cachedFavs != null) {
+      for (final f in cachedFavs) {
+        if (f.targetType == 'STORE' && f.storeId == targetId) {
+          _storeFavoriteId = f.id;
+          _isStoreFavorite = f.id.isNotEmpty;
+          break;
+        }
+      }
     }
   }
 
@@ -110,7 +156,9 @@ class _RestaurantViewState extends State<RestaurantView> {
 
   Future<void> _loadLiveStoreDetail() async {
     final api = CustomerApiService();
-    if (mounted) setState(() => _isLoadingLive = true);
+    if (mounted && _menus.isEmpty && _store == null) {
+      setState(() => _isLoadingLive = true);
+    }
     try {
       String targetId = (_resolvedStoreId ?? '').trim();
       if (targetId.isEmpty) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
+import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 
 import 'food_card_item.dart';
@@ -34,8 +35,18 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
     } else if (CustomerApiService.enableLocalFallback) {
       _items = List<FoodItemModel>.from(FoodSectionLogic.defaultItems);
     } else {
-      _items = [];
-      _isLoading = true;
+      final api = CustomerApiService();
+      final cachedMenus = api.cachedPublicMenus;
+      if (cachedMenus != null) {
+        _items = _mapMenusToFoodItems(
+          cachedMenus,
+          api.cachedFavorites ?? const [],
+        );
+        _isLoading = false;
+      } else {
+        _items = [];
+        _isLoading = true;
+      }
       CustomerApiService.favoriteChangeNotifier.addListener(_onFavoritesChanged);
       _loadLiveMenus();
     }
@@ -81,46 +92,53 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
     } catch (_) {}
   }
 
+  List<FoodItemModel> _mapMenusToFoodItems(
+    List<PublicMenuItem> menus,
+    List<UserFavorite> favs,
+  ) {
+    final favByMenuId = <String, String>{};
+    for (final f in favs) {
+      if (f.targetType == 'MENU' && f.menuId.isNotEmpty) {
+        favByMenuId[f.menuId] = f.id;
+      }
+    }
+    return menus.take(12).map((m) {
+      final formatted = m.price
+          .toString()
+          .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (x) => '${x[1]}.');
+      final favId = favByMenuId[m.id] ?? '';
+      return FoodItemModel(
+        menuId: m.id,
+        storeId: m.storeId,
+        title: m.name,
+        description: m.storeName.isNotEmpty ? m.storeName : m.description,
+        storeName: m.storeName,
+        category: m.category,
+        price: 'Rp $formatted',
+        priceInt: m.price,
+        imageAsset: m.photoUrl,
+        customizationJson: m.customizationJson,
+        rating: m.ratingAvg.toStringAsFixed(1),
+        isFavorite: favId.isNotEmpty,
+        favoriteId: favId,
+        storeLat: m.storeLat,
+        storeLng: m.storeLng,
+      );
+    }).toList();
+  }
+
   Future<void> _loadLiveMenus() async {
     if (widget.items != null || CustomerApiService.enableLocalFallback) return;
     try {
       final api = CustomerApiService();
+      final favFuture =
+          api.getFavorites().catchError((_) => <UserFavorite>[]);
       final menus = await api.getPublicMenus();
-      final favByMenuId = <String, String>{};
-      try {
-        final favs = await api.getFavorites();
-        for (final f in favs) {
-          if (f.targetType == 'MENU' && f.menuId.isNotEmpty) {
-            favByMenuId[f.menuId] = f.id;
-          }
-        }
-      } catch (_) {}
+      final favs = await favFuture;
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _items = menus.take(12).map((m) {
-          final formatted = m.price
-              .toString()
-              .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (x) => '${x[1]}.');
-          final favId = favByMenuId[m.id] ?? '';
-          return FoodItemModel(
-            menuId: m.id,
-            storeId: m.storeId,
-            title: m.name,
-            description: m.storeName.isNotEmpty ? m.storeName : m.description,
-            storeName: m.storeName,
-            category: m.category,
-            price: 'Rp $formatted',
-            priceInt: m.price,
-            imageAsset: m.photoUrl,
-            customizationJson: m.customizationJson,
-            rating: m.ratingAvg.toStringAsFixed(1),
-            isFavorite: favId.isNotEmpty,
-            favoriteId: favId,
-            storeLat: m.storeLat,
-            storeLng: m.storeLng,
-          );
-        }).toList();
+        _items = _mapMenusToFoodItems(menus, favs);
       });
     } catch (_) {
       if (!mounted) return;

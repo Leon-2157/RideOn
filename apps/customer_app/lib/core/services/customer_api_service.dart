@@ -31,10 +31,10 @@ class CustomerApiService {
 
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
   static const List<String> _fallbackUrls = [
+    'https://rideon.my.id',
     'http://10.0.2.2:8088',
     'http://127.0.0.1:8088',
     'http://localhost:8088',
-    'https://rideon.my.id',
   ];
 
   static const String _kToken = 'customer_jwt_token';
@@ -45,13 +45,20 @@ class CustomerApiService {
   static const String _kAvatarUrl = 'customer_avatar_url';
   static const String _kHasPassword = 'customer_has_password';
   static const String _kGuestFavoritesKey = 'customer_guest_favorites_json';
+  static const String _kCacheMenusKey = 'customer_cache_menus_v1';
+  static const String _kCacheStoresKey = 'customer_cache_stores_v1';
+  static const String _kCachePromosKey = 'customer_cache_promos_v1';
+  static const String _kCacheTourismKey = 'customer_cache_tourism_v1';
+  static const String _kCacheFavoritesKey = 'customer_cache_favorites_v1';
   static const Duration _timeout = Duration(seconds: 10);
+  static const Duration _localFallbackTimeout = Duration(seconds: 2);
 
   static final ValueNotifier<int> favoriteChangeNotifier =
       ValueNotifier<int>(0);
   static final ValueNotifier<int> unauthorizedSessionNotifier =
       ValueNotifier<int>(0);
 
+  final http.Client _sharedClient = http.Client();
   http.Client? clientOverride;
   String? _resolvedBaseUrl;
   String? _token;
@@ -62,6 +69,27 @@ class CustomerApiService {
   String? _avatarUrl;
   bool _hasPassword = true;
   bool _isSyncingGuestFavorites = false;
+
+  // In-memory Stale-While-Revalidate catalog caches & in-flight deduplication
+  List<PublicMenuItem>? _cachedMenus;
+  List<PublicStore>? _cachedStores;
+  final Map<String, PublicStore> _cachedStoreDetails = {};
+  List<PromotionItem>? _cachedPromotions;
+  List<TourismDestination>? _cachedTourism;
+  List<UserFavorite>? _cachedFavorites;
+
+  Future<List<PublicMenuItem>>? _inflightAllMenus;
+  Future<List<PublicStore>>? _inflightStores;
+  Future<List<PromotionItem>>? _inflightPromotions;
+  Future<List<TourismDestination>>? _inflightTourism;
+  Future<List<UserFavorite>>? _inflightFavorites;
+
+  List<PublicMenuItem>? get cachedPublicMenus => _cachedMenus;
+  List<PublicStore>? get cachedStores => _cachedStores;
+  PublicStore? getCachedStoreDetail(String id) => _cachedStoreDetails[id];
+  List<PromotionItem>? get cachedPromotions => _cachedPromotions;
+  List<TourismDestination>? get cachedTourismDestinations => _cachedTourism;
+  List<UserFavorite>? get cachedFavorites => _cachedFavorites;
 
   bool get hasSession => (_token ?? '').isNotEmpty;
   String? get cachedUserId => _userId;
@@ -111,6 +139,17 @@ class CustomerApiService {
     _userPhone = null;
     _avatarUrl = null;
     _hasPassword = true;
+    _cachedMenus = null;
+    _cachedStores = null;
+    _cachedStoreDetails.clear();
+    _cachedPromotions = null;
+    _cachedTourism = null;
+    _cachedFavorites = null;
+    _inflightAllMenus = null;
+    _inflightStores = null;
+    _inflightPromotions = null;
+    _inflightTourism = null;
+    _inflightFavorites = null;
   }
 
   Future<void> restoreSession() async {
@@ -167,6 +206,8 @@ class CustomerApiService {
     _userPhone = null;
     _avatarUrl = null;
     _hasPassword = true;
+    _cachedFavorites = null;
+    _inflightFavorites = null;
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final k in const [
@@ -177,6 +218,7 @@ class CustomerApiService {
         _kUserPhone,
         _kAvatarUrl,
         _kHasPassword,
+        _kCacheFavoritesKey,
       ]) {
         await prefs.remove(k);
       }
@@ -224,41 +266,42 @@ class CustomerApiService {
     Object? lastErr;
     for (final base in candidates) {
       final uri = Uri.parse('$base$path');
+      final isLocalCandidate = clientOverride == null &&
+          (base.contains('10.0.2.2') ||
+              base.contains('127.0.0.1') ||
+              base.contains('localhost'));
+      final reqTimeout = isLocalCandidate ? _localFallbackTimeout : _timeout;
       try {
-        final client = clientOverride ?? http.Client();
-        try {
-          late final http.Response res;
-          switch (method) {
-            case 'GET':
-              res = await client.get(uri, headers: headers).timeout(_timeout);
-              break;
-            case 'POST':
-              res = await client
-                  .post(uri, headers: headers, body: encoded)
-                  .timeout(_timeout);
-              break;
-            case 'PATCH':
-              res = await client
-                  .patch(uri, headers: headers, body: encoded)
-                  .timeout(_timeout);
-              break;
-            case 'PUT':
-              res = await client
-                  .put(uri, headers: headers, body: encoded)
-                  .timeout(_timeout);
-              break;
-            case 'DELETE':
-              res =
-                  await client.delete(uri, headers: headers).timeout(_timeout);
-              break;
-            default:
-              throw ArgumentError('Unsupported HTTP method: $method');
-          }
-          _resolvedBaseUrl = base;
-          return _decodeJson(res);
-        } finally {
-          if (clientOverride == null) client.close();
+        final client = clientOverride ?? _sharedClient;
+        late final http.Response res;
+        switch (method) {
+          case 'GET':
+            res = await client.get(uri, headers: headers).timeout(reqTimeout);
+            break;
+          case 'POST':
+            res = await client
+                .post(uri, headers: headers, body: encoded)
+                .timeout(reqTimeout);
+            break;
+          case 'PATCH':
+            res = await client
+                .patch(uri, headers: headers, body: encoded)
+                .timeout(reqTimeout);
+            break;
+          case 'PUT':
+            res = await client
+                .put(uri, headers: headers, body: encoded)
+                .timeout(reqTimeout);
+            break;
+          case 'DELETE':
+            res =
+                await client.delete(uri, headers: headers).timeout(reqTimeout);
+            break;
+          default:
+            throw ArgumentError('Unsupported HTTP method: $method');
         }
+        _resolvedBaseUrl = base;
+        return _decodeJson(res);
       } on CustomerApiException catch (e) {
         if (e.statusCode == 401 &&
             hasSession &&

@@ -110,24 +110,30 @@ class _FavoritScreenState extends State<FavoritScreen> {
         combined.contains('jus ');
   }
 
+  bool _hasLoadedLiveOnce = false;
+
   Future<void> _loadLiveFavorites() async {
     if (CustomerApiService.enableLocalFallback) return;
     final api = CustomerApiService();
-    if (mounted) {
+    if (mounted && !_hasLoadedLiveOnce && api.cachedFavorites == null) {
       setState(() => _isLoadingLive = true);
     }
 
     try {
-      final savedAddrs = await OsmNominatimService.loadSavedAddresses();
+      final savedAddrsFuture = OsmNominatimService.loadSavedAddresses();
+      final favsFuture = api.getFavorites();
+      final savedAddrs = await savedAddrsFuture;
+      final favs = await favsFuture;
       final liveFoods = <Map<String, dynamic>>[];
       final liveDrinks = <Map<String, dynamic>>[];
       final liveSnacks = <Map<String, dynamic>>[];
       final liveRestos = <Map<String, dynamic>>[];
 
-      final favs = await api.getFavorites();
       if (favs.isNotEmpty) {
-        final menus = await api.getPublicMenus();
-        final stores = await api.getStores();
+        final menusFuture = api.getPublicMenus();
+        final storesFuture = api.getStores();
+        final menus = await menusFuture;
+        final stores = await storesFuture;
         final menuById = {for (final m in menus) m.id: m};
         final storeById = {for (final s in stores) s.id: s};
 
@@ -238,6 +244,7 @@ class _FavoritScreenState extends State<FavoritScreen> {
         _favoriteSendLocations
           ..clear()
           ..addAll(liveSendLocs);
+        _hasLoadedLiveOnce = true;
         _isLoadingLive = false;
       });
 
