@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
+import '../../data/flexfood_cart.dart';
+import '../modules/cart/flexfood_cart_sheet.dart';
 import '../modules/customization/food_customization_sheet.dart';
 import '../modules/food_grid/food_grid_view.dart';
 import '../modules/restaurant/restaurant_view.dart';
@@ -42,6 +44,7 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
   FlexFoodState _previousState = FlexFoodState.grid;
 
   // Customization & Cart state
+  final FlexFoodCart _cart = FlexFoodCart();
   int _cartQuantity = 1;
   int? _spicyLevel;
   bool _extraEgg = false;
@@ -197,17 +200,25 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
     super.dispose();
   }
 
-  int get _subtotalPrice =>
-      CustomerApiService.enableLocalFallback && _unitExtraPrice == 0
-          ? (_itemPrice * _cartQuantity) +
-              (_extraEgg ? 4000 : 0) +
-              (_extraCrackers ? 2000 : 0)
-          : (_itemPrice + _unitExtraPrice) * _cartQuantity;
+  int get _subtotalPrice {
+    if (_cart.isNotEmpty) return _cart.itemsSubtotal;
+    return CustomerApiService.enableLocalFallback && _unitExtraPrice == 0
+        ? (_itemPrice * _cartQuantity) +
+            (_extraEgg ? 4000 : 0) +
+            (_extraCrackers ? 2000 : 0)
+        : (_itemPrice + _unitExtraPrice) * _cartQuantity;
+  }
+
+  int get _displayCartQty => _cart.isNotEmpty ? _cart.totalQty : _cartQuantity;
 
   int get _deliveryFee => _estimatedDeliveryFee;
   int get _serviceFee => _estimatedServiceFee;
   int get _totalPrice {
-    final gross = _subtotalPrice + _deliveryFee + _serviceFee - _discountAmount;
+    final gross = _subtotalPrice +
+        _deliveryFee +
+        _cart.extraStoreFee +
+        _serviceFee -
+        _discountAmount;
     return gross < 0 ? 0 : gross;
   }
 
@@ -222,12 +233,24 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
       });
     }
     try {
+      final farthest = _cart.farthestStoreItem(_dropoffLat, _dropoffLng);
+      final estStoreId = farthest != null && farthest.storeId.isNotEmpty
+          ? farthest.storeId
+          : _selectedStoreId;
+      final estPickupLat =
+          farthest != null && (farthest.storeLat != 0 || farthest.storeLng != 0)
+              ? farthest.storeLat
+              : _storeLat;
+      final estPickupLng =
+          farthest != null && (farthest.storeLat != 0 || farthest.storeLng != 0)
+              ? farthest.storeLng
+              : _storeLng;
       final est = await api.estimateOrder(
         serviceType: 'FLEX_FOOD',
         vehicleType: 'MOTOR',
-        storeId: (_selectedStoreId ?? '').isNotEmpty ? _selectedStoreId : null,
-        pickupLat: _storeLat,
-        pickupLng: _storeLng,
+        storeId: (estStoreId ?? '').isNotEmpty ? estStoreId : null,
+        pickupLat: estPickupLat,
+        pickupLng: estPickupLng,
         dropoffLat: _dropoffLat,
         dropoffLng: _dropoffLng,
         itemsSubtotal: _subtotalPrice,
@@ -297,9 +320,34 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
       foodPrice: _itemPrice,
       customization: _currentCustomization,
       onConfirmDynamic: (selection) {
+        final added = _cart.addItem(
+          FlexFoodCartItem(
+            menuId: _selectedMenuId ?? '',
+            storeId: _selectedStoreId ?? '',
+            storeName: _currentRestaurantName,
+            storeLat: _storeLat,
+            storeLng: _storeLng,
+            title: _currentFoodTitle,
+            image: _currentFoodImage,
+            unitPrice: _itemPrice + selection.unitExtraPrice,
+            qty: selection.quantity,
+            notes: selection.composedNotes,
+          ),
+        );
+        if (!added) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Maksimal 3 toko dalam satu pesanan. Hapus salah satu toko di keranjang dulu.',
+              ),
+              duration: Duration(seconds: 3),
+            ),
+          );
+          return;
+        }
         setState(() {
           _previousState = _currentState;
-          _cartQuantity = selection.quantity;
+          _cartQuantity = _cart.totalQty;
           _unitExtraPrice = selection.unitExtraPrice;
           _spicyLevel = (selection.variantIndex ?? 0) + 1;
           _extraEgg = selection.selectedAddons
@@ -307,6 +355,40 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
           _extraCrackers = selection.selectedAddons
               .any((e) => e.toLowerCase().contains('kerupuk'));
           _customizationSummary = selection.composedNotes;
+        });
+        _refreshLiveEstimate();
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'Ditambahkan ke keranjang (${_cart.totalQty} item, ${_cart.storeCount}/3 toko).',
+              ),
+              duration: const Duration(seconds: 2),
+              action: SnackBarAction(
+                label: 'Keranjang',
+                onPressed: _openCartSheet,
+              ),
+            ),
+          );
+      },
+    );
+  }
+
+  void _openCartSheet() {
+    showFlexFoodCartSheet(
+      context: context,
+      cart: _cart,
+      onChanged: () {
+        setState(() {
+          _cartQuantity = _cart.totalQty;
+        });
+        _refreshLiveEstimate();
+      },
+      onGoToCheckout: () {
+        if (_cart.isEmpty) return;
+        setState(() {
+          _previousState = _currentState;
           _currentState = FlexFoodState.checkout;
         });
         _refreshLiveEstimate();
@@ -320,6 +402,10 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
       case FlexFoodState.grid:
         return FoodGridView(
           onBack: () => Navigator.of(context).maybePop(),
+          cartQuantity: _displayCartQty,
+          cartStoreCount: _cart.storeCount,
+          cartSubtotal: _subtotalPrice,
+          onOpenCart: _openCartSheet,
           onSelectFood: (food) {
             _openCustomizationSheet(food: food);
           },
@@ -336,15 +422,6 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
           },
           onSelectRestaurant: (storeId, name) {
             setState(() {
-              if (!CustomerApiService.enableLocalFallback &&
-                  storeId.isNotEmpty &&
-                  _selectedStoreId != null &&
-                  _selectedStoreId != storeId) {
-                _cartQuantity = 0;
-                _itemPrice = 0;
-                _currentFoodTitle = '';
-                _selectedMenuId = null;
-              }
               if (storeId.isNotEmpty) _selectedStoreId = storeId;
               _currentRestaurantName = name;
               _currentState = FlexFoodState.restaurant;
@@ -374,27 +451,37 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
             });
             _refreshLiveEstimate();
           },
+          onOpenCart: _openCartSheet,
           restaurantName: _currentRestaurantName,
-          cartQuantity: _cartQuantity,
+          cartQuantity: _displayCartQty,
+          cartStoreCount: _cart.storeCount,
           subtotalPrice: _subtotalPrice,
         );
 
       case FlexFoodState.checkout:
         return CheckoutView(
-          storeId: _selectedStoreId,
+          storeId: _cart.farthestStoreItem(_dropoffLat, _dropoffLng)?.storeId ??
+              _selectedStoreId,
           menuId: _selectedMenuId,
+          cartItems: _cart.items,
+          extraStoreCount: _cart.extraStoreCount,
+          extraStoreFee: _cart.extraStoreFee,
           onOrderCreated: (id) {
             _activeOrderId = id;
           },
           onBack: () => setState(() => _currentState = _previousState),
           onAddMoreItems: () =>
               setState(() => _currentState = FlexFoodState.restaurant),
+          onAddFromOtherStore: () =>
+              setState(() => _currentState = FlexFoodState.grid),
           onPlaceOrder: () {
             setState(() {
               _currentState = FlexFoodState.tracking;
             });
           },
-          restaurantName: _currentRestaurantName,
+          restaurantName: _cart.combinedStoreNames.isNotEmpty
+              ? _cart.combinedStoreNames
+              : _currentRestaurantName,
           foodTitle: _currentFoodTitle,
           deliveryLabel: _deliveryLabel,
           deliveryAddress: _deliveryAddress,
@@ -447,6 +534,8 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
           deliveryAddress: _deliveryAddress,
           onFinish: () {
             setState(() {
+              _cart.clear();
+              _cartQuantity = 0;
               _currentState = FlexFoodState.grid;
             });
           },

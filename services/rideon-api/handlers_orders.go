@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 
 type orderItemInput struct {
 	MenuID    *string `json:"menu_id"`
+	StoreID   *string `json:"store_id"`
 	ItemName  string  `json:"item_name"`
 	UnitPrice int64   `json:"unit_price"`
 	Qty       int     `json:"qty"`
@@ -331,8 +334,8 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		args = append(args, driverID)
 	}
 	if storeID != "" {
-		query += ` AND o.store_id = ?`
-		args = append(args, storeID)
+		query += ` AND (o.store_id = ? OR EXISTS (SELECT 1 FROM order_store_stops oss WHERE oss.order_id = o.id AND oss.store_id = ?))`
+		args = append(args, storeID, storeID)
 	}
 	if statusParam != "" {
 		parts := strings.Split(statusParam, ",")
@@ -436,12 +439,40 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 	}
 	rows.Close()
 	itemsByOrder := s.fetchOrderItemsMap(r.Context(), orderIDs)
+	stopsByOrder := s.fetchOrderStopsMap(r.Context(), orderIDs)
 	for _, ord := range list {
 		oid, _ := ord["id"].(string)
-		if items, ok := itemsByOrder[oid]; ok {
-			ord["items"] = items
+		items := itemsByOrder[oid]
+		if items == nil {
+			items = []map[string]any{}
+		}
+		stops := stopsByOrder[oid]
+		if stops == nil {
+			stops = []map[string]any{}
+		}
+		ord["pickup_stops"] = stops
+		if strings.EqualFold(claims.Role, "STORE") && storeID != "" && len(stops) > 1 {
+			// For multi-store orders, only show items belonging to this store and its own subtotal.
+			var ownItems []map[string]any
+			var ownSubtotal int64
+			for _, it := range items {
+				itStore, _ := it["store_id"].(string)
+				if itStore == storeID || (itStore == "" && ord["store_id"] == storeID) {
+					ownItems = append(ownItems, it)
+					if sub, ok := it["subtotal"].(int64); ok {
+						ownSubtotal += sub
+					}
+				}
+			}
+			if ownItems == nil {
+				ownItems = []map[string]any{}
+			}
+			ord["items"] = ownItems
+			if ownSubtotal > 0 {
+				ord["store_items_subtotal"] = ownSubtotal
+			}
 		} else {
-			ord["items"] = []map[string]any{}
+			ord["items"] = items
 		}
 	}
 	if list == nil {
@@ -462,7 +493,7 @@ func (s *Server) fetchOrderItemsMap(ctx context.Context, orderIDs []string) map[
 		args[i] = id
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, order_id, COALESCE(menu_id, ''), item_name, unit_price, qty, subtotal, COALESCE(notes, '')
+		SELECT id, order_id, COALESCE(menu_id, ''), COALESCE(store_id, ''), item_name, unit_price, qty, subtotal, COALESCE(notes, '')
 		FROM order_items
 		WHERE order_id IN (`+strings.Join(placeholders, ",")+`)
 	`, args...)
@@ -472,19 +503,66 @@ func (s *Server) fetchOrderItemsMap(ctx context.Context, orderIDs []string) map[
 	defer rows.Close()
 	for rows.Next() {
 		var (
-			id, oID, mID, name, notes string
-			unitPrice, subtotal       int64
-			qty                       int
+			id, oID, mID, sID, name, notes string
+			unitPrice, subtotal            int64
+			qty                            int
 		)
-		if rows.Scan(&id, &oID, &mID, &name, &unitPrice, &qty, &subtotal, &notes) == nil {
+		if rows.Scan(&id, &oID, &mID, &sID, &name, &unitPrice, &qty, &subtotal, &notes) == nil {
 			out[oID] = append(out[oID], map[string]any{
 				"id":         id,
 				"menu_id":    mID,
+				"store_id":   sID,
 				"item_name":  name,
 				"unit_price": unitPrice,
 				"qty":        qty,
 				"subtotal":   subtotal,
 				"notes":      notes,
+			})
+		}
+	}
+	return out
+}
+
+func (s *Server) fetchOrderStopsMap(ctx context.Context, orderIDs []string) map[string][]map[string]any {
+	out := map[string][]map[string]any{}
+	if len(orderIDs) == 0 {
+		return out
+	}
+	placeholders := make([]string, len(orderIDs))
+	args := make([]any, len(orderIDs))
+	for i, id := range orderIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT order_id, store_id, stop_order, store_name, address, lat, lng, subtotal, commission, net_earning, status
+		FROM order_store_stops
+		WHERE order_id IN (`+strings.Join(placeholders, ",")+`)
+		ORDER BY stop_order ASC
+	`, args...)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			oID, sID, sName, addr, st string
+			stopOrder                 int
+			lat, lng                  float64
+			sub, comm, net            int64
+		)
+		if rows.Scan(&oID, &sID, &stopOrder, &sName, &addr, &lat, &lng, &sub, &comm, &net, &st) == nil {
+			out[oID] = append(out[oID], map[string]any{
+				"store_id":    sID,
+				"stop_order":  stopOrder,
+				"store_name":  sName,
+				"address":     addr,
+				"lat":         lat,
+				"lng":         lng,
+				"subtotal":    sub,
+				"commission":  comm,
+				"net_earning": net,
+				"status":      st,
 			})
 		}
 	}
@@ -546,6 +624,16 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	appliedExtraStops := normalizedExtraStops(serviceType, req.ExtraStops)
 	deliveryFee := calculateDeliveryFee(serviceType, distanceKm, rule, appliedExtraStops)
+	type resolvedStoreStop struct {
+		StoreID   string
+		StoreName string
+		Address   string
+		Lat       float64
+		Lng       float64
+		DistKm    float64
+		Subtotal  int64
+	}
+	storeSubtotals := map[string]int64{}
 	var itemsSubtotal int64
 	if len(req.Items) > 0 {
 		for idx, it := range req.Items {
@@ -554,17 +642,22 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 				qty = 1
 			}
 			unitPrice := it.UnitPrice
+			itemStoreID := ""
+			if it.StoreID != nil {
+				itemStoreID = strings.TrimSpace(*it.StoreID)
+			}
 			if serviceType == "FLEX_FOOD" && it.MenuID != nil && strings.TrimSpace(*it.MenuID) != "" {
 				menuID := strings.TrimSpace(*it.MenuID)
 				var (
-					menuName string
-					dbPrice  int64
-					isAvail  int
-					stock    int
+					menuStoreID string
+					menuName    string
+					dbPrice     int64
+					isAvail     int
+					stock       int
 				)
 				if pErr := s.db.QueryRowContext(r.Context(), `
-					SELECT name, price, is_available, stock FROM store_menus WHERE id = ? LIMIT 1
-				`, menuID).Scan(&menuName, &dbPrice, &isAvail, &stock); pErr == nil {
+					SELECT store_id, name, price, is_available, stock FROM store_menus WHERE id = ? LIMIT 1
+				`, menuID).Scan(&menuStoreID, &menuName, &dbPrice, &isAvail, &stock); pErr == nil {
 					if isAvail == 0 || stock <= 0 || stock < qty {
 						writeJSON(w, http.StatusConflict, map[string]any{
 							"error": fmt.Sprintf("Menu \"%s\" sedang habis atau stok tidak mencukupi (tersisa %d).", menuName, stock),
@@ -576,10 +669,26 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 						unitPrice = dbPrice
 						req.Items[idx].UnitPrice = dbPrice
 					}
+					if menuStoreID != "" {
+						itemStoreID = menuStoreID
+						sCopy := menuStoreID
+						req.Items[idx].StoreID = &sCopy
+					}
+				}
+			}
+			if itemStoreID == "" && req.StoreID != nil {
+				itemStoreID = strings.TrimSpace(*req.StoreID)
+				if itemStoreID != "" {
+					sCopy := itemStoreID
+					req.Items[idx].StoreID = &sCopy
 				}
 			}
 			if unitPrice > 0 {
-				itemsSubtotal += unitPrice * int64(qty)
+				lineTotal := unitPrice * int64(qty)
+				itemsSubtotal += lineTotal
+				if serviceType == "FLEX_FOOD" && itemStoreID != "" {
+					storeSubtotals[itemStoreID] += lineTotal
+				}
 			}
 		}
 	}
@@ -589,6 +698,66 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 	if serviceType != "FLEX_FOOD" {
 		storePctZero := 0.0
 		rule.StoreCommissionPct = storePctZero
+	}
+
+	var orderedStops []resolvedStoreStop
+	if serviceType == "FLEX_FOOD" {
+		if len(storeSubtotals) == 0 && req.StoreID != nil && strings.TrimSpace(*req.StoreID) != "" {
+			storeSubtotals[strings.TrimSpace(*req.StoreID)] = itemsSubtotal
+		}
+		if len(storeSubtotals) > 3 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "Maksimal 3 toko dalam satu pesanan.",
+				"code":  "MAX_STORES_EXCEEDED",
+			})
+			return
+		}
+		for sid, sub := range storeSubtotals {
+			var sName, sAddr string
+			var sLat, sLng float64
+			if sErr := s.db.QueryRowContext(r.Context(), `
+				SELECT store_name, address, lat, lng FROM stores WHERE id = ? LIMIT 1
+			`, sid).Scan(&sName, &sAddr, &sLat, &sLng); sErr == nil {
+				dKm, _ := s.estimateOSRMDistance(r.Context(), sLat, sLng, req.DropoffLat, req.DropoffLng)
+				orderedStops = append(orderedStops, resolvedStoreStop{
+					StoreID:   sid,
+					StoreName: sName,
+					Address:   sAddr,
+					Lat:       sLat,
+					Lng:       sLng,
+					DistKm:    dKm,
+					Subtotal:  sub,
+				})
+			}
+		}
+		// Order stops farthest -> nearest from dropoff so driver collects along the route to customer.
+		sort.Slice(orderedStops, func(i, j int) bool {
+			return orderedStops[i].DistKm > orderedStops[j].DistKm
+		})
+		if len(orderedStops) > 0 {
+			distanceKm = orderedStops[0].DistKm
+			req.PickupAddress = orderedStops[0].Address
+			req.PickupLat = orderedStops[0].Lat
+			req.PickupLng = orderedStops[0].Lng
+			if len(orderedStops) > 1 {
+				var names []string
+				for idx, st := range orderedStops {
+					names = append(names, fmt.Sprintf("%d. %s", idx+1, st.StoreName))
+				}
+				req.PickupAddress = strings.Join(names, " → ")
+			}
+			firstStoreID := orderedStops[0].StoreID
+			req.StoreID = &firstStoreID
+		}
+	}
+
+	extraStoreCount := 0
+	if serviceType == "FLEX_FOOD" && len(orderedStops) > 1 {
+		extraStoreCount = len(orderedStops) - 1
+		if extraStoreCount > 2 {
+			extraStoreCount = 2
+		}
+		deliveryFee += int64(extraStoreCount) * 2000
 	}
 
 	grossAmount := deliveryFee + itemsSubtotal + req.TalanganEstAmount
@@ -715,7 +884,10 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		if qty <= 0 {
 			qty = 1
 		}
-		var mVal any = nil
+		var mVal, itemStoreVal any = nil, storeIDVal
+		if it.StoreID != nil && strings.TrimSpace(*it.StoreID) != "" {
+			itemStoreVal = strings.TrimSpace(*it.StoreID)
+		}
 		if it.MenuID != nil && strings.TrimSpace(*it.MenuID) != "" {
 			menuID := strings.TrimSpace(*it.MenuID)
 			mVal = menuID
@@ -738,13 +910,19 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_, err = tx.ExecContext(r.Context(), `
-			INSERT INTO order_items (id, order_id, menu_id, item_name, unit_price, qty, subtotal, notes)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		`, newUUIDv4(), orderID, mVal, it.ItemName, it.UnitPrice, qty, it.UnitPrice*int64(qty), it.Notes)
+			INSERT INTO order_items (id, order_id, menu_id, store_id, item_name, unit_price, qty, subtotal, notes)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, newUUIDv4(), orderID, mVal, itemStoreVal, it.ItemName, it.UnitPrice, qty, it.UnitPrice*int64(qty), it.Notes)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to insert order item: " + err.Error()})
 			return
 		}
+	}
+	for idx, st := range orderedStops {
+		_, _ = tx.ExecContext(r.Context(), `
+			INSERT INTO order_store_stops (id, order_id, store_id, stop_order, store_name, address, lat, lng, subtotal, status)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'WAITING_CONFIRM')
+		`, newUUIDv4(), orderID, st.StoreID, idx+1, st.StoreName, st.Address, st.Lat, st.Lng, st.Subtotal)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -1526,42 +1704,89 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 		}
 	}
 
-	if serviceType == "FLEX_FOOD" && storeID.Valid && storeID.String != "" && itemsSubtotal > 0 {
-		wID, balBefore, wErr := s.getOrCreateWalletTx(r.Context(), tx, "STORE", storeID.String)
-		if wErr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": wErr.Error()})
-			return
+	if serviceType == "FLEX_FOOD" && itemsSubtotal > 0 {
+		type stopRow struct {
+			id       string
+			storeID  string
+			subtotal int64
 		}
-		if paymentMethod == "QRIS" {
-			midBal := balBefore + itemsSubtotal
-			afterBal := midBal - split.StoreCommission
-			_, err = tx.ExecContext(r.Context(), `UPDATE wallets SET balance = ? WHERE id = ?`, afterBal, wID)
-			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		var stops []stopRow
+		if stRows, qErr := tx.QueryContext(r.Context(), `
+			SELECT id, store_id, subtotal FROM order_store_stops WHERE order_id = ? ORDER BY stop_order ASC
+		`, orderID); qErr == nil {
+			for stRows.Next() {
+				var sr stopRow
+				if stRows.Scan(&sr.id, &sr.storeID, &sr.subtotal) == nil && sr.storeID != "" {
+					stops = append(stops, sr)
+				}
+			}
+			stRows.Close()
+		}
+		if len(stops) == 0 && storeID.Valid && storeID.String != "" {
+			stops = append(stops, stopRow{id: "", storeID: storeID.String, subtotal: itemsSubtotal})
+		}
+
+		var totalStoreComm int64
+		for _, sr := range stops {
+			if sr.subtotal <= 0 {
+				continue
+			}
+			stComm := int64(math.Round(float64(sr.subtotal) * (rule.StoreCommissionPct / 100.0)))
+			stNet := sr.subtotal - stComm
+			totalStoreComm += stComm
+
+			wID, balBefore, wErr := s.getOrCreateWalletTx(r.Context(), tx, "STORE", sr.storeID)
+			if wErr != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": wErr.Error()})
 				return
 			}
-			_, _ = tx.ExecContext(r.Context(), `
-				INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description)
-				VALUES (?, ?, 'ORDER_EARNING', ?, ?, ?, 'ORDER', ?, ?)
-			`, newUUIDv4(), wID, itemsSubtotal, balBefore, midBal, orderID, fmt.Sprintf("Penjualan Menu FlexFood QRIS (%s)", orderCode))
-			if split.StoreCommission > 0 {
+			if paymentMethod == "QRIS" {
+				midBal := balBefore + sr.subtotal
+				afterBal := midBal - stComm
+				_, err = tx.ExecContext(r.Context(), `UPDATE wallets SET balance = ? WHERE id = ?`, afterBal, wID)
+				if err != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+					return
+				}
 				_, _ = tx.ExecContext(r.Context(), `
 					INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description)
-					VALUES (?, ?, 'COMMISSION_DEDUCT', ?, ?, ?, 'ORDER', ?, ?)
-				`, newUUIDv4(), wID, -split.StoreCommission, midBal, afterBal, orderID, fmt.Sprintf("Potongan Komisi Toko 5%% (%s)", orderCode))
+					VALUES (?, ?, 'ORDER_EARNING', ?, ?, ?, 'ORDER', ?, ?)
+				`, newUUIDv4(), wID, sr.subtotal, balBefore, midBal, orderID, fmt.Sprintf("Penjualan Menu FlexFood QRIS (%s)", orderCode))
+				if stComm > 0 {
+					_, _ = tx.ExecContext(r.Context(), `
+						INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description)
+						VALUES (?, ?, 'COMMISSION_DEDUCT', ?, ?, ?, 'ORDER', ?, ?)
+					`, newUUIDv4(), wID, -stComm, midBal, afterBal, orderID, fmt.Sprintf("Potongan Komisi Toko 5%% (%s)", orderCode))
+				}
+				if storeBalanceAfter == nil {
+					b := afterBal
+					storeBalanceAfter = &b
+				}
+			} else {
+				afterBal := balBefore - stComm
+				_, _ = tx.ExecContext(r.Context(), `UPDATE wallets SET balance = ? WHERE id = ?`, afterBal, wID)
+				if stComm > 0 {
+					_, _ = tx.ExecContext(r.Context(), `
+						INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description)
+						VALUES (?, ?, 'COMMISSION_DEDUCT', ?, ?, ?, 'ORDER', ?, ?)
+					`, newUUIDv4(), wID, -stComm, balBefore, afterBal, orderID, fmt.Sprintf("Potongan Komisi Toko Tunai 5%% (%s)", orderCode))
+				}
+				if storeBalanceAfter == nil {
+					b := afterBal
+					storeBalanceAfter = &b
+				}
 			}
-			storeBalanceAfter = &afterBal
-		} else {
-			// Cash order: deduct 5% store commission from store wallet
-			afterBal := balBefore - split.StoreCommission
-			_, _ = tx.ExecContext(r.Context(), `UPDATE wallets SET balance = ? WHERE id = ?`, afterBal, wID)
-			if split.StoreCommission > 0 {
+			if sr.id != "" {
 				_, _ = tx.ExecContext(r.Context(), `
-					INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description)
-					VALUES (?, ?, 'COMMISSION_DEDUCT', ?, ?, ?, 'ORDER', ?, ?)
-				`, newUUIDv4(), wID, -split.StoreCommission, balBefore, afterBal, orderID, fmt.Sprintf("Potongan Komisi Toko Tunai 5%% (%s)", orderCode))
+					UPDATE order_store_stops SET commission = ?, net_earning = ?, status = 'COMPLETED' WHERE id = ?
+				`, stComm, stNet, sr.id)
 			}
-			storeBalanceAfter = &afterBal
+		}
+		if len(stops) > 1 {
+			split.StoreCommission = totalStoreComm
+			split.StoreNetEarning = itemsSubtotal - totalStoreComm
+			split.PlatformTotalShare = split.DriverCommission + totalStoreComm
+			_, _ = tx.ExecContext(r.Context(), `UPDATE orders SET platform_commission_store = ? WHERE id = ?`, totalStoreComm, orderID)
 		}
 	}
 

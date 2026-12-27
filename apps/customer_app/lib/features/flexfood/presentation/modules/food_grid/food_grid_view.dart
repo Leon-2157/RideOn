@@ -19,6 +19,10 @@ class FoodGridView extends StatefulWidget {
   final void Function(String storeId, String storeName)? onSelectRestaurant;
   final VoidCallback? onBack;
   final int initialTabIndex;
+  final int cartQuantity;
+  final int cartStoreCount;
+  final int cartSubtotal;
+  final VoidCallback? onOpenCart;
 
   const FoodGridView({
     super.key,
@@ -28,6 +32,10 @@ class FoodGridView extends StatefulWidget {
     this.onSelectRestaurant,
     this.onBack,
     this.initialTabIndex = 0,
+    this.cartQuantity = 0,
+    this.cartStoreCount = 0,
+    this.cartSubtotal = 0,
+    this.onOpenCart,
   });
 
   @override
@@ -530,6 +538,78 @@ class _FoodGridViewState extends State<FoodGridView> {
               ),
             ),
           ),
+          if (widget.cartQuantity > 0 && widget.onOpenCart != null)
+            Container(
+              key: const Key('food_grid_cart_bar'),
+              margin: const EdgeInsets.only(left: 16, right: 16, bottom: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF17152B),
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.15),
+                    blurRadius: 16,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.shopping_cart_outlined,
+                    color: Colors.white,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${widget.cartQuantity} Item • ${_formatRupiah(widget.cartSubtotal)}',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        if (widget.cartStoreCount > 0)
+                          Text(
+                            '${widget.cartStoreCount}/3 toko di keranjang',
+                            style: GoogleFonts.roboto(
+                              fontSize: 10.5,
+                              color: Colors.white70,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: widget.onOpenCart,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF6B48FC),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        'Lihat Keranjang',
+                        style: GoogleFonts.roboto(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

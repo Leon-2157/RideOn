@@ -103,7 +103,9 @@ class StoreOrderModel {
       customerPhone: (json['customer_phone'] ?? '').toString(),
       driverName: (json['driver_name'] ?? '').toString(),
       dropoffAddress: (json['dropoff_address'] ?? '').toString(),
-      itemsSubtotal: (json['items_subtotal'] as num?)?.toInt() ?? 0,
+      itemsSubtotal: ((json['store_items_subtotal'] as num?)?.toInt() ?? 0) > 0
+          ? (json['store_items_subtotal'] as num).toInt()
+          : (json['items_subtotal'] as num?)?.toInt() ?? 0,
       deliveryFee: (json['delivery_fee'] as num?)?.toInt() ?? 0,
       totalCustomerPay: (json['total_customer_pay'] as num?)?.toInt() ?? 0,
       platformCommissionStore: (json['platform_commission_store'] as num?)?.toInt() ?? 0,

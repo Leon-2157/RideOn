@@ -135,6 +135,28 @@ func ensureSchemaMigrations(db *sql.DB) {
 		`ALTER TABLE users ADD UNIQUE KEY uk_users_firebase_uid_role (firebase_uid, role)`,
 		`ALTER TABLE orders ADD COLUMN idempotency_key VARCHAR(128) DEFAULT NULL AFTER order_code`,
 		`ALTER TABLE orders ADD UNIQUE KEY uk_orders_idempotency_key (idempotency_key)`,
+		`ALTER TABLE order_items ADD COLUMN store_id VARCHAR(36) DEFAULT NULL AFTER menu_id`,
+		`ALTER TABLE order_items ADD INDEX idx_order_items_store_id (store_id)`,
+		`CREATE TABLE IF NOT EXISTS order_store_stops (
+			id VARCHAR(36) NOT NULL,
+			order_id VARCHAR(36) NOT NULL,
+			store_id VARCHAR(36) NOT NULL,
+			stop_order INT NOT NULL DEFAULT 1,
+			store_name VARCHAR(191) NOT NULL DEFAULT '',
+			address VARCHAR(512) NOT NULL DEFAULT '',
+			lat DECIMAL(10,7) NOT NULL DEFAULT 0,
+			lng DECIMAL(10,7) NOT NULL DEFAULT 0,
+			subtotal BIGINT NOT NULL DEFAULT 0,
+			commission BIGINT NOT NULL DEFAULT 0,
+			net_earning BIGINT NOT NULL DEFAULT 0,
+			status VARCHAR(32) NOT NULL DEFAULT 'WAITING_CONFIRM',
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			PRIMARY KEY (id),
+			UNIQUE KEY uk_order_store_stops (order_id, store_id),
+			KEY idx_order_store_stops_store (store_id, status),
+			CONSTRAINT fk_order_store_stops_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 	}
 
 	for _, stmt := range alterStmts {

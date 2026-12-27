@@ -1,5 +1,6 @@
 class CustomerOrderItem {
   final String menuId;
+  final String storeId;
   final String itemName;
   final int unitPrice;
   final int qty;
@@ -8,6 +9,7 @@ class CustomerOrderItem {
 
   const CustomerOrderItem({
     this.menuId = '',
+    this.storeId = '',
     required this.itemName,
     required this.unitPrice,
     required this.qty,
@@ -20,6 +22,7 @@ class CustomerOrderItem {
   factory CustomerOrderItem.fromJson(Map<String, dynamic> j) =>
       CustomerOrderItem(
         menuId: (j['menu_id'] ?? '').toString(),
+        storeId: (j['store_id'] ?? '').toString(),
         itemName: (j['item_name'] ?? j['name'] ?? '').toString(),
         unitPrice: (j['unit_price'] as num?)?.toInt() ?? 0,
         qty: (j['qty'] as num?)?.toInt() ?? 1,
@@ -35,6 +38,7 @@ class CustomerOrderItem {
       'notes': notes,
     };
     if (menuId.isNotEmpty) map['menu_id'] = menuId;
+    if (storeId.isNotEmpty) map['store_id'] = storeId;
     return map;
   }
 }

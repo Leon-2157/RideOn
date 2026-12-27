@@ -20,7 +20,9 @@ class RestaurantView extends StatefulWidget {
   final String? storeId;
   final String? activePromoCode;
   final int cartQuantity;
+  final int cartStoreCount;
   final int subtotalPrice;
+  final VoidCallback? onOpenCart;
 
   const RestaurantView({
     super.key,
@@ -32,7 +34,9 @@ class RestaurantView extends StatefulWidget {
     this.storeId,
     this.activePromoCode,
     required this.cartQuantity,
+    this.cartStoreCount = 0,
     required this.subtotalPrice,
+    this.onOpenCart,
   });
 
   @override
@@ -259,17 +263,31 @@ class _RestaurantViewState extends State<RestaurantView> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      '${widget.cartQuantity} Pesanan ${_formatRupiah(widget.subtotalPrice)}',
-                      style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${widget.cartQuantity} Pesanan ${_formatRupiah(widget.subtotalPrice)}',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        if (widget.cartStoreCount > 1)
+                          Text(
+                            '${widget.cartStoreCount}/3 toko di keranjang',
+                            style: GoogleFonts.roboto(
+                              fontSize: 10.5,
+                              color: Colors.white70,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                   GestureDetector(
-                    onTap: widget.onGoToCheckout,
+                    onTap: widget.onOpenCart ?? widget.onGoToCheckout,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 18,

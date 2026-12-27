@@ -1,3 +1,47 @@
+class OrderPickupStop {
+  final String storeId;
+  final int stopOrder;
+  final String storeName;
+  final String address;
+  final double lat;
+  final double lng;
+  final int subtotal;
+  final String status;
+
+  const OrderPickupStop({
+    required this.storeId,
+    required this.stopOrder,
+    required this.storeName,
+    this.address = '',
+    this.lat = 0.0,
+    this.lng = 0.0,
+    this.subtotal = 0,
+    this.status = 'PENDING',
+  });
+
+  factory OrderPickupStop.fromJson(Map<String, dynamic> j) => OrderPickupStop(
+        storeId: (j['store_id'] ?? '').toString(),
+        stopOrder: (j['stop_order'] as num?)?.toInt() ?? 1,
+        storeName: (j['store_name'] ?? '').toString(),
+        address: (j['address'] ?? '').toString(),
+        lat: (j['lat'] as num?)?.toDouble() ?? 0.0,
+        lng: (j['lng'] as num?)?.toDouble() ?? 0.0,
+        subtotal: (j['subtotal'] as num?)?.toInt() ?? 0,
+        status: (j['status'] ?? 'PENDING').toString(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'store_id': storeId,
+        'stop_order': stopOrder,
+        'store_name': storeName,
+        'address': address,
+        'lat': lat,
+        'lng': lng,
+        'subtotal': subtotal,
+        'status': status,
+      };
+}
+
 class OrderItem {
   final String name;
   final int qty;
@@ -53,6 +97,7 @@ class OrderModel {
   final int parkingFee;
   final String createdAt;
   final List<OrderItem> items;
+  final List<OrderPickupStop> pickupStops;
 
   const OrderModel({
     required this.id,
@@ -81,10 +126,12 @@ class OrderModel {
     this.parkingFee = 0,
     required this.createdAt,
     this.items = const [],
+    this.pickupStops = const [],
   });
 
   factory OrderModel.fromJson(Map<String, dynamic> j) {
     final rawItems = j['items'] as List? ?? [];
+    final rawStops = j['pickup_stops'] as List? ?? [];
     final store = j['store'] is Map ? j['store'] as Map : null;
     final customer = j['customer'] is Map ? j['customer'] as Map : null;
 
@@ -130,6 +177,10 @@ class OrderModel {
           .whereType<Map<String, dynamic>>()
           .map(OrderItem.fromJson)
           .toList(),
+      pickupStops: rawStops
+          .whereType<Map<String, dynamic>>()
+          .map(OrderPickupStop.fromJson)
+          .toList(),
     );
   }
 
@@ -160,6 +211,7 @@ class OrderModel {
         'parking_fee': parkingFee,
         'created_at': createdAt,
         'items': items.map((e) => e.toJson()).toList(),
+        'pickup_stops': pickupStops.map((e) => e.toJson()).toList(),
       };
 
   bool get isFlexFood =>

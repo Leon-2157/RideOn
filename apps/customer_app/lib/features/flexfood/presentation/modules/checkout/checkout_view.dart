@@ -8,6 +8,7 @@ import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/widgets/order_account_guard.dart';
 import 'package:rideon/core/widgets/promo_voucher_bar.dart';
 import '../header/flexfood_header.dart';
+import '../../../data/flexfood_cart.dart';
 import 'checkout_address_sheet.dart';
 import 'checkout_payment_method_card.dart';
 import 'checkout_summary_cards.dart';
@@ -15,7 +16,11 @@ import 'checkout_summary_cards.dart';
 class CheckoutView extends StatefulWidget {
   final VoidCallback onBack;
   final VoidCallback onAddMoreItems;
+  final VoidCallback? onAddFromOtherStore;
   final VoidCallback onPlaceOrder;
+  final List<FlexFoodCartItem> cartItems;
+  final int extraStoreCount;
+  final int extraStoreFee;
   final String restaurantName;
   final String foodTitle;
   final String deliveryLabel;
@@ -51,7 +56,11 @@ class CheckoutView extends StatefulWidget {
     super.key,
     required this.onBack,
     required this.onAddMoreItems,
+    this.onAddFromOtherStore,
     required this.onPlaceOrder,
+    this.cartItems = const [],
+    this.extraStoreCount = 0,
+    this.extraStoreFee = 0,
     this.restaurantName = 'Banku City Resto & Cafe',
     this.foodTitle = 'Nasi Goreng Spesial',
     this.deliveryLabel = 'Rumah',
@@ -200,6 +209,32 @@ class _CheckoutViewState extends State<CheckoutView> {
     final itemNotes = widget.customizationSummary.trim().isNotEmpty
         ? widget.customizationSummary.trim()
         : widget.kitchenNotes.trim();
+    final List<CustomerOrderItem> orderItems;
+    if (widget.cartItems.isNotEmpty) {
+      orderItems = widget.cartItems
+          .map(
+            (e) => CustomerOrderItem(
+              menuId: e.menuId,
+              storeId: e.storeId,
+              itemName: e.title,
+              unitPrice: e.unitPrice,
+              qty: e.qty,
+              notes: e.notes,
+            ),
+          )
+          .toList();
+    } else {
+      orderItems = [
+        CustomerOrderItem(
+          menuId: widget.menuId ?? '',
+          storeId: targetStoreId,
+          itemName: widget.foodTitle,
+          unitPrice: unitPrice,
+          qty: widget.cartQuantity > 0 ? widget.cartQuantity : 1,
+          notes: itemNotes,
+        ),
+      ];
+    }
     final order = await api.createOrder(
       serviceType: 'FLEX_FOOD',
       vehicleType: 'MOTOR',
@@ -216,15 +251,7 @@ class _CheckoutViewState extends State<CheckoutView> {
           ? widget.promoCode.trim().toUpperCase()
           : null,
       notes: itemNotes,
-      items: [
-        CustomerOrderItem(
-          menuId: widget.menuId ?? '',
-          itemName: widget.foodTitle,
-          unitPrice: unitPrice,
-          qty: widget.cartQuantity > 0 ? widget.cartQuantity : 1,
-          notes: itemNotes,
-        ),
-      ],
+      items: orderItems,
     );
     _createdOrderId = order.id;
     widget.onOrderCreated?.call(order.id);
@@ -439,7 +466,9 @@ class _CheckoutViewState extends State<CheckoutView> {
                     spicyLevel: widget.spicyLevel,
                     extraEgg: widget.extraEgg,
                     kitchenNotes: widget.kitchenNotes,
+                    cartItems: widget.cartItems,
                     onAddMoreItems: widget.onAddMoreItems,
+                    onAddFromOtherStore: widget.onAddFromOtherStore,
                   ),
                   const SizedBox(height: 14),
                   CheckoutPaymentMethodCard(
@@ -471,6 +500,8 @@ class _CheckoutViewState extends State<CheckoutView> {
                     subtotalPrice: widget.subtotalPrice,
                     distanceKm: widget.distanceKm,
                     deliveryFee: widget.deliveryFee,
+                    extraStoreCount: widget.extraStoreCount,
+                    extraStoreFee: widget.extraStoreFee,
                     serviceFee: widget.serviceFee,
                     discountAmount: widget.discountAmount,
                     promoCode: widget.promoCode,
