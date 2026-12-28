@@ -111,8 +111,8 @@ class RadarScreen extends StatefulWidget {
 
   const RadarScreen({
     super.key,
-    this.driverName = 'Joni utama',
-    this.plateNumber = 'BK 4892 ABC',
+    this.driverName = 'Mitra Driver',
+    this.plateNumber = '-',
     this.driverId,
     this.userStatus = 'ACTIVE',
     this.initialIsOnline = true,
@@ -278,40 +278,40 @@ class _RadarScreenState extends State<RadarScreen>
   String get _tripDetails => _currentOrder.tripDetails;
 
   // Modal Kas Talangan State Sesuai Figma dasboard driver 1.png & dasboard driver.png
-  String _cashLimit = 'Rp 200.000';
+  String _cashLimit = 'Rp 0';
 
   // State Grafik Pendapatan Driver (Harian, Mingguan, Bulanan, Tahunan)
   IncomePeriod _selectedIncomePeriod = IncomePeriod.mingguan;
-  int _selectedIncomeItemIndex = 6; // Default: Hari Ini (Minggu, 5 Okt 2026)
+  int _selectedIncomeItemIndex = 6; // Default: Hari Ini
   bool _isLineChartMode = false;
 
-  // 1. Data Pendapatan Harian (Jam Hari Ini - 5 Okt 2026)
+  // 1. Data Pendapatan Harian (kosong hingga ada transaksi nyata dari server)
   static const List<IncomeChartItem> _hourlyIncomeData = [
     IncomeChartItem(
       label: '06:00',
       fullLabel: 'Pukul 06:00 - 09:00',
-      dateText: '5 Okt 2026',
+      dateText: 'Hari ini',
       amount: 0,
       trips: 0,
     ),
     IncomeChartItem(
       label: '09:00',
       fullLabel: 'Pukul 09:00 - 12:00',
-      dateText: '5 Okt 2026',
-      amount: 25000,
-      trips: 1,
+      dateText: 'Hari ini',
+      amount: 0,
+      trips: 0,
     ),
     IncomeChartItem(
       label: '12:00',
       fullLabel: 'Pukul 12:00 - 15:00',
-      dateText: '5 Okt 2026',
-      amount: 40000,
-      trips: 1,
+      dateText: 'Hari ini',
+      amount: 0,
+      trips: 0,
     ),
     IncomeChartItem(
       label: '15:00',
       fullLabel: 'Pukul 15:00 - 18:00',
-      dateText: '5 Okt 2026',
+      dateText: 'Hari ini',
       amount: 0,
       trips: 0,
       isCurrent: true,
@@ -319,14 +319,14 @@ class _RadarScreenState extends State<RadarScreen>
     IncomeChartItem(
       label: '18:00',
       fullLabel: 'Pukul 18:00 - 21:00',
-      dateText: '5 Okt 2026',
+      dateText: 'Hari ini',
       amount: 0,
       trips: 0,
     ),
     IncomeChartItem(
       label: '21:00',
       fullLabel: 'Pukul 21:00 - 24:00',
-      dateText: '5 Okt 2026',
+      dateText: 'Hari ini',
       amount: 0,
       trips: 0,
     ),
@@ -337,175 +337,102 @@ class _RadarScreenState extends State<RadarScreen>
     IncomeChartItem(
       label: 'Sen',
       fullLabel: 'Senin',
-      dateText: '29 Sep 2026',
-      amount: 140000,
-      trips: 4,
+      dateText: '-',
+      amount: 0,
+      trips: 0,
     ),
     IncomeChartItem(
       label: 'Sel',
       fullLabel: 'Selasa',
-      dateText: '30 Sep 2026',
-      amount: 210000,
-      trips: 6,
+      dateText: '-',
+      amount: 0,
+      trips: 0,
     ),
     IncomeChartItem(
       label: 'Rab',
       fullLabel: 'Rabu',
-      dateText: '1 Okt 2026',
-      amount: 95000,
-      trips: 3,
+      dateText: '-',
+      amount: 0,
+      trips: 0,
     ),
     IncomeChartItem(
       label: 'Kam',
       fullLabel: 'Kamis',
-      dateText: '2 Okt 2026',
-      amount: 180000,
-      trips: 5,
+      dateText: '-',
+      amount: 0,
+      trips: 0,
     ),
     IncomeChartItem(
       label: 'Jum',
       fullLabel: 'Jumat',
-      dateText: '3 Okt 2026',
-      amount: 165000,
-      trips: 4,
+      dateText: '-',
+      amount: 0,
+      trips: 0,
     ),
     IncomeChartItem(
       label: 'Sab',
       fullLabel: 'Sabtu',
-      dateText: '4 Okt 2026',
-      amount: 250000,
-      trips: 7,
+      dateText: '-',
+      amount: 0,
+      trips: 0,
     ),
     IncomeChartItem(
       label: 'Min',
       fullLabel: 'Minggu',
-      dateText: '5 Okt 2026',
-      amount: 65000,
-      trips: 2,
+      dateText: '-',
+      amount: 0,
+      trips: 0,
       isCurrent: true,
     ),
   ];
 
-  // 3. Data Pendapatan Bulanan (Bulan Okt 2026 per Minggu)
+  // 3. Data Pendapatan Bulanan
   static const List<IncomeChartItem> _monthlyIncomeData = [
     IncomeChartItem(
       label: 'Mgg 1',
-      fullLabel: 'Minggu ke-1 (1-7 Okt)',
-      dateText: '1 - 7 Okt 2026',
-      amount: 1105000,
-      trips: 31,
+      fullLabel: 'Minggu ke-1',
+      dateText: '-',
+      amount: 0,
+      trips: 0,
       isCurrent: true,
     ),
     IncomeChartItem(
       label: 'Mgg 2',
-      fullLabel: 'Minggu ke-2 (8-14 Okt)',
-      dateText: '8 - 14 Okt 2026',
-      amount: 1250000,
-      trips: 34,
+      fullLabel: 'Minggu ke-2',
+      dateText: '-',
+      amount: 0,
+      trips: 0,
     ),
     IncomeChartItem(
       label: 'Mgg 3',
-      fullLabel: 'Minggu ke-3 (15-21 Okt)',
-      dateText: '15 - 21 Okt 2026',
-      amount: 980000,
-      trips: 26,
+      fullLabel: 'Minggu ke-3',
+      dateText: '-',
+      amount: 0,
+      trips: 0,
     ),
     IncomeChartItem(
       label: 'Mgg 4',
-      fullLabel: 'Minggu ke-4 (22-28 Okt)',
-      dateText: '22 - 28 Okt 2026',
-      amount: 1420000,
-      trips: 38,
+      fullLabel: 'Minggu ke-4',
+      dateText: '-',
+      amount: 0,
+      trips: 0,
     ),
   ];
 
-  // 4. Data Pendapatan Tahunan (12 Bulan Tahun 2026)
+  // 4. Data Pendapatan Tahunan
   static const List<IncomeChartItem> _yearlyIncomeData = [
-    IncomeChartItem(
-      label: 'Jan',
-      fullLabel: 'Januari 2026',
-      dateText: 'Januari 2026',
-      amount: 4200000,
-      trips: 115,
-    ),
-    IncomeChartItem(
-      label: 'Feb',
-      fullLabel: 'Februari 2026',
-      dateText: 'Februari 2026',
-      amount: 3800000,
-      trips: 102,
-    ),
-    IncomeChartItem(
-      label: 'Mar',
-      fullLabel: 'Maret 2026',
-      dateText: 'Maret 2026',
-      amount: 4500000,
-      trips: 120,
-    ),
-    IncomeChartItem(
-      label: 'Apr',
-      fullLabel: 'April 2026',
-      dateText: 'April 2026',
-      amount: 5100000,
-      trips: 138,
-    ),
-    IncomeChartItem(
-      label: 'Mei',
-      fullLabel: 'Mei 2026',
-      dateText: 'Mei 2026',
-      amount: 4900000,
-      trips: 130,
-    ),
-    IncomeChartItem(
-      label: 'Jun',
-      fullLabel: 'Juni 2026',
-      dateText: 'Juni 2026',
-      amount: 5400000,
-      trips: 145,
-    ),
-    IncomeChartItem(
-      label: 'Jul',
-      fullLabel: 'Juli 2026',
-      dateText: 'Juli 2026',
-      amount: 5800000,
-      trips: 155,
-    ),
-    IncomeChartItem(
-      label: 'Agu',
-      fullLabel: 'Agustus 2026',
-      dateText: 'Agustus 2026',
-      amount: 6100000,
-      trips: 162,
-    ),
-    IncomeChartItem(
-      label: 'Sep',
-      fullLabel: 'September 2026',
-      dateText: 'September 2026',
-      amount: 5900000,
-      trips: 158,
-    ),
-    IncomeChartItem(
-      label: 'Okt',
-      fullLabel: 'Oktober 2026',
-      dateText: 'Oktober 2026',
-      amount: 4755000,
-      trips: 129,
-      isCurrent: true,
-    ),
-    IncomeChartItem(
-      label: 'Nov',
-      fullLabel: 'November 2026',
-      dateText: 'November 2026',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: 'Des',
-      fullLabel: 'Desember 2026',
-      dateText: 'Desember 2026',
-      amount: 0,
-      trips: 0,
-    ),
+    IncomeChartItem(label: 'Jan', fullLabel: 'Januari', dateText: '-', amount: 0, trips: 0),
+    IncomeChartItem(label: 'Feb', fullLabel: 'Februari', dateText: '-', amount: 0, trips: 0),
+    IncomeChartItem(label: 'Mar', fullLabel: 'Maret', dateText: '-', amount: 0, trips: 0),
+    IncomeChartItem(label: 'Apr', fullLabel: 'April', dateText: '-', amount: 0, trips: 0),
+    IncomeChartItem(label: 'Mei', fullLabel: 'Mei', dateText: '-', amount: 0, trips: 0),
+    IncomeChartItem(label: 'Jun', fullLabel: 'Juni', dateText: '-', amount: 0, trips: 0),
+    IncomeChartItem(label: 'Jul', fullLabel: 'Juli', dateText: '-', amount: 0, trips: 0),
+    IncomeChartItem(label: 'Agu', fullLabel: 'Agustus', dateText: '-', amount: 0, trips: 0),
+    IncomeChartItem(label: 'Sep', fullLabel: 'September', dateText: '-', amount: 0, trips: 0),
+    IncomeChartItem(label: 'Okt', fullLabel: 'Oktober', dateText: '-', amount: 0, trips: 0, isCurrent: true),
+    IncomeChartItem(label: 'Nov', fullLabel: 'November', dateText: '-', amount: 0, trips: 0),
+    IncomeChartItem(label: 'Des', fullLabel: 'Desember', dateText: '-', amount: 0, trips: 0),
   ];
 
   List<IncomeChartItem> get _currentPeriodData {
@@ -613,7 +540,7 @@ class _RadarScreenState extends State<RadarScreen>
   }
 
   String get _effectiveDriverName {
-    if (widget.driverName != 'Joni utama' && widget.driverName.isNotEmpty) {
+    if (widget.driverName != 'Mitra Driver' && widget.driverName.isNotEmpty) {
       return widget.driverName;
     }
     final cached = DriverApiService().cachedUserName;
@@ -624,7 +551,7 @@ class _RadarScreenState extends State<RadarScreen>
   }
 
   String get _effectivePlateNumber {
-    if (widget.plateNumber != 'BK 4892 ABC' && widget.plateNumber.isNotEmpty) {
+    if (widget.plateNumber != '-' && widget.plateNumber.isNotEmpty) {
       return widget.plateNumber;
     }
     final cached = DriverApiService().cachedVehiclePlate;
@@ -672,6 +599,9 @@ class _RadarScreenState extends State<RadarScreen>
   }
 
   Future<void> _pollAvailableOrdersOnce() async {
+    if (!DriverApiService().hasSession) {
+      await DriverApiService().restoreSession();
+    }
     if (!DriverApiService().hasSession ||
         !_isOnline ||
         _orderState != RadarOrderState.searching) {
@@ -680,7 +610,11 @@ class _RadarScreenState extends State<RadarScreen>
     try {
       final vehicleType = await DriverApiService().getSavedVehicleType();
       final orders = await DriverApiService().getAvailableOrders(
-        vehicleType: vehicleType,
+        vehicleType: (vehicleType != null &&
+                (vehicleType.toUpperCase() == 'MOTOR' ||
+                    vehicleType.toUpperCase() == 'MOBIL'))
+            ? vehicleType.toUpperCase()
+            : null,
       );
       if (!mounted ||
           !_isOnline ||
@@ -698,7 +632,9 @@ class _RadarScreenState extends State<RadarScreen>
         });
         _startCountdown();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[RadarScreen] pollAvailableOrders error: $e');
+    }
   }
 
   // Poll backend every 10s when Firebase unavailable.
@@ -736,17 +672,7 @@ class _RadarScreenState extends State<RadarScreen>
   }
   void _scheduleNextAutoOrder() {
     _autoOrderTimer?.cancel();
-    final shouldAuto = widget.enableAutoOrderSimulation ?? false;
-    if (!_isOnline || !shouldAuto || _orderState != RadarOrderState.searching) {
-      return;
-    }
-
-    _autoOrderTimer = Timer(const Duration(seconds: 10), () {
-      if (!mounted || !_isOnline || _orderState != RadarOrderState.searching) {
-        return;
-      }
-      _triggerSimulateIncomingOrder();
-    });
+    // Auto simulation disabled in production — only real backend/RTDB orders are shown.
   }
 
   Future<void> _startLocationTracking() async {
@@ -1242,27 +1168,6 @@ class _RadarScreenState extends State<RadarScreen>
           if (_orderState != RadarOrderState.dashboard)
             Positioned.fill(
               child: _buildMapBackground(),
-            ),
-
-          // 2. Lingkaran Animasi Gelombang Radar (Pulsing Circle)
-          if (_isOnline && _orderState != RadarOrderState.dashboard)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Center(
-                  child: _buildRadarPulseAnimation(),
-                ),
-              ),
-            ),
-
-          // 3. Hotspot Badge "Area sibuk" di Peta
-          if (_isOnline && _orderState == RadarOrderState.searching)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: MediaQuery.of(context).size.height * 0.48,
-              child: Center(
-                child: _buildBusyAreaBadge(),
-              ),
             ),
 
           // Konten Dashboard Utama (Figma: dasboard driver 1.png & dasboard driver.png)
@@ -2876,7 +2781,9 @@ class _RadarScreenState extends State<RadarScreen>
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: GestureDetector(
-        onTap: _triggerSimulateIncomingOrder, // Memudahkan simulasi order masuk
+        onTap: () {
+          unawaited(_pollAvailableOrdersOnce());
+        },
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           decoration: BoxDecoration(
@@ -3159,6 +3066,57 @@ class _RadarScreenState extends State<RadarScreen>
   /// Sesuai Figma/HalamanRadarFlexFood/pemesanan makanan.png
   /// Menerima dan menolak pesanan menggunakan DUA TOMBOL TAP BERDAMPINGAN (SKIP>> & Terima Order Belanja).
   Widget _buildFlexFoodIncomingSheet() {
+    final live = _activeLiveOrder ?? _liveIncomingOrder;
+    final int netEarning = live != null
+        ? (live.driverNetEarning > 0
+            ? live.driverNetEarning
+            : (live.deliveryFee > 0 ? live.deliveryFee : live.totalPrice))
+        : 15000;
+    final String earningText = 'Rp ${_formatNominal(netEarning)}';
+
+    final String rawPayment = (live?.paymentMethod ?? '').trim().toUpperCase();
+    final bool isCash = live != null &&
+        (rawPayment.contains('CASH') ||
+            rawPayment.contains('TUNAI') ||
+            rawPayment.contains('COD'));
+    final String paymentLabel = live == null
+        ? 'Non-Tunai (E-Wallet)'
+        : (isCash ? 'Tunai / COD' : 'Non-Tunai (E-Wallet)');
+    final Color paymentBg =
+        isCash ? const Color(0xFFFFF3E0) : const Color(0xFFE0F8EE);
+    final Color paymentBorder =
+        isCash ? const Color(0xFFFF9800) : const Color(0xFF00C853);
+    final Color paymentFg =
+        isCash ? const Color(0xFFE65100) : const Color(0xFF008940);
+
+    final String storeTitle = live != null
+        ? (live.storeName.isNotEmpty
+            ? live.storeName
+            : (live.pickupAddress.isNotEmpty
+                ? live.pickupAddress
+                : 'Resto Mitra RideOn'))
+        : 'Waroeng Bamboe';
+    final String storeMapsQuery = live != null
+        ? (live.pickupAddress.isNotEmpty ? live.pickupAddress : storeTitle)
+        : 'Waroeng Bamboe, Jl. Merdeka';
+
+    final String deliveryBase = live != null
+        ? (live.deliveryAddress.isNotEmpty
+            ? live.deliveryAddress
+            : 'Alamat pengantaran pelanggan')
+        : 'Jl. Dumai, ARUN No. 101 (Fikri)';
+    final String customerName = (live?.customerName ?? '').trim();
+    final String deliveryTitle = (live != null &&
+            customerName.isNotEmpty &&
+            !deliveryBase.toLowerCase().contains(customerName.toLowerCase()))
+        ? '$deliveryBase ($customerName)'
+        : deliveryBase;
+    final String deliveryMapsQuery = deliveryBase;
+
+    final String distanceText = live != null
+        ? 'Total Jarak Tempuh: ${live.distanceKm.toStringAsFixed(1)} km Estimasi: ${(live.distanceKm * 2.5).ceil().clamp(3, 90)} menit'
+        : 'Total Jarak Tempuh: 4.2 km Estimasi: 10 menit';
+
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
@@ -3254,8 +3212,8 @@ class _RadarScreenState extends State<RadarScreen>
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Text(
+                      children: [
+                        const Text(
                           'Pendapatan Bersih',
                           style: TextStyle(
                             color: Color(0xFF00A859),
@@ -3263,10 +3221,10 @@ class _RadarScreenState extends State<RadarScreen>
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
-                          'Rp 15.000',
-                          style: TextStyle(
+                          earningText,
+                          style: const TextStyle(
                             color: Color(0xFF00A859),
                             fontSize: 20,
                             fontWeight: FontWeight.w900,
@@ -3280,14 +3238,14 @@ class _RadarScreenState extends State<RadarScreen>
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE0F8EE),
+                      color: paymentBg,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF00C853)),
+                      border: Border.all(color: paymentBorder),
                     ),
-                    child: const Text(
-                      'Non-Tunai (E-Wallet)',
+                    child: Text(
+                      paymentLabel,
                       style: TextStyle(
-                        color: Color(0xFF008940),
+                        color: paymentFg,
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
@@ -3320,12 +3278,12 @@ class _RadarScreenState extends State<RadarScreen>
                         size: 18,
                       ),
                       const SizedBox(width: 8),
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Waroeng Bamboe',
+                          storeTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             color: Color(0xFF17152B),
                             fontWeight: FontWeight.w800,
                             fontSize: 13,
@@ -3334,7 +3292,7 @@ class _RadarScreenState extends State<RadarScreen>
                       ),
                       _buildMapsBadge(
                         key: const Key('btn_maps_food_resto'),
-                        onTap: () => _openMaps('Waroeng Bamboe, Jl. Merdeka'),
+                        onTap: () => _openMaps(storeMapsQuery),
                       ),
                     ],
                   ),
@@ -3349,12 +3307,12 @@ class _RadarScreenState extends State<RadarScreen>
                         size: 18,
                       ),
                       const SizedBox(width: 8),
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Jl. Dumai, ARUN No. 101 (Fikri)',
+                          deliveryTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             color: Color(0xFF555555),
                             fontWeight: FontWeight.w600,
                             fontSize: 12,
@@ -3363,8 +3321,7 @@ class _RadarScreenState extends State<RadarScreen>
                       ),
                       _buildMapsBadge(
                         key: const Key('btn_maps_food_dest'),
-                        onTap: () =>
-                            _openMaps('Jl. Dumai, ARUN No. 101 (Fikri)'),
+                        onTap: () => _openMaps(deliveryMapsQuery),
                       ),
                     ],
                   ),
@@ -3373,9 +3330,9 @@ class _RadarScreenState extends State<RadarScreen>
                   const SizedBox(height: 4),
 
                   // Total Jarak Tempuh
-                  const Text(
-                    'Total Jarak Tempuh: 4.2 km Estimasi: 10 menit',
-                    style: TextStyle(
+                  Text(
+                    distanceText,
+                    style: const TextStyle(
                       color: Color(0xFF777777),
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
@@ -3466,6 +3423,42 @@ class _RadarScreenState extends State<RadarScreen>
   /// Menerima dan menolak pesanan menggunakan DUA TOMBOL TAP BERDAMPINGAN (SKIP>> & Terima Order Belanja)
   /// serta menampilkan banner peringatan saat waktu hampir habis (<= 10 detik).
   Widget _buildFlexSendIncomingSheet() {
+    final live = _activeLiveOrder ?? _liveIncomingOrder;
+    final int netEarning = live != null
+        ? (live.driverNetEarning > 0
+            ? live.driverNetEarning
+            : (live.deliveryFee > 0 ? live.deliveryFee : 0))
+        : 0;
+    final int talanganEst = live != null
+        ? (live.talanganEstAmount > 0 ? live.talanganEstAmount : live.subtotal)
+        : 0;
+    final String earningText = 'Rp ${_formatNominal(netEarning)}';
+    final String talanganText = 'Rp ${_formatNominal(talanganEst)}';
+
+    final String pickupAddr = live != null && live.pickupAddress.isNotEmpty
+        ? live.pickupAddress
+        : (live != null && live.storeName.isNotEmpty
+            ? live.storeName
+            : 'Lokasi belanja pelanggan');
+    final int itemCount = live?.items.fold<int>(0, (s, i) => s + i.qty) ?? 0;
+    final String pickupLabel =
+        itemCount > 0 ? '$pickupAddr ($itemCount Item)' : pickupAddr;
+
+    final String destBase = live != null && live.deliveryAddress.isNotEmpty
+        ? live.deliveryAddress
+        : 'Alamat pengantaran pelanggan';
+    final String custName = (live?.customerName ?? '').trim();
+    final String destLabel = (custName.isNotEmpty &&
+            !destBase.toLowerCase().contains(custName.toLowerCase()))
+        ? '$destBase ($custName)'
+        : destBase;
+
+    final String distanceText = live != null && live.distanceKm > 0
+        ? 'Total Jarak Tempuh: ${live.distanceKm.toStringAsFixed(1)} km Estimasi: ${(live.distanceKm * 2.5).ceil().clamp(3, 90)} menit'
+        : 'Total Jarak Tempuh: -';
+
+    final List<OrderPickupStop> stops = live?.pickupStops ?? const [];
+
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
@@ -3607,8 +3600,8 @@ class _RadarScreenState extends State<RadarScreen>
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Text(
+                      children: [
+                        const Text(
                           'Pendapatan Bersih',
                           style: TextStyle(
                             color: Color(0xFF00A859),
@@ -3616,17 +3609,17 @@ class _RadarScreenState extends State<RadarScreen>
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
-                          'Rp 15.000',
-                          style: TextStyle(
+                          earningText,
+                          style: const TextStyle(
                             color: Color(0xFF00A859),
                             fontSize: 18,
                             fontWeight: FontWeight.w900,
                           ),
                         ),
-                        SizedBox(height: 2),
-                        Text(
+                        const SizedBox(height: 2),
+                        const Text(
                           'Ongkir rute + kuota item',
                           style: TextStyle(
                             color: Color(0xFF00A859),
@@ -3648,8 +3641,8 @@ class _RadarScreenState extends State<RadarScreen>
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Text(
+                      children: [
+                        const Text(
                           'Estimasi Talangan',
                           style: TextStyle(
                             color: Color(0xFF6B48FC),
@@ -3657,17 +3650,17 @@ class _RadarScreenState extends State<RadarScreen>
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
-                          'Rp 180.000',
-                          style: TextStyle(
+                          talanganText,
+                          style: const TextStyle(
                             color: Color(0xFF6B48FC),
                             fontSize: 18,
                             fontWeight: FontWeight.w900,
                           ),
                         ),
-                        SizedBox(height: 2),
-                        Text(
+                        const SizedBox(height: 2),
+                        const Text(
                           'Sesuai modal kas driver',
                           style: TextStyle(
                             color: Color(0xFF00A859),
@@ -3697,53 +3690,63 @@ class _RadarScreenState extends State<RadarScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Pajak batuphat (4 Item)',
-                          style: TextStyle(
-                            color: Color(0xFF17152B),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                  if (stops.isNotEmpty)
+                    for (int i = 0; i < stops.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              stops[i].storeName.isNotEmpty
+                                  ? stops[i].storeName
+                                  : stops[i].address,
+                              style: const TextStyle(
+                                color: Color(0xFF17152B),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          _buildMapsBadge(
+                            key: Key('btn_maps_send_stop${i + 1}'),
+                            onTap: () => _openMaps(
+                              stops[i].address.isNotEmpty
+                                  ? stops[i].address
+                                  : stops[i].storeName,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ]
+                  else
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            pickupLabel,
+                            style: const TextStyle(
+                              color: Color(0xFF17152B),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                      ),
-                      _buildMapsBadge(
-                        key: const Key('btn_maps_send_stop1'),
-                        onTap: () => _openMaps('Pajak batuphat'),
-                      ),
-                    ],
-                  ),
+                        _buildMapsBadge(
+                          key: const Key('btn_maps_send_stop1'),
+                          onTap: () => _openMaps(pickupAddr),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 8),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Apotek Kimia Farma (1 Item)',
-                          style: TextStyle(
-                            color: Color(0xFF17152B),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      _buildMapsBadge(
-                        key: const Key('btn_maps_send_stop2'),
-                        onTap: () => _openMaps('Apotek Kimia Farma'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Jl. Lauser, PIM No. 88 (Gufran)',
-                          style: TextStyle(
+                          destLabel,
+                          style: const TextStyle(
                             color: Color(0xFF555555),
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -3752,17 +3755,16 @@ class _RadarScreenState extends State<RadarScreen>
                       ),
                       _buildMapsBadge(
                         key: const Key('btn_maps_send_dest'),
-                        onTap: () =>
-                            _openMaps('Jl. Lauser, PIM No. 88 (Gufran)'),
+                        onTap: () => _openMaps(destBase),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
                   const Divider(color: Color(0xFFEEEEEE)),
                   const SizedBox(height: 4),
-                  const Text(
-                    'Total Jarak Tempuh: 4.2 km Estimasi: 10 menit',
-                    style: TextStyle(
+                  Text(
+                    distanceText,
+                    style: const TextStyle(
                       color: Color(0xFF777777),
                       fontSize: 11,
                       fontWeight: FontWeight.w500,

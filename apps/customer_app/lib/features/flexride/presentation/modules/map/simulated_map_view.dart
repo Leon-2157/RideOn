@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' as latlong;
 
 class SimulatedMapView extends StatefulWidget {
@@ -43,9 +45,82 @@ class SimulatedMapView extends StatefulWidget {
 
 class _SimulatedMapViewState extends State<SimulatedMapView> {
   final MapController _mapController = MapController();
+  List<latlong.LatLng> _autoRoutePoints = const [];
+  String _lastRouteKey = '';
 
   bool _hasValidCoord(double? lat, double? lng) =>
       lat != null && lng != null && (lat != 0 || lng != 0);
+
+  @override
+  void initState() {
+    super.initState();
+    _maybeFetchOsrmRoute();
+  }
+
+  Future<void> _maybeFetchOsrmRoute() async {
+    if (!widget.useLiveOsm || !widget.showRoute) return;
+    if (widget.routePoints != null && widget.routePoints!.isNotEmpty) return;
+    if (!_hasValidCoord(widget.pickupLat, widget.pickupLng) ||
+        !_hasValidCoord(widget.dropoffLat, widget.dropoffLng)) {
+      return;
+    }
+
+    final pLat = widget.pickupLat!;
+    final pLng = widget.pickupLng!;
+    final dLat = widget.dropoffLat!;
+    final dLng = widget.dropoffLng!;
+    final key =
+        '${pLat.toStringAsFixed(5)},${pLng.toStringAsFixed(5)};${dLat.toStringAsFixed(5)},${dLng.toStringAsFixed(5)}';
+    if (key == _lastRouteKey) return;
+    _lastRouteKey = key;
+
+    try {
+      final uri = Uri.parse(
+        'https://router.project-osrm.org/route/v1/driving/$pLng,$pLat;$dLng,$dLat?overview=full&geometries=geojson',
+      );
+      final res = await http.get(uri).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+        final routes = decoded['routes'] as List? ?? [];
+        if (routes.isNotEmpty) {
+          final coords =
+              ((routes.first as Map)['geometry'] as Map)['coordinates']
+                      as List? ??
+                  [];
+          final pts = coords
+              .whereType<List>()
+              .where((c) => c.length >= 2)
+              .map(
+                (c) => latlong.LatLng(
+                  (c[1] as num).toDouble(),
+                  (c[0] as num).toDouble(),
+                ),
+              )
+              .toList();
+          if (pts.length >= 2 && mounted && key == _lastRouteKey) {
+            setState(() => _autoRoutePoints = pts);
+            _fitRouteBounds(pts);
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _fitRouteBounds(List<latlong.LatLng> pts) {
+    if (pts.length < 2) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        final bounds = LatLngBounds.fromPoints(pts);
+        _mapController.fitCamera(
+          CameraFit.bounds(
+            bounds: bounds,
+            padding: const EdgeInsets.fromLTRB(48, 110, 48, 280),
+          ),
+        );
+      } catch (_) {}
+    });
+  }
 
   @override
   void didUpdateWidget(covariant SimulatedMapView oldWidget) {
@@ -56,18 +131,41 @@ class _SimulatedMapViewState extends State<SimulatedMapView> {
         widget.pickupLng != oldWidget.pickupLng;
     final dropoffChanged = widget.dropoffLat != oldWidget.dropoffLat ||
         widget.dropoffLng != oldWidget.dropoffLng;
+    final routeFlagChanged = widget.showRoute != oldWidget.showRoute;
     final tickChanged = widget.cameraMoveTick != oldWidget.cameraMoveTick;
+
+    if (pickupChanged || dropoffChanged || routeFlagChanged) {
+      if (pickupChanged || dropoffChanged) {
+        _autoRoutePoints = const [];
+      }
+      _maybeFetchOsrmRoute();
+    }
 
     if ((tickChanged || pickupChanged || dropoffChanged) &&
         (_hasValidCoord(widget.pickupLat, widget.pickupLng) ||
             _hasValidCoord(widget.dropoffLat, widget.dropoffLng))) {
-      final newCenter = _hasValidCoord(widget.pickupLat, widget.pickupLng)
-          ? latlong.LatLng(widget.pickupLat!, widget.pickupLng!)
-          : latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!);
+      final hasBoth = _hasValidCoord(widget.pickupLat, widget.pickupLng) &&
+          _hasValidCoord(widget.dropoffLat, widget.dropoffLng);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         try {
-          _mapController.move(newCenter, 15.0);
+          if (widget.showRoute && hasBoth) {
+            final bounds = LatLngBounds.fromPoints([
+              latlong.LatLng(widget.pickupLat!, widget.pickupLng!),
+              latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!),
+            ]);
+            _mapController.fitCamera(
+              CameraFit.bounds(
+                bounds: bounds,
+                padding: const EdgeInsets.fromLTRB(48, 110, 48, 280),
+              ),
+            );
+          } else {
+            final newCenter = _hasValidCoord(widget.pickupLat, widget.pickupLng)
+                ? latlong.LatLng(widget.pickupLat!, widget.pickupLng!)
+                : latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!);
+            _mapController.move(newCenter, 15.0);
+          }
         } catch (_) {}
       });
     }
@@ -95,9 +193,11 @@ class _SimulatedMapViewState extends State<SimulatedMapView> {
       final polyline =
           (widget.routePoints != null && widget.routePoints!.isNotEmpty)
               ? widget.routePoints!
-              : (pickup != null && dropoff != null
-                  ? [pickup, dropoff]
-                  : const <latlong.LatLng>[]);
+              : (_autoRoutePoints.length >= 2
+                  ? _autoRoutePoints
+                  : (pickup != null && dropoff != null
+                      ? [pickup, dropoff]
+                      : const <latlong.LatLng>[]));
 
       return FlutterMap(
         mapController: _mapController,
@@ -121,8 +221,17 @@ class _SimulatedMapViewState extends State<SimulatedMapView> {
               polylines: [
                 Polyline(
                   points: polyline,
+                  strokeWidth: 7.5,
+                  color: Colors.white.withValues(alpha: 0.92),
+                  strokeCap: StrokeCap.round,
+                  strokeJoin: StrokeJoin.round,
+                ),
+                Polyline(
+                  points: polyline,
                   strokeWidth: 4.5,
                   color: const Color(0xFF6B48FC),
+                  strokeCap: StrokeCap.round,
+                  strokeJoin: StrokeJoin.round,
                 ),
               ],
             ),
