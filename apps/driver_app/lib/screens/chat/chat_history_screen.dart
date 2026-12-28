@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
+import '../../widgets/ai_cs_sheet.dart';
 import '../activity/activity_list_screen.dart';
 import '../radar/radar_screen.dart';
 import '../wallet/wallet_screen.dart';
@@ -42,22 +43,7 @@ class ChatHistoryScreen extends StatefulWidget {
 class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   late int _currentTabIndex;
 
-  final List<ChatConversationItem> _conversations = const [
-    ChatConversationItem(
-      id: '1',
-      name: 'M.topik',
-      subtitle: 'Panggilan berakhir',
-      isMissedCall: true,
-      avatarInitials: 'MT',
-    ),
-    ChatConversationItem(
-      id: '2',
-      name: 'Melissa',
-      subtitle: 'Anda : Baik',
-      isMissedCall: false,
-      avatarInitials: 'M',
-    ),
-  ];
+  final List<ChatConversationItem> _conversations = const [];
 
   @override
   void initState() {
@@ -113,6 +99,8 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF6F8FB),
+      floatingActionButton: const AiCsFloatingButton(),
+      bottomNavigationBar: _buildBottomNavigationBar(),
       body: Column(
         children: [
           // Header Bar dengan Gradien Ungu Sesuai Figma
@@ -120,19 +108,29 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
 
           // Daftar Percakapan
           Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-              itemCount: _conversations.length,
-              separatorBuilder: (context, index) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final item = _conversations[index];
-                return _buildConversationCard(item);
-              },
-            ),
+            child: _conversations.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Belum ada riwayat chat',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Color(0xFF757575),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 16),
+                    itemCount: _conversations.length,
+                    separatorBuilder: (context, index) =>
+                        const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      final item = _conversations[index];
+                      return _buildConversationCard(item);
+                    },
+                  ),
           ),
-
-          // Bottom Navigation Bar
-          _buildBottomNavigationBar(),
         ],
       ),
     );

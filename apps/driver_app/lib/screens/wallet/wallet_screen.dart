@@ -8,7 +8,6 @@ import '../../models/wallet_model.dart' as api;
 import '../activity/activity_list_screen.dart';
 import '../chat/chat_history_screen.dart';
 import '../radar/radar_screen.dart';
-import '../../widgets/ai_cs_sheet.dart';
 import '../../widgets/qris_matrix_image.dart';
 import 'withdraw_screen.dart';
 import 'claim_talangan_screen.dart';
@@ -64,9 +63,9 @@ class WalletScreen extends StatefulWidget {
     super.key,
     this.initialTabIndex = 2, // Default tab: Dompet (index 2)
     this.onTabSelected,
-    this.initialBalance = 327000,
-    this.initialShippingEarnings = 45000,
-    this.initialTalanganRefund = 50000,
+    this.initialBalance = 0,
+    this.initialShippingEarnings = 0,
+    this.initialTalanganRefund = 0,
     this.customTransactions,
   });
 
@@ -81,9 +80,9 @@ class _WalletScreenState extends State<WalletScreen> {
   late int _talanganRefund;
   late List<WalletTransaction> _transactions;
   String _selectedFilter = 'Semua';
-  String _bankName = 'Bank Syariah Indonesia (BSI)';
-  String _bankAccountNumber = '8820-1928-34 a.n Joni Utama';
-  String _bankAccountHolder = 'Mitra Driver RideOn';
+  String _bankName = '-';
+  String _bankAccountNumber = '-';
+  String _bankAccountHolder = '-';
   OverlayEntry? _activeNotificationEntry;
   late final WalletService _walletService;
 
@@ -234,7 +233,8 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   String _formatNumber(int number) {
-    final str = number.toString();
+    final isNegative = number < 0;
+    final str = number.abs().toString();
     final buffer = StringBuffer();
     int count = 0;
     for (int i = str.length - 1; i >= 0; i--) {
@@ -244,7 +244,8 @@ class _WalletScreenState extends State<WalletScreen> {
         buffer.write('.');
       }
     }
-    return buffer.toString().split('').reversed.join();
+    final formatted = buffer.toString().split('').reversed.join();
+    return isNegative ? '-$formatted' : formatted;
   }
 
   void _navigateToWithdraw() async {
@@ -644,7 +645,6 @@ class _WalletScreenState extends State<WalletScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.white,
-      floatingActionButton: const AiCsFloatingButton(),
       body: Column(
         children: [
           // Header Bar dengan Curved Gradient Sesuai Figma
@@ -912,7 +912,9 @@ class _WalletScreenState extends State<WalletScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Rp ${_formatNumber(_currentBalance)}',
+            _currentBalance < 0
+                ? '-Rp ${_formatNumber(_currentBalance.abs())}'
+                : 'Rp ${_formatNumber(_currentBalance)}',
             style: const TextStyle(
               fontSize: 32,
               fontWeight: FontWeight.w800,
