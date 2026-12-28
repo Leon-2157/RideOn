@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
@@ -20,6 +21,9 @@ class DriverActivityItem {
   final String dateText;
   final String earningText;
   final String statusText;
+  final String rawStatus;
+  final Color statusBgColor;
+  final Color statusTextColor;
   final IconData icon;
   final Color iconColor;
   final Color iconBgColor;
@@ -35,6 +39,9 @@ class DriverActivityItem {
     required this.dateText,
     required this.earningText,
     required this.statusText,
+    this.rawStatus = 'COMPLETED',
+    this.statusBgColor = const Color(0xFFE8F5E9),
+    this.statusTextColor = const Color(0xFF2E7D32),
     required this.icon,
     required this.iconColor,
     required this.iconBgColor,
@@ -65,12 +72,27 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
   String _selectedCategory = 'ALL'; // 'ALL', 'FLEXFOOD', 'FLEXRIDE', 'FLEXSEND'
   List<DriverActivityItem> _liveItems = [];
   String? _liveTotalText;
+  int _completedCount = 0;
+  int _activeCount = 0;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     _currentTabIndex = widget.initialTabIndex;
     _loadHistoryFromApi();
+    if (DriverApiService().hasSession) {
+      _refreshTimer = Timer.periodic(
+        const Duration(seconds: 10),
+        (_) => _loadHistoryFromApi(),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadHistoryFromApi() async {
@@ -79,16 +101,30 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
     if (driverId == null || driverId.isEmpty) return;
     try {
       final orders = await DriverApiService().getDriverHistoryOrders(driverId);
-      if (!mounted || orders.isEmpty) return;
-      final mapped = orders.map(_mapOrderToActivity).toList();
-      final totalNet =
-          orders.fold<int>(0, (sum, o) => sum + o.driverNetEarning);
+      if (!mounted) return;
+      final sorted = List<OrderModel>.from(orders)
+        ..sort((a, b) {
+          final aActive = !a.isCompleted && !a.isCancelled;
+          final bActive = !b.isCompleted && !b.isCancelled;
+          if (aActive != bActive) return aActive ? -1 : 1;
+          return b.createdAt.compareTo(a.createdAt);
+        });
+      final mapped = sorted.map(_mapOrderToActivity).toList();
+      final completedOrders = sorted.where((o) => o.isCompleted).toList();
+      final activeOrders =
+          sorted.where((o) => !o.isCompleted && !o.isCancelled).toList();
+      final totalNet = completedOrders.fold<int>(
+        0,
+        (sum, o) => sum + (o.driverNetEarning > 0 ? o.driverNetEarning : o.deliveryFee),
+      );
       setState(() {
         _liveItems = mapped;
+        _completedCount = completedOrders.length;
+        _activeCount = activeOrders.length;
         _liveTotalText = 'Rp ${_formatNumber(totalNet)}';
       });
     } catch (_) {
-      // Keep fallback items if offline
+      // Keep current items if offline
     }
   }
 
@@ -120,20 +156,68 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
             : Icons.two_wheeler_rounded;
     final earning = o.driverNetEarning > 0 ? o.driverNetEarning : o.deliveryFee;
 
+    final upperStatus = o.status.toUpperCase();
+    String statusText;
+    Color statusBg;
+    Color statusFg;
+    if (o.isCompleted) {
+      statusText = 'Selesai';
+      statusBg = const Color(0xFFE8F5E9);
+      statusFg = const Color(0xFF2E7D32);
+    } else if (o.isCancelled) {
+      statusText = 'Dibatalkan';
+      statusBg = const Color(0xFFFFEBEE);
+      statusFg = const Color(0xFFC62828);
+    } else if (upperStatus == 'DELIVERED') {
+      statusText = 'Menunggu Konfirmasi';
+      statusBg = const Color(0xFFFFF8E1);
+      statusFg = const Color(0xFFF57F17);
+    } else if (upperStatus == 'IN_TRANSIT') {
+      statusText = 'Dalam Pengantaran';
+      statusBg = const Color(0xFFE3F2FD);
+      statusFg = const Color(0xFF1565C0);
+    } else if (upperStatus == 'DRIVER_AT_PICKUP') {
+      statusText = 'Di Titik Jemput';
+      statusBg = const Color(0xFFFFF3E0);
+      statusFg = const Color(0xFFE65100);
+    } else if (upperStatus == 'DRIVER_ASSIGNED') {
+      statusText = 'Sedang Berjalan';
+      statusBg = const Color(0xFFEDE7F6);
+      statusFg = const Color(0xFF6B48FC);
+    } else {
+      statusText = 'Diproses';
+      statusBg = const Color(0xFFEDE7F6);
+      statusFg = const Color(0xFF6B48FC);
+    }
+
+    final bool isActiveOrder = !o.isCompleted && !o.isCancelled;
+    final earningPrefix = o.isCancelled ? '' : '+';
+
     return DriverActivityItem(
       id: o.id,
-      orderId: o.orderCode.isNotEmpty ? o.orderCode : '#${o.id.substring(0, o.id.length.clamp(0, 7)).toUpperCase()}',
+      orderId: o.orderCode.isNotEmpty
+          ? o.orderCode
+          : '#${o.id.substring(0, o.id.length.clamp(0, 7)).toUpperCase()}',
       title: title,
       subtitle: o.storeName.isNotEmpty ? o.storeName : o.customerName,
       category: cat,
       routeSummary: '${o.pickupAddress} → ${o.deliveryAddress}',
       dateText: o.createdAt,
-      earningText: '+Rp ${_formatNumber(earning)}',
-      statusText: o.isCancelled ? 'Dibatalkan' : 'Selesai',
+      earningText: '$earningPrefix' 'Rp ${_formatNumber(earning)}',
+      statusText: statusText,
+      rawStatus: upperStatus,
+      statusBgColor: statusBg,
+      statusTextColor: statusFg,
       icon: icon,
       iconColor: const Color(0xFF6B48FC),
       iconBgColor: const Color(0xFFEDE7F6),
       onTap: () {
+        if (isActiveOrder) {
+          Navigator.of(context).pushReplacement(
+            _createNavBarRoute(const RadarScreen()),
+          );
+          return;
+        }
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (context) => o.isFlexFood
@@ -266,7 +350,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final allItems = _liveItems.isNotEmpty ? _liveItems : _getActivityItems();
+    final allItems = _liveItems;
     final filteredItems = _selectedCategory == 'ALL'
         ? allItems
         : allItems.where((item) => item.category == _selectedCategory).toList();
@@ -346,8 +430,8 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: const [
-                                      Text(
+                                    children: [
+                                      const Text(
                                         'Hari Ini',
                                         style: TextStyle(
                                           fontSize: 11,
@@ -356,10 +440,12 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
                                         ),
                                       ),
                                       Text(
-                                        '3 Pesanan Selesai',
+                                        _activeCount > 0
+                                            ? '$_completedCount Selesai • $_activeCount Berjalan'
+                                            : '$_completedCount Pesanan Selesai',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
+                                        style: const TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w800,
                                           color: AppColors.dark,
@@ -384,7 +470,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
                                 ),
                               ),
                               Text(
-                                _liveTotalText ?? 'Rp 233.000',
+                                _liveTotalText ?? 'Rp 0',
                                 style: const TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w900,
@@ -433,20 +519,34 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
 
           // Daftar Kartu Aktivitas Driver
           Expanded(
-            child: filteredItems.isEmpty
-                ? _buildEmptyState()
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: filteredItems.length,
-                    itemBuilder: (context, index) {
-                      final item = filteredItems[index];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: _buildRichActivityCard(item),
-                      );
-                    },
-                  ),
+            child: RefreshIndicator(
+              onRefresh: _loadHistoryFromApi,
+              color: const Color(0xFF6B48FC),
+              child: filteredItems.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        SizedBox(
+                          height: MediaQuery.of(context).size.height * 0.45,
+                          child: _buildEmptyState(),
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
+                      itemCount: filteredItems.length,
+                      itemBuilder: (context, index) {
+                        final item = filteredItems[index];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _buildRichActivityCard(item),
+                        );
+                      },
+                    ),
+            ),
           ),
         ],
       ),
@@ -627,15 +727,15 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFE8F5E9),
+                          color: item.statusBgColor,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
                           item.statusText,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF2E7D32),
+                            color: item.statusTextColor,
                           ),
                         ),
                       ),

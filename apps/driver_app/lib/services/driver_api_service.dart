@@ -601,7 +601,7 @@ class DriverApiService {
 
   Future<List<OrderModel>> getDriverHistoryOrders(
     String driverId, {
-    String status = 'COMPLETED,CANCELLED',
+    String? status,
   }) {
     return getOrders(driverId: driverId, status: status);
   }
