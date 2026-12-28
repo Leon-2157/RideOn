@@ -70,13 +70,59 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
   int _countdownSeconds = 16;
   Timer? _countdownTimer;
 
-  // Data Mock Resto & Pengantaran Sesuai Figma
-  final String _storeName = 'Waroeng Bamboe';
-  final String _customerAddress = 'Jl. Dumai, ARUN No. 101 (Fikri)';
-  final String _earningText = 'Rp 15.000';
-  final String _tripDetails = 'Total Jarak Tempuh: 4.2 km Estimasi: 10 menit';
-  final String _pinCode = '4 0 9 2';
-  final String _orderId = 'ID : I2E4S68';
+  // Data Resto & Pengantaran asli dari widget.liveOrder
+  String get _storeName {
+    final live = widget.liveOrder;
+    if (live != null && live.storeName.isNotEmpty) return live.storeName;
+    if (live != null && live.pickupAddress.isNotEmpty) return live.pickupAddress;
+    return 'Resto Mitra RideOn';
+  }
+
+  String get _customerAddress {
+    final live = widget.liveOrder;
+    if (live == null || live.deliveryAddress.isEmpty) return '-';
+    final name = live.customerName.trim();
+    if (name.isNotEmpty &&
+        !live.deliveryAddress.toLowerCase().contains(name.toLowerCase())) {
+      return '${live.deliveryAddress} ($name)';
+    }
+    return live.deliveryAddress;
+  }
+
+  String get _earningText {
+    final live = widget.liveOrder;
+    if (live == null) return 'Rp 0';
+    final amount = live.driverNetEarning > 0
+        ? live.driverNetEarning
+        : (live.deliveryFee > 0 ? live.deliveryFee : 0);
+    final str = amount.toString();
+    final buffer = StringBuffer();
+    int count = 0;
+    for (int i = str.length - 1; i >= 0; i--) {
+      buffer.write(str[i]);
+      count++;
+      if (count % 3 == 0 && i != 0) buffer.write('.');
+    }
+    return 'Rp ${buffer.toString().split('').reversed.join()}';
+  }
+
+  String get _tripDetails {
+    final live = widget.liveOrder;
+    if (live != null && live.distanceKm > 0) {
+      final mins = (live.distanceKm * 2.5).ceil().clamp(3, 90);
+      return 'Total Jarak Tempuh: ${live.distanceKm.toStringAsFixed(1)} km Estimasi: $mins menit';
+    }
+    return 'Total Jarak Tempuh: -';
+  }
+
+  String get _pinCode => '-';
+
+  String get _orderId {
+    final live = widget.liveOrder;
+    if (live != null && live.orderCode.isNotEmpty) return 'ID : ${live.orderCode}';
+    final id = widget.orderId ?? live?.id ?? '';
+    return id.isNotEmpty ? 'ID : #$id' : '-';
+  }
 
   @override
   void initState() {
@@ -251,27 +297,6 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
             child: _buildMapBackground(),
           ),
 
-          // 2. Lingkaran Animasi Gelombang Radar (Pulsing Circle)
-          if (_isOnline)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Center(
-                  child: _buildRadarPulseAnimation(),
-                ),
-              ),
-            ),
-
-          // 3. Hotspot Badge "Area sibuk" di Peta
-          if (_isOnline)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: MediaQuery.of(context).size.height * 0.47,
-              child: Center(
-                child: _buildBusyAreaBadge(),
-              ),
-            ),
-
           // 4. Header Top Cards (Driver Profile & GPS SIAP)
           Positioned(
             top: 0,
@@ -353,13 +378,13 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
           ),
         ),
 
-        // POI Marker 1: Waroeng Bamboe
+        // POI Marker 1: Resto
         if (_orderState == FlexFoodOrderState.searching)
           Positioned(
             left: 24,
             bottom: 230,
             child: _buildPoiMarker(
-              title: 'Waroeng Bamboe',
+              title: _storeName,
               icon: Icons.restaurant_rounded,
               color: const Color(0xFFFF9800),
             ),
@@ -796,11 +821,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: InkWell(
         onTap: () {
-          // Akses mudah untuk simulasi order masuk
-          setState(() {
-            _orderState = FlexFoodOrderState.incoming;
-            _startCountdown();
-          });
+          // Hanya menunggu orderan nyata dari backend (simulasi dummy dinonaktifkan)
         },
         borderRadius: BorderRadius.circular(30),
         child: Container(
@@ -1486,7 +1507,9 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
                       builder: (context) => CallScreen(
                         customerName: widget.liveOrder?.customerName.isNotEmpty == true
                             ? widget.liveOrder!.customerName
-                            : 'Fikri',
+                            : (widget.liveOrder?.customerName.isNotEmpty == true
+                                ? widget.liveOrder!.customerName
+                                : 'Pelanggan'),
                         avatarInitials: 'F',
                         orderId: widget.orderId,
                       ),
@@ -1516,7 +1539,10 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (context) => ChatDetailScreen(
-                        customerName: 'Fikri',
+                        customerName:
+                            (widget.liveOrder?.customerName.isNotEmpty == true
+                                ? widget.liveOrder!.customerName
+                                : 'Pelanggan'),
                         avatarInitials: 'F',
                         orderId: widget.orderId,
                       ),
@@ -1642,11 +1668,16 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
                 ),
                 child: Column(
                   children: [
-                    _buildDialogRow('ID Transaksi', '#I2E4S67'),
+                    _buildDialogRow('ID Transaksi', _orderId),
                     const SizedBox(height: 8),
-                    _buildDialogRow('Tanggal & Jam', '5 Okt 2026 13:02 WIB'),
+                    _buildDialogRow(
+                      'Tanggal & Jam',
+                      widget.liveOrder?.createdAt.isNotEmpty == true
+                          ? widget.liveOrder!.createdAt
+                          : 'Hari ini',
+                    ),
                     const SizedBox(height: 8),
-                    _buildDialogRow('Biaya', 'Rp 183.000', isBold: true),
+                    _buildDialogRow('Biaya', _earningText, isBold: true),
                   ],
                 ),
               ),

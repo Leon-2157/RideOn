@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' as latlong;
 
 /// Reusable live OpenStreetMap widget for Driver Radar & Order Tracking.
@@ -30,9 +32,70 @@ class DriverLiveMap extends StatefulWidget {
 
 class _DriverLiveMapState extends State<DriverLiveMap> {
   final MapController _mapController = MapController();
+  List<latlong.LatLng> _osrmRoutePoints = const [];
+  String _lastRouteKey = '';
 
   bool _isValidCoord(double? lat, double? lng) =>
       lat != null && lng != null && (lat != 0.0 || lng != 0.0);
+
+  @override
+  void initState() {
+    super.initState();
+    _maybeFetchOsrmRoute();
+  }
+
+  Future<void> _maybeFetchOsrmRoute() async {
+    if (!widget.showRoute) return;
+    final waypoints = <latlong.LatLng>[];
+    if (_isValidCoord(widget.driverLat, widget.driverLng) &&
+        _isValidCoord(widget.pickupLat, widget.pickupLng)) {
+      waypoints.add(latlong.LatLng(widget.driverLat!, widget.driverLng!));
+    }
+    if (_isValidCoord(widget.pickupLat, widget.pickupLng)) {
+      waypoints.add(latlong.LatLng(widget.pickupLat!, widget.pickupLng!));
+    }
+    if (_isValidCoord(widget.dropoffLat, widget.dropoffLng)) {
+      waypoints.add(latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!));
+    }
+    if (waypoints.length < 2) return;
+
+    final key = waypoints
+        .map((p) =>
+            '${p.longitude.toStringAsFixed(4)},${p.latitude.toStringAsFixed(4)}')
+        .join(';');
+    if (key == _lastRouteKey) return;
+    _lastRouteKey = key;
+
+    try {
+      final uri = Uri.parse(
+        'https://router.project-osrm.org/route/v1/driving/$key?overview=full&geometries=geojson',
+      );
+      final res = await http.get(uri).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+        final routes = decoded['routes'] as List? ?? [];
+        if (routes.isNotEmpty) {
+          final coords =
+              ((routes.first as Map)['geometry'] as Map)['coordinates']
+                      as List? ??
+                  [];
+          final pts = coords
+              .whereType<List>()
+              .where((c) => c.length >= 2)
+              .map(
+                (c) => latlong.LatLng(
+                  (c[1] as num).toDouble(),
+                  (c[0] as num).toDouble(),
+                ),
+              )
+              .toList();
+          if (pts.length >= 2 && mounted && key == _lastRouteKey) {
+            setState(() => _osrmRoutePoints = pts);
+          }
+        }
+      }
+    } catch (_) {}
+  }
 
   @override
   void didUpdateWidget(covariant DriverLiveMap oldWidget) {
@@ -41,6 +104,15 @@ class _DriverLiveMapState extends State<DriverLiveMap> {
         widget.driverLng != oldWidget.driverLng;
     final pickupChanged = widget.pickupLat != oldWidget.pickupLat ||
         widget.pickupLng != oldWidget.pickupLng;
+    final dropoffChanged = widget.dropoffLat != oldWidget.dropoffLat ||
+        widget.dropoffLng != oldWidget.dropoffLng;
+
+    if (driverChanged || pickupChanged || dropoffChanged) {
+      if (pickupChanged || dropoffChanged) {
+        _osrmRoutePoints = const [];
+      }
+      _maybeFetchOsrmRoute();
+    }
 
     if ((driverChanged || pickupChanged) &&
         _isValidCoord(widget.driverLat, widget.driverLng)) {
@@ -77,11 +149,13 @@ class _DriverLiveMapState extends State<DriverLiveMap> {
             ? 15.0
             : 5.0;
 
-    final routePoints = <latlong.LatLng>[
+    final fallbackRoute = <latlong.LatLng>[
       if (driverPoint != null && pickupPoint != null) driverPoint,
       ?pickupPoint,
       ?dropoffPoint,
     ];
+    final routePoints =
+        _osrmRoutePoints.length >= 2 ? _osrmRoutePoints : fallbackRoute;
 
     double? distanceToTargetKm;
     if (driverPoint != null && pickupPoint != null) {
@@ -112,8 +186,17 @@ class _DriverLiveMapState extends State<DriverLiveMap> {
                 polylines: [
                   Polyline(
                     points: routePoints,
+                    strokeWidth: 7.5,
+                    color: Colors.white.withValues(alpha: 0.92),
+                    strokeCap: StrokeCap.round,
+                    strokeJoin: StrokeJoin.round,
+                  ),
+                  Polyline(
+                    points: routePoints,
                     strokeWidth: 4.5,
                     color: const Color(0xFF6B48FC),
+                    strokeCap: StrokeCap.round,
+                    strokeJoin: StrokeJoin.round,
                   ),
                 ],
               ),
