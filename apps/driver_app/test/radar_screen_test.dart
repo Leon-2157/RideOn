@@ -694,14 +694,14 @@ void main() {
       expect(find.text('Per Bulan'), findsOneWidget);
       expect(find.text('Per Tahun'), findsOneWidget);
       expect(find.text('Mingguan (7 Hari)'), findsOneWidget);
-      expect(find.text('Total: Rp 1.105.000'), findsOneWidget);
+      expect(find.text('Total: Rp 0'), findsOneWidget);
 
       // Switch ke Per Hari
       await tester.tap(find.text('Per Hari'));
       await tester.pumpAndSettle();
 
       expect(find.text('Harian (Hari Ini)'), findsOneWidget);
-      expect(find.text('Total: Rp 65.000'), findsOneWidget);
+      expect(find.text('Total: Rp 0'), findsOneWidget);
       expect(find.text('06:00'), findsOneWidget);
       expect(find.text('12:00'), findsOneWidget);
 
@@ -709,8 +709,8 @@ void main() {
       await tester.tap(find.text('Per Bulan'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Bulanan (Okt 2026)'), findsOneWidget);
-      expect(find.text('Total: Rp 4.755.000'), findsOneWidget);
+      expect(find.textContaining('Bulanan ('), findsOneWidget);
+      expect(find.text('Total: Rp 0'), findsOneWidget);
       expect(find.text('Mgg 1'), findsOneWidget);
       expect(find.text('Mgg 4'), findsOneWidget);
 
@@ -718,8 +718,8 @@ void main() {
       await tester.tap(find.text('Per Tahun'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Tahunan (2026)'), findsOneWidget);
-      expect(find.text('Total: Rp 49.855.000'), findsOneWidget);
+      expect(find.textContaining('Tahunan ('), findsOneWidget);
+      expect(find.text('Total: Rp 0'), findsOneWidget);
       expect(find.text('Jan'), findsOneWidget);
       expect(find.text('Okt'), findsOneWidget);
 

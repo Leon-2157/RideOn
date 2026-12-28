@@ -160,56 +160,21 @@ class _RadarScreenState extends State<RadarScreen>
   Timer? _autoOrderTimer;
 
   static const List<RadarMockOrder> _mockOrders = [
-    // 1. Antar Penumpang (FlexRide)
     RadarMockOrder(
       serviceBadge: 'ANTAR PENUMPANG',
       badgeBgColor: Color(0xFFC6BCFF),
       badgeTextColor: Color(0xFF4C2DF2),
-      customerName: 'M.Topik',
-      fareText: 'Ongkir: Rp 35.000',
-      pickupAddress: 'Titik Jemput Pelanggan',
-      destinationAddress: 'Tujuan Pelanggan',
-      tripDetails: 'Jarak Jemput: 2.9km Jarak Antar: 18 km Estimasi: 25 mnt',
+      customerName: 'Pelanggan',
+      fareText: 'Ongkir: Rp 0',
+      pickupAddress: '-',
+      destinationAddress: '-',
+      tripDetails: '-',
       serviceType: 'FLEXRIDE',
       safetyReminder:
           'Pastikan penumpang sudah memakai helm standar sebelum melaju.',
       customerIcon: Icons.person,
-      transactionId: '#I2E4S67',
-      transactionFare: 'Rp 183.000',
-    ),
-    // 2. Pesan Makanan (FlexFood)
-    RadarMockOrder(
-      serviceBadge: 'PESAN MAKANAN',
-      badgeBgColor: Color(0xFFFFE0B2),
-      badgeTextColor: Color(0xFFE65100),
-      customerName: 'Waroeng Bamboe (Fikri)',
-      fareText: 'Ongkir: Rp 15.000',
-      pickupAddress: 'Waroeng Bamboe, Jl. Merdeka',
-      destinationAddress: 'Jl. Dumai, ARUN No. 101 (Fikri)',
-      tripDetails: 'Jarak Resto: 1.2km Jarak Antar: 3.0 km Estimasi: 12 mnt',
-      serviceType: 'FLEXFOOD',
-      safetyReminder:
-          'Pastikan pesanan makanan tersegel rapi dan sesuai struk resto.',
-      customerIcon: Icons.fastfood_rounded,
-      transactionId: '#F9B2D41',
-      transactionFare: 'Rp 15.000',
-    ),
-    // 3. Titip Belanja (FlexSend)
-    RadarMockOrder(
-      serviceBadge: 'TITIP BELANJA',
-      badgeBgColor: Color(0xFFE0F2F1),
-      badgeTextColor: Color(0xFF00897B),
-      customerName: 'Gufran (Titip Belanja)',
-      fareText: 'Ongkir: Rp 25.000',
-      pickupAddress: 'Pasar Pagi Batuphat & Apotik',
-      destinationAddress: 'Jl. Lauser No. 45 (Gufran)',
-      tripDetails: 'Jarak Toko: 2.1km Jarak Antar: 3.4 km Estimasi: 20 mnt',
-      serviceType: 'FLEXSEND',
-      safetyReminder:
-          'Periksa kembali nota belanja dan barang titipan sebelum diantar.',
-      customerIcon: Icons.shopping_bag_rounded,
-      transactionId: '#S8K1L90',
-      transactionFare: 'Rp 25.000',
+      transactionId: '-',
+      transactionFare: 'Rp 0',
     ),
   ];
 
@@ -280,160 +245,179 @@ class _RadarScreenState extends State<RadarScreen>
   // Modal Kas Talangan State Sesuai Figma dasboard driver 1.png & dasboard driver.png
   String _cashLimit = 'Rp 0';
 
-  // State Grafik Pendapatan Driver (Harian, Mingguan, Bulanan, Tahunan)
+  // State Grafik Pendapatan Driver (Harian, Mingguan, Bulanan, Tahunan) — 100% data nyata dari API
   IncomePeriod _selectedIncomePeriod = IncomePeriod.mingguan;
   int _selectedIncomeItemIndex = 6; // Default: Hari Ini
   bool _isLineChartMode = false;
+  List<OrderModel> _completedOrders = const [];
 
-  // 1. Data Pendapatan Harian (kosong hingga ada transaksi nyata dari server)
-  static const List<IncomeChartItem> _hourlyIncomeData = [
-    IncomeChartItem(
-      label: '06:00',
-      fullLabel: 'Pukul 06:00 - 09:00',
-      dateText: 'Hari ini',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: '09:00',
-      fullLabel: 'Pukul 09:00 - 12:00',
-      dateText: 'Hari ini',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: '12:00',
-      fullLabel: 'Pukul 12:00 - 15:00',
-      dateText: 'Hari ini',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: '15:00',
-      fullLabel: 'Pukul 15:00 - 18:00',
-      dateText: 'Hari ini',
-      amount: 0,
-      trips: 0,
-      isCurrent: true,
-    ),
-    IncomeChartItem(
-      label: '18:00',
-      fullLabel: 'Pukul 18:00 - 21:00',
-      dateText: 'Hari ini',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: '21:00',
-      fullLabel: 'Pukul 21:00 - 24:00',
-      dateText: 'Hari ini',
-      amount: 0,
-      trips: 0,
-    ),
+  static const List<String> _monthShortNames = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+  ];
+  static const List<String> _monthFullNames = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+  ];
+  static const List<String> _dayShortNames = [
+    'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min',
+  ];
+  static const List<String> _dayFullNames = [
+    'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu',
   ];
 
-  // 2. Data Pendapatan Mingguan (Senin s/d Minggu)
-  static const List<IncomeChartItem> _weeklyIncomeData = [
-    IncomeChartItem(
-      label: 'Sen',
-      fullLabel: 'Senin',
-      dateText: '-',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: 'Sel',
-      fullLabel: 'Selasa',
-      dateText: '-',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: 'Rab',
-      fullLabel: 'Rabu',
-      dateText: '-',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: 'Kam',
-      fullLabel: 'Kamis',
-      dateText: '-',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: 'Jum',
-      fullLabel: 'Jumat',
-      dateText: '-',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: 'Sab',
-      fullLabel: 'Sabtu',
-      dateText: '-',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: 'Min',
-      fullLabel: 'Minggu',
-      dateText: '-',
-      amount: 0,
-      trips: 0,
-      isCurrent: true,
-    ),
-  ];
+  String _formatDateShort(DateTime d) =>
+      '${d.day} ${_monthShortNames[d.month - 1]} ${d.year}';
 
-  // 3. Data Pendapatan Bulanan
-  static const List<IncomeChartItem> _monthlyIncomeData = [
-    IncomeChartItem(
-      label: 'Mgg 1',
-      fullLabel: 'Minggu ke-1',
-      dateText: '-',
-      amount: 0,
-      trips: 0,
-      isCurrent: true,
-    ),
-    IncomeChartItem(
-      label: 'Mgg 2',
-      fullLabel: 'Minggu ke-2',
-      dateText: '-',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: 'Mgg 3',
-      fullLabel: 'Minggu ke-3',
-      dateText: '-',
-      amount: 0,
-      trips: 0,
-    ),
-    IncomeChartItem(
-      label: 'Mgg 4',
-      fullLabel: 'Minggu ke-4',
-      dateText: '-',
-      amount: 0,
-      trips: 0,
-    ),
-  ];
+  DateTime? _parseOrderDate(String raw) {
+    if (raw.isEmpty) return null;
+    return DateTime.tryParse(raw)?.toLocal();
+  }
 
-  // 4. Data Pendapatan Tahunan
-  static const List<IncomeChartItem> _yearlyIncomeData = [
-    IncomeChartItem(label: 'Jan', fullLabel: 'Januari', dateText: '-', amount: 0, trips: 0),
-    IncomeChartItem(label: 'Feb', fullLabel: 'Februari', dateText: '-', amount: 0, trips: 0),
-    IncomeChartItem(label: 'Mar', fullLabel: 'Maret', dateText: '-', amount: 0, trips: 0),
-    IncomeChartItem(label: 'Apr', fullLabel: 'April', dateText: '-', amount: 0, trips: 0),
-    IncomeChartItem(label: 'Mei', fullLabel: 'Mei', dateText: '-', amount: 0, trips: 0),
-    IncomeChartItem(label: 'Jun', fullLabel: 'Juni', dateText: '-', amount: 0, trips: 0),
-    IncomeChartItem(label: 'Jul', fullLabel: 'Juli', dateText: '-', amount: 0, trips: 0),
-    IncomeChartItem(label: 'Agu', fullLabel: 'Agustus', dateText: '-', amount: 0, trips: 0),
-    IncomeChartItem(label: 'Sep', fullLabel: 'September', dateText: '-', amount: 0, trips: 0),
-    IncomeChartItem(label: 'Okt', fullLabel: 'Oktober', dateText: '-', amount: 0, trips: 0, isCurrent: true),
-    IncomeChartItem(label: 'Nov', fullLabel: 'November', dateText: '-', amount: 0, trips: 0),
-    IncomeChartItem(label: 'Des', fullLabel: 'Desember', dateText: '-', amount: 0, trips: 0),
-  ];
+  Future<void> _loadIncomeStatsFromApi() async {
+    if (!DriverApiService().hasSession) {
+      await DriverApiService().restoreSession();
+    }
+    if (!DriverApiService().hasSession) return;
+    final driverId =
+        widget.driverId ?? await DriverApiService().getSavedDriverId();
+    if (driverId == null || driverId.isEmpty) return;
+    try {
+      final orders = await DriverApiService()
+          .getDriverHistoryOrders(driverId, status: 'COMPLETED');
+      if (!mounted) return;
+      setState(() {
+        _completedOrders = orders;
+      });
+    } catch (e) {
+      debugPrint('[RadarScreen] loadIncomeStats error: $e');
+    }
+  }
+
+  List<IncomeChartItem> get _hourlyIncomeData {
+    final now = DateTime.now();
+    final todayStr = _formatDateShort(now);
+    const buckets = [
+      (6, 9, '06:00', 'Pukul 06:00 - 09:00'),
+      (9, 12, '09:00', 'Pukul 09:00 - 12:00'),
+      (12, 15, '12:00', 'Pukul 12:00 - 15:00'),
+      (15, 18, '15:00', 'Pukul 15:00 - 18:00'),
+      (18, 21, '18:00', 'Pukul 18:00 - 21:00'),
+      (21, 24, '21:00', 'Pukul 21:00 - 24:00'),
+    ];
+    return buckets.map((b) {
+      int sum = 0;
+      int trips = 0;
+      for (final o in _completedOrders) {
+        final dt = _parseOrderDate(o.createdAt);
+        if (dt != null &&
+            dt.year == now.year &&
+            dt.month == now.month &&
+            dt.day == now.day &&
+            dt.hour >= b.$1 &&
+            dt.hour < b.$2) {
+          sum += o.driverNetEarning;
+          trips++;
+        }
+      }
+      return IncomeChartItem(
+        label: b.$3,
+        fullLabel: b.$4,
+        dateText: todayStr,
+        amount: sum,
+        trips: trips,
+        isCurrent: now.hour >= b.$1 && now.hour < b.$2,
+      );
+    }).toList();
+  }
+
+  List<IncomeChartItem> get _weeklyIncomeData {
+    final now = DateTime.now();
+    final items = <IncomeChartItem>[];
+    for (int offset = 6; offset >= 0; offset--) {
+      final day = DateTime(now.year, now.month, now.day)
+          .subtract(Duration(days: offset));
+      int sum = 0;
+      int trips = 0;
+      for (final o in _completedOrders) {
+        final dt = _parseOrderDate(o.createdAt);
+        if (dt != null &&
+            dt.year == day.year &&
+            dt.month == day.month &&
+            dt.day == day.day) {
+          sum += o.driverNetEarning;
+          trips++;
+        }
+      }
+      items.add(IncomeChartItem(
+        label: _dayShortNames[day.weekday - 1],
+        fullLabel: _dayFullNames[day.weekday - 1],
+        dateText: _formatDateShort(day),
+        amount: sum,
+        trips: trips,
+        isCurrent: offset == 0,
+      ));
+    }
+    return items;
+  }
+
+  List<IncomeChartItem> get _monthlyIncomeData {
+    final now = DateTime.now();
+    final monthShort = _monthShortNames[now.month - 1];
+    final weeks = [
+      (1, 7, 'Mgg 1'),
+      (8, 14, 'Mgg 2'),
+      (15, 21, 'Mgg 3'),
+      (22, 31, 'Mgg 4'),
+    ];
+    return weeks.map((w) {
+      int sum = 0;
+      int trips = 0;
+      for (final o in _completedOrders) {
+        final dt = _parseOrderDate(o.createdAt);
+        if (dt != null &&
+            dt.year == now.year &&
+            dt.month == now.month &&
+            dt.day >= w.$1 &&
+            dt.day <= w.$2) {
+          sum += o.driverNetEarning;
+          trips++;
+        }
+      }
+      return IncomeChartItem(
+        label: w.$3,
+        fullLabel: '${w.$3} (${w.$1}-${w.$2} $monthShort)',
+        dateText: '${w.$1} - ${w.$2} $monthShort ${now.year}',
+        amount: sum,
+        trips: trips,
+        isCurrent: now.day >= w.$1 && now.day <= w.$2,
+      );
+    }).toList();
+  }
+
+  List<IncomeChartItem> get _yearlyIncomeData {
+    final now = DateTime.now();
+    return List.generate(12, (idx) {
+      final m = idx + 1;
+      int sum = 0;
+      int trips = 0;
+      for (final o in _completedOrders) {
+        final dt = _parseOrderDate(o.createdAt);
+        if (dt != null && dt.year == now.year && dt.month == m) {
+          sum += o.driverNetEarning;
+          trips++;
+        }
+      }
+      return IncomeChartItem(
+        label: _monthShortNames[idx],
+        fullLabel: '${_monthFullNames[idx]} ${now.year}',
+        dateText: '${_monthFullNames[idx]} ${now.year}',
+        amount: sum,
+        trips: trips,
+        isCurrent: now.month == m,
+      );
+    });
+  }
 
   List<IncomeChartItem> get _currentPeriodData {
     switch (_selectedIncomePeriod) {
@@ -537,6 +521,85 @@ class _RadarScreenState extends State<RadarScreen>
       _startPolling();
       _subscribeRtdbOffers();
     }
+    unawaited(_loadIncomeStatsFromApi());
+    unawaited(_checkAndResumeActiveOrder());
+  }
+
+  Future<void> _checkAndResumeActiveOrder() async {
+    if (!DriverApiService().hasSession) {
+      await DriverApiService().restoreSession();
+    }
+    if (!DriverApiService().hasSession) return;
+    final driverId =
+        widget.driverId ?? await DriverApiService().getSavedDriverId();
+    if (driverId == null || driverId.isEmpty) return;
+    try {
+      final activeOrders = await DriverApiService().getOrders(
+        driverId: driverId,
+        status: 'DRIVER_ASSIGNED,DRIVER_AT_PICKUP,IN_TRANSIT,DELIVERED',
+      );
+      if (!mounted || activeOrders.isEmpty) return;
+      final active = activeOrders.first;
+      _pollTimer?.cancel();
+      _countdownTimer?.cancel();
+      setState(() {
+        _activeLiveOrder = active;
+        _liveIncomingOrder = null;
+      });
+      if (active.isFlexFood) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (context) => RadarFlexFoodScreen(
+              driverName: _effectiveDriverName,
+              plateNumber: _effectivePlateNumber,
+              orderId: active.id,
+              liveOrder: active,
+              initialOrderState: FlexFoodOrderState.pickupPin,
+              onOpenMaps: widget.onOpenMaps,
+            ),
+          ),
+        ).then((_) {
+          if (mounted) {
+            setState(() {
+              _activeLiveOrder = null;
+              _orderState =
+                  _isOnline ? RadarOrderState.searching : RadarOrderState.dashboard;
+            });
+            if (_isOnline) _startPolling();
+            unawaited(_loadIncomeStatsFromApi());
+          }
+        });
+      } else if (active.isFlexSend) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (context) => RadarFlexSendScreen(
+              driverName: _effectiveDriverName,
+              plateNumber: _effectivePlateNumber,
+              orderId: active.id,
+              liveOrder: active,
+              initialOrderState: FlexSendOrderState.shoppingChecklist,
+              onOpenMaps: widget.onOpenMaps,
+            ),
+          ),
+        ).then((_) {
+          if (mounted) {
+            setState(() {
+              _activeLiveOrder = null;
+              _orderState =
+                  _isOnline ? RadarOrderState.searching : RadarOrderState.dashboard;
+            });
+            if (_isOnline) _startPolling();
+            unawaited(_loadIncomeStatsFromApi());
+          }
+        });
+      } else {
+        setState(() {
+          _orderState = RadarOrderState.accepted;
+        });
+      }
+    } catch (e) {
+      debugPrint('[RadarScreen] checkAndResumeActiveOrder error: $e');
+    }
   }
 
   String get _effectiveDriverName {
@@ -599,6 +662,7 @@ class _RadarScreenState extends State<RadarScreen>
   }
 
   Future<void> _pollAvailableOrdersOnce() async {
+    if (_activeLiveOrder != null) return;
     if (!DriverApiService().hasSession) {
       await DriverApiService().restoreSession();
     }
@@ -1283,17 +1347,19 @@ class _RadarScreenState extends State<RadarScreen>
             Positioned(
               left: 0,
               right: 0,
-              bottom: 70.0 + MediaQuery.of(context).padding.bottom, // Di atas Bottom Navigation Bar dengan margin pas
+              bottom: (_orderState == RadarOrderState.accepted ? 16.0 : 70.0) +
+                  MediaQuery.of(context).padding.bottom,
               child: _buildBottomOrderContent(),
             ),
 
-          // 6. Bottom Navigation Bar
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: _buildBottomNavigationBar(),
-          ),
+          // 6. Bottom Navigation Bar (disembunyikan saat driver sedang mengerjakan order)
+          if (_orderState != RadarOrderState.accepted)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _buildBottomNavigationBar(),
+            ),
         ],
       ),
     );
@@ -1985,50 +2051,45 @@ class _RadarScreenState extends State<RadarScreen>
       case IncomePeriod.mingguan:
         return 'Pendapatan Bersih ${item.fullLabel}';
       case IncomePeriod.bulanan:
-        return 'Pendapatan Bersih Bulan Oktober';
+        return 'Pendapatan Bersih Bulan ${_monthFullNames[DateTime.now().month - 1]}';
       case IncomePeriod.tahunan:
-        return 'Pendapatan Bersih Tahun 2026';
+        return 'Pendapatan Bersih Tahun ${DateTime.now().year}';
     }
   }
 
   String _getPeriodSubheader() {
+    final now = DateTime.now();
     switch (_selectedIncomePeriod) {
       case IncomePeriod.harian:
         return 'Harian (Hari Ini)';
       case IncomePeriod.mingguan:
         return 'Mingguan (7 Hari)';
       case IncomePeriod.bulanan:
-        return 'Bulanan (Okt 2026)';
+        return 'Bulanan (${_monthShortNames[now.month - 1]} ${now.year})';
       case IncomePeriod.tahunan:
-        return 'Tahunan (2026)';
+        return 'Tahunan (${now.year})';
     }
   }
 
   String _getPeriodTotalText() {
-    switch (_selectedIncomePeriod) {
-      case IncomePeriod.harian:
-        return 'Total: Rp 65.000';
-      case IncomePeriod.mingguan:
-        return 'Total: Rp 1.105.000';
-      case IncomePeriod.bulanan:
-        return 'Total: Rp 4.755.000';
-      case IncomePeriod.tahunan:
-        return 'Total: Rp 49.855.000';
-    }
+    final total = _currentPeriodData.fold<int>(0, (sum, e) => sum + e.amount);
+    return 'Total: ${_formatRupiah(total)}';
   }
 
   String _getPeriodFooterSummary(IncomeChartItem activeData) {
+    final totalTrips =
+        _currentPeriodData.fold<int>(0, (sum, e) => sum + e.trips);
     switch (_selectedIncomePeriod) {
       case IncomePeriod.harian:
-        return 'Hari Ini: 2 Order';
+        return 'Hari Ini: $totalTrips Order';
       case IncomePeriod.mingguan:
         return activeData.isCurrent
-            ? 'Mingguan: 31 Order'
+            ? 'Mingguan: $totalTrips Order'
             : '${activeData.fullLabel}: ${activeData.trips} Order';
       case IncomePeriod.bulanan:
-        return 'Bulanan: 129 Order';
+        return 'Bulanan: $totalTrips Order';
       case IncomePeriod.tahunan:
-        return 'Tahunan: 1.346 Order';
+        return 'Tahunan: $totalTrips Order';
     }
   }
 
@@ -3095,16 +3156,16 @@ class _RadarScreenState extends State<RadarScreen>
             : (live.pickupAddress.isNotEmpty
                 ? live.pickupAddress
                 : 'Resto Mitra RideOn'))
-        : 'Waroeng Bamboe';
+        : 'Resto Mitra RideOn';
     final String storeMapsQuery = live != null
         ? (live.pickupAddress.isNotEmpty ? live.pickupAddress : storeTitle)
-        : 'Waroeng Bamboe, Jl. Merdeka';
+        : '';
 
     final String deliveryBase = live != null
         ? (live.deliveryAddress.isNotEmpty
             ? live.deliveryAddress
             : 'Alamat pengantaran pelanggan')
-        : 'Jl. Dumai, ARUN No. 101 (Fikri)';
+        : 'Alamat pengantaran pelanggan';
     final String customerName = (live?.customerName ?? '').trim();
     final String deliveryTitle = (live != null &&
             customerName.isNotEmpty &&
@@ -3113,9 +3174,9 @@ class _RadarScreenState extends State<RadarScreen>
         : deliveryBase;
     final String deliveryMapsQuery = deliveryBase;
 
-    final String distanceText = live != null
+    final String distanceText = live != null && live.distanceKm > 0
         ? 'Total Jarak Tempuh: ${live.distanceKm.toStringAsFixed(1)} km Estimasi: ${(live.distanceKm * 2.5).ceil().clamp(3, 90)} menit'
-        : 'Total Jarak Tempuh: 4.2 km Estimasi: 10 menit';
+        : 'Total Jarak Tempuh: -';
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12),
