@@ -149,7 +149,7 @@ class CustomerOrder {
         driverPlate:
             (j['driver_vehicle_plate'] ?? j['driver_plate'] ?? '').toString(),
         driverVehicleBrand: (j['driver_vehicle_brand'] ?? '').toString(),
-        driverRating: (j['driver_rating'] as num?)?.toDouble() ?? 5.0,
+        driverRating: (j['driver_rating'] as num?)?.toDouble() ?? 0.0,
         storeId: (j['store_id'] ?? '').toString(),
         storeName: (j['store_name'] ?? '').toString(),
         pickupAddress: (j['pickup_address'] ?? '').toString(),

@@ -160,7 +160,9 @@ class _TokoHomeScreenState extends State<TokoHomeScreen> {
   }
 
   void _showNotificationSheet() {
-    _notifications[3]['time'] = '${TokoState.openHour.value} WIB';
+    if (_notifications.length > 3) {
+      _notifications[3]['time'] = '${TokoState.openHour.value} WIB';
+    }
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -175,14 +177,18 @@ class _TokoHomeScreenState extends State<TokoHomeScreen> {
           });
         },
         onMarkOneRead: (index) {
-          setState(() {
-            _notifications[index]['isRead'] = true;
-          });
+          if (index >= 0 && index < _notifications.length) {
+            setState(() {
+              _notifications[index]['isRead'] = true;
+            });
+          }
         },
         onViewOrder: () {
-          setState(() {
-            _notifications[0]['isRead'] = true;
-          });
+          if (_notifications.isNotEmpty) {
+            setState(() {
+              _notifications[0]['isRead'] = true;
+            });
+          }
           Navigator.pop(ctx);
           widget.onNavigateTab?.call(1);
         },

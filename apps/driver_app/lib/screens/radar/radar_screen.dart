@@ -151,7 +151,6 @@ class _RadarScreenState extends State<RadarScreen>
   Map<String, dynamic>? _lastCompletionResult;
 
   late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
 
   int _countdownSeconds = 16;
   Timer? _countdownTimer;
@@ -495,11 +494,6 @@ class _RadarScreenState extends State<RadarScreen>
         _orderState != RadarOrderState.dashboard) {
       _pulseController.repeat();
     }
-
-    _pulseAnimation = CurvedAnimation(
-      parent: _pulseController,
-      curve: Curves.easeOut,
-    );
 
     _countdownSeconds = _currentOrder.serviceType == 'FLEXSEND' ? 18 : 16;
     if (_orderState == RadarOrderState.incoming && widget.enableRadarAnimation) {
@@ -967,16 +961,6 @@ class _RadarScreenState extends State<RadarScreen>
     _scheduleNextAutoOrder();
   }
 
-  void _triggerSimulateIncomingOrder() {
-    if (!_isOnline) return;
-    _autoOrderTimer?.cancel();
-    setState(() {
-      _orderState = RadarOrderState.incoming;
-      _countdownSeconds = _currentOrder.serviceType == 'FLEXSEND' ? 18 : 16;
-    });
-    _startCountdown();
-  }
-
   Future<void> _showCompletionDialog() async {
     final active = _activeLiveOrder;
     if (active != null && DriverApiService().hasSession) {
@@ -1376,122 +1360,6 @@ class _RadarScreenState extends State<RadarScreen>
       dropoffLat: live?.dropoffLat,
       dropoffLng: live?.dropoffLng,
       showRoute: _orderState != RadarOrderState.searching,
-    );
-  }
-
-  /// 2. Gelombang Animasi Radar
-  Widget _buildRadarPulseAnimation() {
-    return AnimatedBuilder(
-      animation: _pulseAnimation,
-      builder: (context, child) {
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            // Gelombang Luar
-            Container(
-              width: 260 * _pulseAnimation.value,
-              height: 260 * _pulseAnimation.value,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0xFF8B68FC).withValues(
-                    alpha: 1.0 - _pulseAnimation.value,
-                  ),
-                  width: 2,
-                ),
-              ),
-            ),
-            // Gelombang Tengah Hijau
-            Container(
-              width: 180,
-              height: 180,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0xFF00FF66).withValues(alpha: 0.6),
-                  width: 1.5,
-                  style: BorderStyle.solid,
-                ),
-              ),
-            ),
-            // Lingkaran Ungu Dalam
-            Container(
-              width: 110,
-              height: 110,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFF6B48FC).withValues(alpha: 0.15),
-                border: Border.all(
-                  color: const Color(0xFFB4A1FF),
-                  width: 1.5,
-                ),
-              ),
-            ),
-            // Pin Lokasi Driver (Titik Hijau Menyala)
-            Container(
-              width: 16,
-              height: 16,
-              decoration: BoxDecoration(
-                color: const Color(0xFF00FF66),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2.5),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF00FF66).withValues(alpha: 0.6),
-                    blurRadius: 8,
-                    spreadRadius: 2,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  /// 3. Badge "Area sibuk"
-  Widget _buildBusyAreaBadge() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.25),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Icon Signal Kuning Oranye
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: const BoxDecoration(
-              color: Color(0xFFFFD54F),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.bar_chart_rounded,
-              color: Color(0xFFE65100),
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 8),
-          const Text(
-            'Area sibuk',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-              shadows: [
-                Shadow(
-                  color: Colors.black54,
-                  blurRadius: 4,
-                  offset: Offset(0, 1),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 

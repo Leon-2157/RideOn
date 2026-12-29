@@ -703,7 +703,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   Widget _buildBuyerNote() {
-    final note = widget.order['buyerNote'] as String? ?? '';
+    final note = (widget.order['buyerNote'] as String? ?? '').trim();
+    if (note.isEmpty) return const SizedBox.shrink();
+    final itemDetails = widget.order['itemDetails'] as List<dynamic>?;
+    if (itemDetails != null && itemDetails.length == 1) {
+      final tags = (itemDetails.first as Map<String, dynamic>)['tags'] as List<dynamic>?;
+      if (tags != null && tags.length == 1 && tags.first.toString().trim() == note) {
+        return const SizedBox.shrink();
+      }
+    }
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -925,7 +933,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   Widget _buildCourierCallCard() {
     final driverName = widget.order['driverName'] as String? ?? 'Kurir Mitra';
-    final driverPlat = widget.order['driverPlat'] as String? ?? 'Plat Motor Driver';
+    final rawPlat = (widget.order['driverPlat'] as String? ?? '').trim();
+    final driverPlat = rawPlat.isNotEmpty ? rawPlat : 'Kurir Mitra RideOn';
 
     return Container(
       padding: const EdgeInsets.all(16),

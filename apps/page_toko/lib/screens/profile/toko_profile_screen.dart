@@ -916,8 +916,14 @@ class _LocationSheetState extends State<_LocationSheet> {
       if (result.address.trim().isNotEmpty) {
         _addressController.text = result.address.trim();
       }
-      if (result.postalCode.trim().isNotEmpty) {
-        _postalController.text = result.postalCode.trim();
+      final postal = result.postalCode.trim();
+      if (postal.isNotEmpty) {
+        _postalController.text = postal;
+      } else {
+        final match = RegExp(r'\b(\d{5})\b').firstMatch(result.address);
+        if (match != null) {
+          _postalController.text = match.group(1)!;
+        }
       }
     });
   }

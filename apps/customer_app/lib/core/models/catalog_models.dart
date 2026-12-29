@@ -165,7 +165,7 @@ class PublicMenuItem {
     this.storeLat = 5.2041,
     this.storeLng = 97.0638,
     this.storeIsOpen = true,
-    this.ratingAvg = 4.8,
+    this.ratingAvg = 0.0,
     this.soldCount = 0,
   });
 
@@ -193,7 +193,7 @@ class PublicMenuItem {
       storeLat: (j['store_lat'] as num?)?.toDouble() ?? 5.2041,
       storeLng: (j['store_lng'] as num?)?.toDouble() ?? 97.0638,
       storeIsOpen: j['store_is_open'] != false,
-      ratingAvg: (j['rating_avg'] as num?)?.toDouble() ?? 4.8,
+      ratingAvg: (j['rating_avg'] as num?)?.toDouble() ?? 0.0,
       soldCount: (j['sold_count'] as num?)?.toInt() ?? 0,
     );
   }
@@ -253,7 +253,7 @@ class PublicStore {
     this.isOpen = true,
     this.openTime = '08:00',
     this.closeTime = '22:00',
-    this.ratingAvg = 4.8,
+    this.ratingAvg = 0.0,
     this.menus = const [],
   });
 
@@ -272,7 +272,7 @@ class PublicStore {
         isOpen: j['is_open'] != false,
         openTime: (j['open_time'] ?? '08:00').toString(),
         closeTime: (j['close_time'] ?? '22:00').toString(),
-        ratingAvg: (j['rating_avg'] as num?)?.toDouble() ?? 4.8,
+        ratingAvg: (j['rating_avg'] as num?)?.toDouble() ?? 0.0,
         menus: (j['menus'] as List? ?? [])
             .whereType<Map<String, dynamic>>()
             .map(PublicMenuItem.fromJson)

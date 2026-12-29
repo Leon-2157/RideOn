@@ -634,7 +634,10 @@ void main() {
     expect(find.byKey(const Key('input_edit_store_name')), findsOneWidget);
     await tester.enterText(find.byKey(const Key('input_edit_store_name')), 'Dapur Nusantara');
     await tester.enterText(find.byKey(const Key('input_edit_owner_name')), 'Budi Santoso');
-    await tester.tap(find.text('SIMPAN PERUBAHAN'));
+    final saveProfileBtn = find.text('SIMPAN PERUBAHAN');
+    await tester.ensureVisible(saveProfileBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(saveProfileBtn);
     await tester.pumpAndSettle();
 
     expect(TokoState.storeName.value, 'Dapur Nusantara');

@@ -59,8 +59,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Konfirmasi Pesanan'), findsOneWidget);
 
-      // Confirm order from sheet -> transitions to Checkout
+      // Confirm order from sheet -> tap Keranjang SnackBar action -> Lanjut Checkout
       await tester.tap(find.textContaining('Konfirmasi Pesanan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keranjang'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lanjut Checkout'));
       await tester.pumpAndSettle();
 
       // 4. Checkout Screen
@@ -71,7 +75,10 @@ void main() {
       expect(find.textContaining('Pesan Makanan Sekarang'), findsOneWidget);
 
       // Tap Pesan Makanan Sekarang -> transitions to Tracking
-      await tester.tap(find.textContaining('Pesan Makanan Sekarang'));
+      final orderBtn = find.textContaining('Pesan Makanan Sekarang');
+      await tester.ensureVisible(orderBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(orderBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 

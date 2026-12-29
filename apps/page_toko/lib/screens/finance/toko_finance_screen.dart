@@ -45,9 +45,15 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
   Future<void> _generateAiSalesInsight() async {
     setState(() => _loadingInsight = true);
     try {
+      await _loadWallet();
+      final saldoNow = TokoState.balance.value;
+      final saldoStr = saldoNow < 0
+          ? '-Rp ${_formatRp(saldoNow.abs())}'
+          : 'Rp ${_formatRp(saldoNow)}';
       final reply = await TokoApiService().aiChat(
         sessionId: 'toko-insight-${DateTime.now().millisecondsSinceEpoch}',
-        message: 'Berikan 3 poin singkat insight penjualan dan rekomendasi promo untuk meningkatkan omzet warung saya hari ini berdasarkan data toko aktual.',
+        message:
+            'Berikan 3 poin singkat insight penjualan dan rekomendasi promo untuk meningkatkan omzet warung saya hari ini berdasarkan data toko aktual. Catatan saldo aktif toko saat ini adalah $saldoStr.',
       );
       if (!mounted) return;
       setState(() => _aiSalesInsight = reply);
@@ -443,13 +449,42 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
               ),
             ],
           ),
-          Text(
+          _buildFormattedInsightText(
             _aiSalesInsight ?? 'Dapatkan ringkasan performa penjualan & rekomendasi promo harian untuk toko Anda.',
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4),
           ),
         ],
       ),
     );
+  }
+
+  Widget _buildFormattedInsightText(String raw) {
+    const baseStyle = TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.45);
+    final spans = <InlineSpan>[];
+    final pattern = RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*');
+    var start = 0;
+    for (final match in pattern.allMatches(raw)) {
+      if (match.start > start) {
+        spans.add(TextSpan(text: raw.substring(start, match.start)));
+      }
+      final bold = match.group(1);
+      final italic = match.group(2);
+      if (bold != null) {
+        spans.add(TextSpan(
+          text: bold,
+          style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+        ));
+      } else if (italic != null) {
+        spans.add(TextSpan(
+          text: italic,
+          style: const TextStyle(fontStyle: FontStyle.italic),
+        ));
+      }
+      start = match.end;
+    }
+    if (start < raw.length) {
+      spans.add(TextSpan(text: raw.substring(start)));
+    }
+    return Text.rich(TextSpan(style: baseStyle, children: spans));
   }
 
   Widget _buildBalanceCard(String formattedBalance) {
@@ -500,7 +535,9 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
           ),
           const SizedBox(height: 10),
           Text(
-            'Rp $formattedBalance',
+            TokoState.balance.value < 0
+                ? '-Rp ${_formatRp(TokoState.balance.value.abs())}'
+                : 'Rp $formattedBalance',
             style: const TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.w900,
