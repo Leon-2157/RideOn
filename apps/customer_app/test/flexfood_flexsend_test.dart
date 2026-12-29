@@ -105,7 +105,7 @@ void main() {
 
       // 1. Form Screen
       expect(find.text('FlexSend'), findsWidgets);
-      expect(find.text('Titip Belanja Manual'), findsOneWidget);
+      expect(find.text('Titip Belanja Manual'), findsNothing);
       expect(find.text('Driver Talangi Dulu di Tempat'), findsOneWidget);
       expect(find.text('Lokasi 1 (Pasar Utama)'), findsOneWidget);
       expect(find.textContaining('Daging Sapi (1 kg)'), findsOneWidget);
