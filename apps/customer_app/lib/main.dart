@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_callkit_incoming/entities/call_kit_params.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'core/services/customer_api_service.dart';
 import 'core/services/customer_push_service.dart';
 import 'core/theme/app_theme.dart';
@@ -10,10 +13,41 @@ import 'features/auth/presentation/pages/login_screen.dart';
 import 'features/main/presentation/pages/main_screen.dart';
 import 'features/splash/presentation/pages/splash_screen.dart';
 
+@pragma('vm:entry-point')
+Future<void> rideonCustomerBackgroundMessageHandler(
+    RemoteMessage message) async {
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {}
+  final data = message.data;
+  if ((data['type'] ?? '').toString().toUpperCase() != 'INCOMING_CALL') return;
+  final action = (data['action'] ?? 'RING').toString().toUpperCase();
+  if (action == 'END') {
+    await FlutterCallkitIncoming.endAllCalls();
+    return;
+  }
+  final orderId = (data['order_id'] ?? '').toString();
+  final callerName = (data['caller_name'] ?? 'Mitra Driver RideOn').toString();
+  final params = CallKitParams(
+    id: orderId.isNotEmpty
+        ? orderId
+        : DateTime.now().millisecondsSinceEpoch.toString(),
+    nameCaller: callerName,
+    appName: 'RideOn',
+    handle: 'Panggilan Pesanan RideOn',
+    type: 0,
+    duration: 30000,
+    extra: <String, dynamic>{'order_id': orderId, 'caller_name': callerName},
+  );
+  await FlutterCallkitIncoming.showCallkitIncoming(params);
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await Firebase.initializeApp();
+    FirebaseMessaging.onBackgroundMessage(
+        rideonCustomerBackgroundMessageHandler);
   } catch (_) {}
   try {
     final api = CustomerApiService();

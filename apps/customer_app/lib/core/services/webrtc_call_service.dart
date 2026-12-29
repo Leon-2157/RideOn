@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'customer_api_service.dart';
 
 /// Manages peer-to-peer VoIP voice calls via WebRTC + Firebase RTDB `/calls/{orderId}`.
 class WebRtcCallService {
@@ -32,6 +33,7 @@ class WebRtcCallService {
   bool _isMuted = false;
   bool _isSpeakerOn = false;
   bool _disposed = false;
+  String? _activeOrderId;
   final void Function(String status)? onStatusChanged;
 
   WebRtcCallService({this.onStatusChanged});
@@ -138,6 +140,8 @@ class WebRtcCallService {
     String callerRole = 'CUSTOMER',
   }) async {
     if (_disposed || orderId.isEmpty) return;
+    _activeOrderId = orderId;
+    unawaited(CustomerApiService().sendCallRing(orderId, action: 'RING'));
     try {
       if (Firebase.apps.isNotEmpty) {
         _callRef = FirebaseDatabase.instance.ref('calls/$orderId');
@@ -184,6 +188,8 @@ class WebRtcCallService {
 
   Future<void> answerCall({required String orderId}) async {
     if (_disposed || orderId.isEmpty) return;
+    _activeOrderId = orderId;
+    unawaited(CustomerApiService().sendCallRing(orderId, action: 'RING'));
     try {
       if (Firebase.apps.isEmpty) {
         onStatusChanged?.call('LOCAL_ONLY');
@@ -254,6 +260,10 @@ class WebRtcCallService {
   Future<void> endCall() async {
     if (_disposed) return;
     _disposed = true;
+    final oid = _activeOrderId;
+    if (oid != null && oid.isNotEmpty) {
+      unawaited(CustomerApiService().sendCallRing(oid, action: 'END'));
+    }
     await _answerSub?.cancel();
     await _iceSub?.cancel();
     await _statusSub?.cancel();

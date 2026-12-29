@@ -1191,6 +1191,60 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				s.handleOrderRating(w, r, orderID)
+			case "call-ring":
+				participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
+				if pErr != nil {
+					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
+					return
+				}
+				if !participants.allowsUser(claims.UserID, claims.Role) {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
+				var body struct {
+					Action string `json:"action"` // RING | END
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				action := strings.ToUpper(strings.TrimSpace(body.Action))
+				if action == "" {
+					action = "RING"
+				}
+				var targetUserID string
+				callerRole := strings.ToUpper(strings.TrimSpace(claims.Role))
+				if claims.UserID == participants.CustomerUserID {
+					targetUserID = participants.DriverUserID
+					callerRole = "CUSTOMER"
+				} else {
+					targetUserID = participants.CustomerUserID
+					callerRole = "DRIVER"
+				}
+				var callerName string
+				_ = s.db.QueryRowContext(r.Context(), `SELECT COALESCE(name, '') FROM users WHERE id = ? LIMIT 1`, claims.UserID).Scan(&callerName)
+				if strings.TrimSpace(callerName) == "" {
+					if callerRole == "DRIVER" {
+						callerName = "Mitra Driver RideOn"
+					} else {
+						callerName = "Pelanggan RideOn"
+					}
+				}
+				if targetUserID != "" && s.firebase != nil {
+					go func(uid, oid, cName, cRole, act string) {
+						ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+						defer cancel()
+						var tok sql.NullString
+						_ = s.db.QueryRowContext(ctx, `SELECT fcm_token FROM users WHERE id = ? LIMIT 1`, uid).Scan(&tok)
+						if tok.Valid && strings.TrimSpace(tok.String) != "" {
+							_ = s.firebase.SendFCMDataHighPriority(ctx, strings.TrimSpace(tok.String), map[string]string{
+								"type":        "INCOMING_CALL",
+								"action":      act,
+								"order_id":    oid,
+								"caller_name": cName,
+								"caller_role": cRole,
+							})
+						}
+					}(targetUserID, orderID, callerName, callerRole, action)
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "action": action, "target_user_id": targetUserID})
 			default:
 				writeJSON(w, http.StatusNotFound, map[string]any{"error": "Unknown order action"})
 			}

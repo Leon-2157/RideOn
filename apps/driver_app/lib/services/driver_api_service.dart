@@ -392,6 +392,24 @@ class DriverApiService {
     return true;
   }
 
+  Future<Map<String, dynamic>> getOrderMessagesRaw(String orderId) async {
+    return _requestJson('GET', '/v1/orders/$orderId/messages');
+  }
+
+  Future<void> sendCallRing(
+    String orderId, {
+    String action = 'RING',
+  }) async {
+    if (!hasSession || orderId.isEmpty) return;
+    try {
+      await _requestJson(
+        'POST',
+        '/v1/orders/$orderId/call-ring',
+        body: {'action': action},
+      );
+    } catch (_) {}
+  }
+
   Future<List<Map<String, dynamic>>> getOrderMessages(String orderId) async {
     final data = await _requestJson('GET', '/v1/orders/$orderId/messages');
     final list = (data['messages'] as List<dynamic>?) ?? const [];

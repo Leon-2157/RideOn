@@ -296,6 +296,44 @@ func (c *Client) SendFCM(ctx context.Context, deviceToken, title, body string, d
 	return nil
 }
 
+// SendFCMDataHighPriority sends a data-only HIGH priority FCM message for Android Doze/lockscreen wake (e.g. incoming VoIP call).
+func (c *Client) SendFCMDataHighPriority(ctx context.Context, deviceToken string, data map[string]string) error {
+	if !c.IsEnabled() || strings.TrimSpace(deviceToken) == "" || c.projectID == "" {
+		return nil
+	}
+	tok, err := c.accessToken(ctx)
+	if err != nil {
+		return err
+	}
+	msg := map[string]any{
+		"message": map[string]any{
+			"token": deviceToken,
+			"data":  data,
+			"android": map[string]any{
+				"priority": "HIGH",
+				"ttl":      "30s",
+			},
+		},
+	}
+	b, _ := json.Marshal(msg)
+	endpoint := fmt.Sprintf("%s/projects/%s/messages:send", c.fcmBase, url.PathEscape(c.projectID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("fcm HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
 func (c *Client) SyncAuthUser(ctx context.Context, email, password, displayName string) error {
 	if !c.IsEnabled() || strings.TrimSpace(email) == "" || strings.TrimSpace(password) == "" {
 		return nil

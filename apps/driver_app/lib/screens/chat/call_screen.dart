@@ -19,6 +19,7 @@ class CallScreen extends StatefulWidget {
   final String? orderId;
   final bool isIncoming;
   final WebRtcCallService? existingService;
+  final bool existingConnected;
 
   const CallScreen({
     super.key,
@@ -31,6 +32,7 @@ class CallScreen extends StatefulWidget {
     this.orderId,
     this.isIncoming = false,
     this.existingService,
+    this.existingConnected = false,
   });
 
   @override
@@ -66,8 +68,12 @@ class _CallScreenState extends State<CallScreen> {
       _webrtcService = widget.existingService;
       _isMuted = _webrtcService!.isMuted;
       _isSpeakerOn = _webrtcService!.isSpeakerOn;
-      _callStatusText = 'Terhubung';
-      _startDurationTimer();
+      if (widget.existingConnected) {
+        _callStatusText = 'Terhubung';
+        _startDurationTimer();
+      } else {
+        _callStatusText = 'Menghubungi...';
+      }
       return;
     }
     if (widget.orderId != null && widget.orderId!.isNotEmpty) {
@@ -127,6 +133,7 @@ class _CallScreenState extends State<CallScreen> {
     }
     final overlay = Overlay.of(context, rootOverlay: true);
     final nav = Navigator.of(context);
+    final bool isConnectedNow = _callStatusText == 'Terhubung';
     int secs = _durationSeconds;
     Timer? miniTimer;
     late OverlayEntry entry;
@@ -142,11 +149,13 @@ class _CallScreenState extends State<CallScreen> {
     entry = OverlayEntry(
       builder: (overlayCtx) => StatefulBuilder(
         builder: (ctx, setMiniState) {
-          miniTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
-            if (entry.mounted) {
-              setMiniState(() => secs++);
-            }
-          });
+          if (isConnectedNow) {
+            miniTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+              if (entry.mounted) {
+                setMiniState(() => secs++);
+              }
+            });
+          }
           return Positioned(
             top: MediaQuery.of(ctx).padding.top + 8,
             left: 16,
@@ -169,6 +178,7 @@ class _CallScreenState extends State<CallScreen> {
                         orderId: widget.orderId,
                         isIncoming: widget.isIncoming,
                         existingService: svc,
+                        existingConnected: isConnectedNow,
                       ),
                     ),
                   );
@@ -194,7 +204,9 @@ class _CallScreenState extends State<CallScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '${widget.customerName} • ${_formatDuration(secs)}',
+                          isConnectedNow
+                              ? '${widget.customerName} • ${_formatDuration(secs)}'
+                              : '${widget.customerName} • Menghubungi...',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
