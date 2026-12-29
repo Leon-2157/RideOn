@@ -2226,10 +2226,7 @@ func (s *Server) handleGetOrderMessages(w http.ResponseWriter, r *http.Request, 
 		SELECT customer_id, driver_id FROM orders WHERE id = ?
 	`, orderID).Scan(&pairCustomerID, &pairDriverID)
 
-	var (
-		rows *sql.Rows
-		err  error
-	)
+	var rows *sql.Rows
 	if pairCustomerID != "" && pairDriverID.Valid && pairDriverID.String != "" {
 		rows, err = s.db.QueryContext(r.Context(), `
 			SELECT m.id, m.order_id, m.sender_user_id, m.sender_role, m.sender_name, m.message_text, m.created_at
