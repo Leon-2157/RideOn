@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/constants/app_assets.dart';
 
 class ActivityCardWidget extends StatelessWidget {
   final Map<String, dynamic> activity;
@@ -58,10 +59,16 @@ class ActivityCardWidget extends StatelessWidget {
                         ),
                       ),
                       child: Center(
-                        child: Icon(
-                          activity['icon'] as IconData,
-                          color: const Color(0xFF1E143E),
-                          size: 30,
+                        child: Image.asset(
+                          _serviceAsset(activity['service'] as String? ?? ''),
+                          width: 32,
+                          height: 32,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => Icon(
+                            activity['icon'] as IconData,
+                            color: const Color(0xFF1E143E),
+                            size: 30,
+                          ),
                         ),
                       ),
                     ),
@@ -168,6 +175,18 @@ class ActivityCardWidget extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  static String _serviceAsset(String service) {
+    switch (service.toLowerCase()) {
+      case 'flexfood':
+        return AppAssets.icFlexFood;
+      case 'flexsend':
+        return AppAssets.icFlexSend;
+      case 'flexride':
+      default:
+        return AppAssets.icFlexRide;
+    }
   }
 }
 
