@@ -22,71 +22,10 @@ class WalletService extends ChangeNotifier {
   List<WalletTransaction> get transactions => List.unmodifiable(_transactions);
 
   void _resetToDefaults() {
-    _balance = 327000;
-    _shippingEarnings = 45000;
-    _talanganRefund = 50000;
-    _transactions = [
-      const WalletTransaction(
-        title: 'Fee admin',
-        orderId: 'ID : I2E4S68',
-        amount: '- Rp3.500',
-        isDebit: true,
-        date: '30 Okt 2026, 12:45 WIB',
-        category: 'Fee admin',
-        serviceType: 'FlexRide',
-        grossAmount: 35000,
-        adminFee: 3500,
-        netAmount: 31500,
-      ),
-      const WalletTransaction(
-        title: 'Ongkos Kirim',
-        orderId: 'ID : I2E4S68',
-        amount: '+ Rp 35.000',
-        isDebit: false,
-        date: '30 Okt 2026, 12:45 WIB',
-        category: 'Pendapatan',
-        serviceType: 'FlexRide',
-        grossAmount: 35000,
-        adminFee: 3500,
-        netAmount: 35000,
-      ),
-      const WalletTransaction(
-        title: 'Fee admin',
-        orderId: 'ID : I2E4S67',
-        amount: '- Rp 1.500',
-        isDebit: true,
-        date: '30 Okt 2026, 11:15 WIB',
-        category: 'Fee admin',
-        serviceType: 'FlexFood',
-        grossAmount: 15000,
-        adminFee: 1500,
-        netAmount: 13500,
-      ),
-      const WalletTransaction(
-        title: 'Fee admin',
-        orderId: 'ID : I2E4S67',
-        amount: '- Rp 1.500',
-        isDebit: true,
-        date: '30 Okt 2026, 11:15 WIB',
-        category: 'Fee admin',
-        serviceType: 'FlexFood',
-        grossAmount: 15000,
-        adminFee: 1500,
-        netAmount: 13500,
-      ),
-      const WalletTransaction(
-        title: 'Ongkos Kirim',
-        orderId: 'ID : I2E4S67',
-        amount: '+ Rp 15.000',
-        isDebit: false,
-        date: '30 Okt 2026, 11:15 WIB',
-        category: 'Pendapatan',
-        serviceType: 'FlexFood',
-        grossAmount: 15000,
-        adminFee: 1500,
-        netAmount: 15000,
-      ),
-    ];
+    _balance = 0;
+    _shippingEarnings = 0;
+    _talanganRefund = 0;
+    _transactions = [];
   }
 
   String _formatNumber(int number) {

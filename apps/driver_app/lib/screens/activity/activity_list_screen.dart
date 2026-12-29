@@ -4,6 +4,8 @@ import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/driver_api_service.dart';
 import '../chat/chat_history_screen.dart';
+import '../radar/radar_flex_food_screen.dart';
+import '../radar/radar_flex_send_screen.dart';
 import '../radar/radar_screen.dart';
 import '../wallet/wallet_screen.dart';
 import 'activity_food_detail_screen.dart';
@@ -213,6 +215,38 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
       iconBgColor: const Color(0xFFEDE7F6),
       onTap: () {
         if (isActiveOrder) {
+          final isDelivering = upperStatus == 'IN_TRANSIT' ||
+              upperStatus == 'ON_THE_WAY' ||
+              upperStatus == 'PICKED_UP' ||
+              upperStatus == 'DELIVERED';
+          if (o.isFlexFood) {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (context) => RadarFlexFoodScreen(
+                  orderId: o.id,
+                  liveOrder: o,
+                  initialOrderState: isDelivering
+                      ? FlexFoodOrderState.delivering
+                      : FlexFoodOrderState.pickupPin,
+                ),
+              ),
+            );
+            return;
+          }
+          if (o.isFlexSend) {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (context) => RadarFlexSendScreen(
+                  orderId: o.id,
+                  liveOrder: o,
+                  initialOrderState: isDelivering
+                      ? FlexSendOrderState.delivering
+                      : FlexSendOrderState.shoppingChecklist,
+                ),
+              ),
+            );
+            return;
+          }
           Navigator.of(context).pushReplacement(
             _createNavBarRoute(const RadarScreen()),
           );

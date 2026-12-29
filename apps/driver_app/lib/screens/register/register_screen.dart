@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
+import '../../services/driver_api_service.dart';
 import 'register_upload_docs_screen.dart';
 
 /// [RegisterScreen]
@@ -31,6 +32,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  bool _phoneVerified = false;
+  bool _emailVerified = false;
+  bool _sendingPhoneOtp = false;
+  bool _sendingEmailOtp = false;
   String? _errorMessage;
 
   @override
@@ -87,6 +92,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
         _errorMessage = 'Konfirmasi kata sandi tidak cocok.';
       });
       return;
+    }
+
+    if (!DriverApiService.enableLocalFallback) {
+      if (!_phoneVerified) {
+        setState(() {
+          _errorMessage =
+              'Harap verifikasi No. WhatsApp Anda dengan kode OTP terlebih dahulu.';
+        });
+        return;
+      }
+      if (!_emailVerified) {
+        setState(() {
+          _errorMessage =
+              'Harap verifikasi alamat Email Anda dengan kode OTP terlebih dahulu.';
+        });
+        return;
+      }
     }
 
     setState(() {
@@ -191,6 +213,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             prefixIcon: Icons.phone_android_rounded,
                             keyboardType: TextInputType.phone,
                             keyName: 'input_register_phone',
+                            onChanged: (_) {
+                              if (_phoneVerified) {
+                                setState(() => _phoneVerified = false);
+                              }
+                            },
+                            suffixIcon: _buildVerifyChip(
+                              keyName: 'btn_verify_register_phone',
+                              verified: _phoneVerified,
+                              loading: _sendingPhoneOtp,
+                              onTap: () => _requestAndVerifyOtp(isEmail: false),
+                            ),
                           ),
                           const SizedBox(height: 12),
 
@@ -198,9 +231,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           _buildInputField(
                             controller: _emailController,
                             hintText: 'Email',
-                            prefixIcon: Icons.person_rounded,
+                            prefixIcon: Icons.email_outlined,
                             keyboardType: TextInputType.emailAddress,
                             keyName: 'input_register_email',
+                            onChanged: (_) {
+                              if (_emailVerified) {
+                                setState(() => _emailVerified = false);
+                              }
+                            },
+                            suffixIcon: _buildVerifyChip(
+                              keyName: 'btn_verify_register_email',
+                              verified: _emailVerified,
+                              loading: _sendingEmailOtp,
+                              onTap: () => _requestAndVerifyOtp(isEmail: true),
+                            ),
                           ),
                           const SizedBox(height: 12),
 
@@ -338,6 +382,233 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  Future<void> _requestAndVerifyOtp({required bool isEmail}) async {
+    final target = (isEmail ? _emailController.text : _phoneController.text).trim();
+    if (isEmail) {
+      if (!target.contains('@') || !target.contains('.')) {
+        setState(() => _errorMessage = 'Format email tidak valid.');
+        return;
+      }
+    } else {
+      if (target.replaceAll(RegExp(r'\D'), '').length < 8) {
+        setState(() => _errorMessage = 'Nomor WhatsApp tidak valid (minimal 8 digit).');
+        return;
+      }
+    }
+
+    setState(() {
+      _errorMessage = null;
+      if (isEmail) {
+        _sendingEmailOtp = true;
+      } else {
+        _sendingPhoneOtp = true;
+      }
+    });
+
+    final channel = isEmail ? 'EMAIL' : 'WHATSAPP';
+    try {
+      await DriverApiService().sendOtp(
+        target: target,
+        channel: channel,
+        purpose: 'REGISTER',
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sendingEmailOtp = false;
+        _sendingPhoneOtp = false;
+        _errorMessage = e.message;
+      });
+      return;
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sendingEmailOtp = false;
+        _sendingPhoneOtp = false;
+        _errorMessage = 'Gagal mengirim OTP $channel: $e';
+      });
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _sendingEmailOtp = false;
+      _sendingPhoneOtp = false;
+    });
+
+    final otpCtrl = TextEditingController();
+    String? dialogError;
+    bool verifying = false;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(
+            isEmail ? 'Verifikasi Email' : 'Verifikasi WhatsApp',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Masukkan 6 digit kode OTP yang dikirim ke $target.',
+                style: const TextStyle(fontSize: 12.5, color: Color(0xFF4A4763)),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: otpCtrl,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                decoration: const InputDecoration(
+                  hintText: 'Kode OTP (6 digit)',
+                  border: OutlineInputBorder(),
+                  counterText: '',
+                ),
+              ),
+              if (dialogError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  dialogError!,
+                  style: const TextStyle(fontSize: 12, color: Color(0xFFE83535)),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: verifying ? null : () => Navigator.of(ctx).pop(false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: verifying
+                  ? null
+                  : () async {
+                      final code = otpCtrl.text.trim();
+                      if (code.length < 4) {
+                        setDialogState(() => dialogError = 'Masukkan kode OTP 6 digit.');
+                        return;
+                      }
+                      setDialogState(() {
+                        verifying = true;
+                        dialogError = null;
+                      });
+                      try {
+                        final verified = await DriverApiService().verifyOtp(
+                          target: target,
+                          channel: channel,
+                          code: code,
+                        );
+                        if (!ctx.mounted) return;
+                        if (verified) {
+                          Navigator.of(ctx).pop(true);
+                        } else {
+                          setDialogState(() {
+                            verifying = false;
+                            dialogError = 'Kode OTP tidak valid.';
+                          });
+                        }
+                      } on ApiException catch (e) {
+                        if (!ctx.mounted) return;
+                        setDialogState(() {
+                          verifying = false;
+                          dialogError = e.message;
+                        });
+                      } catch (e) {
+                        if (!ctx.mounted) return;
+                        setDialogState(() {
+                          verifying = false;
+                          dialogError = 'Gagal verifikasi OTP: $e';
+                        });
+                      }
+                    },
+              child: verifying
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Verifikasi'),
+            ),
+          ],
+        ),
+      ),
+    );
+    otpCtrl.dispose();
+
+    if (ok == true && mounted) {
+      setState(() {
+        if (isEmail) {
+          _emailVerified = true;
+        } else {
+          _phoneVerified = true;
+        }
+        _errorMessage = null;
+      });
+    }
+  }
+
+  Widget _buildVerifyChip({
+    required String keyName,
+    required bool verified,
+    required bool loading,
+    required VoidCallback onTap,
+  }) {
+    if (verified) {
+      return Container(
+        key: Key(keyName),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xFF16A34A).withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.check_circle, size: 13, color: Color(0xFF15803D)),
+            SizedBox(width: 4),
+            Text(
+              'Terverifikasi',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF15803D),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return GestureDetector(
+      key: Key(keyName),
+      onTap: loading ? null : onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppColors.primary.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: loading
+            ? const SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(strokeWidth: 1.8),
+              )
+            : const Text(
+                'Verifikasi',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
+              ),
+      ),
+    );
+  }
+
   Widget _buildInputField({
     required TextEditingController controller,
     required String hintText,
@@ -346,6 +617,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     bool obscureText = false,
     Widget? suffixIcon,
     TextInputType keyboardType = TextInputType.text,
+    ValueChanged<String>? onChanged,
   }) {
     return Container(
       height: 42,
@@ -387,6 +659,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               controller: controller,
               obscureText: obscureText,
               keyboardType: keyboardType,
+              onChanged: onChanged,
               style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w400,

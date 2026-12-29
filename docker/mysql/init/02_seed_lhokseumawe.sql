@@ -12,11 +12,6 @@ VALUES
   ('00000000-0000-4000-8000-000000000002', 'owner@rideon.my.id', '628116700002', '$2a$10$qnJjbPYAegfYJ9fCFFsdOOCAu0TH3gPoSpawhQVnd6glJnRJyOS.C', NULL, 'fb-owner-001', 'Reza Suhendri (Owner MARBUN Delivery)', 'OWNER', 'ACTIVE', NULL),
   ('00000000-0000-4000-8000-000000000101', 'cut.meutia@mhs.unimal.ac.id', '6285260000101', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-cust-101', 'Cut Meutia Sari', 'CUSTOMER', 'ACTIVE', NULL),
   ('00000000-0000-4000-8000-000000000102', 'teuku.ryan@mhs.unimal.ac.id', '6285260000102', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-cust-102', 'Teuku Ryan Alfarizi', 'CUSTOMER', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000201', 'zulkifli.motor@rideon.my.id', '6285260000201', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-201', 'Zulkifli Gampong Blang Pulo', 'DRIVER', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000202', 'hendrik.motor@rideon.my.id', '6285260000202', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-202', 'Hendrik Saputra Bukit Indah', 'DRIVER', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000203', 'muhammad.mobil@rideon.my.id', '6285260000203', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-203', 'Muhammad Rizal Reuleut', 'DRIVER', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000204', 'syahrul.mobil@rideon.my.id', '6285260000204', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-204', 'Syahrul Ramadhan Muara Batu', 'DRIVER', 'ACTIVE', NULL),
-  ('00000000-0000-4000-8000-000000000205', 'fauzi.pending@rideon.my.id', '6285260000205', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-drv-205', 'Ahmad Fauzi Krueng Geukueh', 'DRIVER', 'PENDING_APPROVAL', NULL),
   ('00000000-0000-4000-8000-000000000301', 'mieaceh.bukitindah@rideon.my.id', '6285260000301', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-301', 'Bang Joni Mie Aceh', 'STORE', 'ACTIVE', NULL),
   ('00000000-0000-4000-8000-000000000302', 'kopi.blangpulo@rideon.my.id', '6285260000302', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-302', 'Tgk. Maimun Kopi Sanger', 'STORE', 'ACTIVE', NULL),
   ('00000000-0000-4000-8000-000000000303', 'geprek.unimal@rideon.my.id', '6285260000303', '$2a$10$1/.S653HA4u2t7Way9X7LuKyBQF6roqnSEB6rCPo4cYLLreY1XhN2', NULL, 'fb-str-303', 'Kak Nisa Geprek Kampus', 'STORE', 'ACTIVE', NULL),
@@ -29,19 +24,7 @@ ON DUPLICATE KEY UPDATE
   `role` = VALUES(`role`),
   `status` = VALUES(`status`);
 
-INSERT INTO `drivers` (`id`, `user_id`, `vehicle_type`, `vehicle_brand`, `vehicle_plate`, `ktp_number`, `sim_number`, `is_online`, `cash_float_amount`, `last_lat`, `last_lng`, `rating_avg`, `total_trips`, `approved_by`, `approved_at`)
-VALUES
-  ('10000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-000000000201', 'MOTOR', 'Honda Beat Street Hitam', 'BL 4512 N', '1173011205950001', '950511730001', 1, 150000, 5.2039000, 97.0642000, 4.92, 87, '00000000-0000-4000-8000-000000000001', NOW()),
-  ('10000000-0000-4000-8000-000000000202', '00000000-0000-4000-8000-000000000202', 'MOTOR', 'Yamaha NMAX Merah', 'BL 3819 NA', '1173011808970002', '970811730002', 1, 200000, 5.2012000, 97.0615000, 4.88, 64, '00000000-0000-4000-8000-000000000001', NOW()),
-  ('10000000-0000-4000-8000-000000000203', '00000000-0000-4000-8000-000000000203', 'MOBIL', 'Toyota Avanza Veloz Putih', 'BL 1284 K', '1108022103900003', '900311080003', 1, 300000, 5.2215000, 96.9531000, 4.95, 112, '00000000-0000-4000-8000-000000000001', NOW()),
-  ('10000000-0000-4000-8000-000000000204', '00000000-0000-4000-8000-000000000204', 'MOBIL', 'Daihatsu Sigra Silver', 'BL 1892 Z', '1108020511920004', '921111080004', 1, 250000, 5.2398000, 96.9310000, 4.85, 53, '00000000-0000-4000-8000-000000000001', NOW()),
-  ('10000000-0000-4000-8000-000000000205', '00000000-0000-4000-8000-000000000205', 'MOTOR', 'Honda Vario 160 Hitam', 'BL 5521 NB', '1108031407990005', '990711080005', 0, 100000, 5.2340000, 97.0220000, 5.00, 0, NULL, NULL)
-ON DUPLICATE KEY UPDATE
-  `vehicle_type` = VALUES(`vehicle_type`),
-  `is_online` = VALUES(`is_online`),
-  `cash_float_amount` = VALUES(`cash_float_amount`),
-  `last_lat` = VALUES(`last_lat`),
-  `last_lng` = VALUES(`last_lng`);
+-- Dummy drivers removed so drivers register manually via the app.
 
 INSERT INTO `stores` (`id`, `user_id`, `store_name`, `category`, `description`, `address`, `lat`, `lng`, `is_open`, `open_time`, `close_time`, `pin_hash`, `rating_avg`, `approved_by`, `approved_at`)
 VALUES
@@ -62,11 +45,6 @@ INSERT INTO `registrations` (`id`, `user_id`, `applicant_role`, `status`, `paylo
 VALUES
   ('30000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000101', 'CUSTOMER', 'APPROVED', JSON_OBJECT('name', 'Cut Meutia Sari', 'area', 'Bukit Indah'), '00000000-0000-4000-8000-000000000001', NOW()),
   ('30000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-000000000102', 'CUSTOMER', 'APPROVED', JSON_OBJECT('name', 'Teuku Ryan Alfarizi', 'area', 'Blang Pulo'), '00000000-0000-4000-8000-000000000001', NOW()),
-  ('30000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-000000000201', 'DRIVER', 'APPROVED', JSON_OBJECT('vehicle_type', 'MOTOR', 'vehicle_brand', 'Honda Beat Street Hitam', 'vehicle_plate', 'BL 4512 N', 'area', 'Blang Pulo'), '00000000-0000-4000-8000-000000000001', NOW()),
-  ('30000000-0000-4000-8000-000000000202', '00000000-0000-4000-8000-000000000202', 'DRIVER', 'APPROVED', JSON_OBJECT('vehicle_type', 'MOTOR', 'vehicle_brand', 'Yamaha NMAX Merah', 'vehicle_plate', 'BL 3819 NA', 'area', 'Bukit Indah'), '00000000-0000-4000-8000-000000000001', NOW()),
-  ('30000000-0000-4000-8000-000000000203', '00000000-0000-4000-8000-000000000203', 'DRIVER', 'APPROVED', JSON_OBJECT('vehicle_type', 'MOBIL', 'vehicle_brand', 'Toyota Avanza Veloz Putih', 'vehicle_plate', 'BL 1284 K', 'area', 'Reuleut'), '00000000-0000-4000-8000-000000000001', NOW()),
-  ('30000000-0000-4000-8000-000000000204', '00000000-0000-4000-8000-000000000204', 'DRIVER', 'APPROVED', JSON_OBJECT('vehicle_type', 'MOBIL', 'vehicle_brand', 'Daihatsu Sigra Silver', 'vehicle_plate', 'BL 1892 Z', 'area', 'Muara Batu'), '00000000-0000-4000-8000-000000000001', NOW()),
-  ('30000000-0000-4000-8000-000000000205', '00000000-0000-4000-8000-000000000205', 'DRIVER', 'PENDING', JSON_OBJECT('vehicle_type', 'MOTOR', 'vehicle_brand', 'Honda Vario 160 Hitam', 'vehicle_plate', 'BL 5521 NB', 'area', 'Krueng Geukueh'), NULL, NULL),
   ('30000000-0000-4000-8000-000000000301', '00000000-0000-4000-8000-000000000301', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Mie Aceh & Martabak Bukit Indah', 'area', 'Bukit Indah'), '00000000-0000-4000-8000-000000000001', NOW()),
   ('30000000-0000-4000-8000-000000000302', '00000000-0000-4000-8000-000000000302', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Warkop Sanger & Kopi Khop Blang Pulo', 'area', 'Blang Pulo'), '00000000-0000-4000-8000-000000000001', NOW()),
   ('30000000-0000-4000-8000-000000000303', '00000000-0000-4000-8000-000000000303', 'STORE', 'APPROVED', JSON_OBJECT('store_name', 'Ayam Geprek & Lalapan Kampus Unimal', 'area', 'Bukit Indah'), '00000000-0000-4000-8000-000000000001', NOW()),
@@ -82,11 +60,6 @@ VALUES
   ('40000000-0000-4000-8000-000000000001', 'PLATFORM', '00000000-0000-4000-8000-000000000001', 0, 'Bank Aceh Syariah', '01001020009991', 'PT RideOn Lhokseumawe Nusantara'),
   ('40000000-0000-4000-8000-000000000101', 'CUSTOMER', '00000000-0000-4000-8000-000000000101', 0, 'BSI (Bank Syariah Indonesia)', '7182930101', 'Cut Meutia Sari'),
   ('40000000-0000-4000-8000-000000000102', 'CUSTOMER', '00000000-0000-4000-8000-000000000102', 0, 'BSI (Bank Syariah Indonesia)', '7182930102', 'Teuku Ryan Alfarizi'),
-  ('40000000-0000-4000-8000-000000000201', 'DRIVER', '10000000-0000-4000-8000-000000000201', 0, 'Bank Aceh Syariah', '0300203000201', 'Zulkifli'),
-  ('40000000-0000-4000-8000-000000000202', 'DRIVER', '10000000-0000-4000-8000-000000000202', 0, 'BSI (Bank Syariah Indonesia)', '7182930202', 'Hendrik Saputra'),
-  ('40000000-0000-4000-8000-000000000203', 'DRIVER', '10000000-0000-4000-8000-000000000203', 0, 'Bank Aceh Syariah', '0300203000203', 'Muhammad Rizal'),
-  ('40000000-0000-4000-8000-000000000204', 'DRIVER', '10000000-0000-4000-8000-000000000204', 0, 'BSI (Bank Syariah Indonesia)', '7182930204', 'Syahrul Ramadhan'),
-  ('40000000-0000-4000-8000-000000000205', 'DRIVER', '10000000-0000-4000-8000-000000000205', 0, 'Bank Aceh Syariah', '0300203000205', 'Ahmad Fauzi'),
   ('40000000-0000-4000-8000-000000000301', 'STORE', '20000000-0000-4000-8000-000000000301', 0, 'Bank Aceh Syariah', '0300204000301', 'Bang Joni Mie Aceh'),
   ('40000000-0000-4000-8000-000000000302', 'STORE', '20000000-0000-4000-8000-000000000302', 0, 'BSI (Bank Syariah Indonesia)', '7182940302', 'Tgk. Maimun'),
   ('40000000-0000-4000-8000-000000000303', 'STORE', '20000000-0000-4000-8000-000000000303', 0, 'BSI (Bank Syariah Indonesia)', '7182940303', 'Kak Nisa'),

@@ -184,7 +184,7 @@ class AdminDashboardController extends Controller
         $role = strtoupper((string) $request->query('role', 'ALL'));
         $status = strtoupper((string) $request->query('status', 'ALL'));
 
-        $query = Registration::with('user')->orderByDesc('created_at');
+        $query = Registration::with(['user.driver', 'user.store'])->orderByDesc('created_at');
         if (in_array($role, ['CUSTOMER', 'DRIVER', 'STORE'], true)) {
             $query->where('applicant_role', $role);
         }
@@ -734,10 +734,15 @@ class AdminDashboardController extends Controller
             $ticketsQuery->where('category', $ticketCategory);
         }
 
+        $promotions = Promotion::orderByDesc('created_at')->get()->map(function (Promotion $p) use ($backend) {
+            $p->banner_preview_url = $backend->resolveMediaUrl($p->banner_url);
+            return $p;
+        });
+
         return view('admin.settings', [
             'activeTab' => $tab,
             'pricingRules' => PricingRule::orderBy('service_type')->get(),
-            'promotions' => Promotion::orderByDesc('created_at')->get(),
+            'promotions' => $promotions,
             'aiProviders' => $providers,
             'supportTickets' => $ticketsQuery->limit(50)->get(),
             'currentTicketCategory' => $ticketCategory,
@@ -805,13 +810,26 @@ class AdminDashboardController extends Controller
             'discount_value' => ['required', 'integer', 'min:1'],
             'min_order_amount' => ['required', 'integer', 'min:0'],
             'quota' => ['required', 'integer', 'min:0'],
+            'banner' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
+
+        $bannerUrl = null;
+        if ($request->hasFile('banner')) {
+            $uploaded = $backend->uploadFile($request->file('banner'), 'promo');
+            if (!$uploaded || empty($uploaded['url'])) {
+                return redirect()->route('admin.settings', ['tab' => 'promos'])
+                    ->withInput()
+                    ->withErrors(['banner' => 'Gagal mengunggah gambar banner promo ke server. Silakan coba lagi.']);
+            }
+            $bannerUrl = (string) $uploaded['url'];
+        }
 
         $code = strtoupper(trim($data['code']));
         $payload = [
             'code' => $code,
             'title' => trim($data['title']),
             'description' => trim((string) ($data['description'] ?? '')),
+            'banner_url' => $bannerUrl,
             'discount_type' => $data['discount_type'],
             'discount_value' => (int) $data['discount_value'],
             'min_order_amount' => (int) $data['min_order_amount'],
@@ -833,6 +851,36 @@ class AdminDashboardController extends Controller
 
         return redirect()->route('admin.settings', ['tab' => 'promos'])
             ->with('status', "Promo {$code} berhasil disimpan.");
+    }
+
+    public function updatePromotionBanner(Request $request, string $id, RideOnBackendService $backend)
+    {
+        $promo = Promotion::findOrFail($id);
+
+        if ($request->boolean('remove_banner')) {
+            $backend->request('PUT', "/v1/promotions/{$id}", ['banner_url' => '']);
+            $promo->update(['banner_url' => null]);
+
+            return redirect()->route('admin.settings', ['tab' => 'promos'])
+                ->with('status', "Banner promo {$promo->code} dihapus.");
+        }
+
+        $request->validate([
+            'banner' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ]);
+
+        $uploaded = $backend->uploadFile($request->file('banner'), 'promo');
+        if (!$uploaded || empty($uploaded['url'])) {
+            return redirect()->route('admin.settings', ['tab' => 'promos'])
+                ->withErrors(['banner' => 'Gagal mengunggah gambar banner promo. Silakan coba lagi.']);
+        }
+
+        $bannerUrl = (string) $uploaded['url'];
+        $backend->request('PUT', "/v1/promotions/{$id}", ['banner_url' => $bannerUrl]);
+        $promo->update(['banner_url' => $bannerUrl]);
+
+        return redirect()->route('admin.settings', ['tab' => 'promos'])
+            ->with('status', "Banner promo {$promo->code} berhasil diperbarui.");
     }
 
     public function togglePromotion(string $id, RideOnBackendService $backend)

@@ -87,6 +87,7 @@ class _RegisterUploadDocsScreenState extends State<RegisterUploadDocsScreen> {
   ];
 
   bool _agreeToTerms = false;
+  bool _isSubmitting = false;
   String? _errorMessage;
 
   Future<void> _handleUploadDocument(RequiredDocument doc) async {
@@ -155,6 +156,7 @@ class _RegisterUploadDocsScreenState extends State<RegisterUploadDocsScreen> {
   }
 
   Future<void> _submitDocuments() async {
+    if (_isSubmitting) return;
     final allUploaded = _documents.every((d) => d.isUploaded);
 
     if (!allUploaded) {
@@ -174,24 +176,29 @@ class _RegisterUploadDocsScreenState extends State<RegisterUploadDocsScreen> {
 
     setState(() {
       _errorMessage = null;
+      _isSubmitting = true;
     });
 
     if (!DriverApiService.enableLocalFallback &&
         widget.email != null &&
         widget.email!.trim().isNotEmpty) {
       try {
-        Future<String?> uploadIfFile(String id) async {
+        Future<String> uploadRequiredDoc(String id, String label) async {
           final doc = _documents.firstWhere((d) => d.id == id);
           final p = doc.uploadedFilePath;
-          if (p != null && p.isNotEmpty && File(p).existsSync()) {
-            return DriverApiService().uploadDocument(p, category: 'driver_$id');
+          if (p == null || p.isEmpty || !File(p).existsSync()) {
+            throw ApiException('File $label tidak ditemukan. Silakan pilih ulang foto.');
           }
-          return null;
+          final url = await DriverApiService().uploadDocument(p, category: 'driver_$id');
+          if (url.trim().isEmpty) {
+            throw ApiException('Gagal mengunggah $label ke server. Silakan coba lagi.');
+          }
+          return url;
         }
 
-        final ktpUrl = await uploadIfFile('ktp');
-        final simUrl = await uploadIfFile('sim');
-        final stnkUrl = await uploadIfFile('stnk');
+        final ktpUrl = await uploadRequiredDoc('ktp', 'Foto KTP');
+        final simUrl = await uploadRequiredDoc('sim', 'Foto SIM');
+        final stnkUrl = await uploadRequiredDoc('stnk', 'Foto STNK');
 
         await DriverApiService().registerDriver(
           name: widget.fullName?.trim() ?? 'Mitra Driver',
@@ -208,12 +215,14 @@ class _RegisterUploadDocsScreenState extends State<RegisterUploadDocsScreen> {
       } on ApiException catch (e) {
         if (!mounted) return;
         setState(() {
+          _isSubmitting = false;
           _errorMessage = e.message;
         });
         return;
       } catch (e) {
         if (!mounted) return;
         setState(() {
+          _isSubmitting = false;
           _errorMessage = 'Gagal mengirim pendaftaran ke server: $e';
         });
         return;
@@ -221,6 +230,7 @@ class _RegisterUploadDocsScreenState extends State<RegisterUploadDocsScreen> {
     }
 
     if (!mounted) return;
+    setState(() => _isSubmitting = false);
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => const RegisterSuccessScreen(),
@@ -364,8 +374,17 @@ class _RegisterUploadDocsScreenState extends State<RegisterUploadDocsScreen> {
                                   borderRadius: BorderRadius.circular(13.0),
                                 ),
                               ),
-                              onPressed: _submitDocuments,
-                              child: const Text(
+                              onPressed: _isSubmitting ? null : _submitDocuments,
+                              child: _isSubmitting
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Text(
                                 'UPLOAD',
                                 style: TextStyle(
                                   fontSize: 12,

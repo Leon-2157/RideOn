@@ -73,45 +73,76 @@
 @elseif ($activeTab === 'promos')
     <div class="card" style="margin-bottom: 18px;">
         <h2 class="card-title" style="margin-bottom: 12px;">Tambah Kode Promo Baru</h2>
-        <form method="POST" action="{{ route('admin.settings.promotions.store') }}">
+        <form method="POST" action="{{ route('admin.settings.promotions.store') }}" enctype="multipart/form-data">
             @csrf
             <div class="form-row">
                 <div>
                     <label class="form-label">Kode Promo</label>
-                    <input type="text" name="code" class="input" placeholder="HEMATACEH" required>
+                    <input type="text" name="code" class="input" placeholder="HEMATACEH" value="{{ old('code') }}" required>
                 </div>
                 <div>
                     <label class="form-label">Judul Promo</label>
-                    <input type="text" name="title" class="input" placeholder="Diskon Ongkir Mahasiswa" required>
+                    <input type="text" name="title" class="input" placeholder="Diskon Ongkir Mahasiswa" value="{{ old('title') }}" required>
                 </div>
                 <div>
                     <label class="form-label">Tipe Diskon</label>
                     <select name="discount_type">
-                        <option value="FIXED">Potongan Rupiah (FIXED)</option>
-                        <option value="PERCENTAGE">Persentase (%)</option>
+                        <option value="FIXED" {{ old('discount_type') === 'FIXED' ? 'selected' : '' }}>Potongan Rupiah (FIXED)</option>
+                        <option value="PERCENTAGE" {{ old('discount_type') === 'PERCENTAGE' ? 'selected' : '' }}>Persentase (%)</option>
                     </select>
                 </div>
             </div>
             <div class="form-row">
                 <div>
                     <label class="form-label">Nilai Diskon</label>
-                    <input type="number" name="discount_value" class="input" value="5000" required>
+                    <input type="number" name="discount_value" class="input" value="{{ old('discount_value', 5000) }}" required>
                 </div>
                 <div>
                     <label class="form-label">Min. Belanja (Rp)</label>
-                    <input type="number" name="min_order_amount" class="input" value="15000" required>
+                    <input type="number" name="min_order_amount" class="input" value="{{ old('min_order_amount', 15000) }}" required>
                 </div>
                 <div>
                     <label class="form-label">Kuota</label>
-                    <input type="number" name="quota" class="input" value="100" required>
+                    <input type="number" name="quota" class="input" value="{{ old('quota', 100) }}" required>
                 </div>
             </div>
             <div style="margin-bottom: 12px;">
                 <label class="form-label">Deskripsi</label>
-                <input type="text" name="description" class="input" placeholder="Keterangan syarat promo...">
+                <input type="text" name="description" class="input" placeholder="Keterangan syarat promo..." value="{{ old('description') }}">
+            </div>
+            <div style="margin-bottom: 14px;">
+                <label class="form-label">Banner Promo <span class="muted" style="font-weight:400;">(Opsional — JPG/PNG/WEBP, maks 5 MB, rasio ideal 2.3:1)</span></label>
+                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                    <input type="file" name="banner" id="promo-banner-input" class="input" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" style="max-width:380px;">
+                    <img id="promo-banner-preview" alt="Preview Banner" style="display:none;width:138px;height:60px;object-fit:cover;border-radius:8px;border:1px solid var(--border);">
+                </div>
+                @error('banner')
+                    <div style="color:#DC2626;font-size:12px;margin-top:4px;">{{ $message }}</div>
+                @enderror
             </div>
             <button type="submit" class="btn btn-primary">Tambah Promo</button>
         </form>
+        <script>
+            (function () {
+                const input = document.getElementById('promo-banner-input');
+                const preview = document.getElementById('promo-banner-preview');
+                if (!input || !preview) return;
+                input.addEventListener('change', function () {
+                    const file = this.files && this.files[0];
+                    if (!file) {
+                        preview.style.display = 'none';
+                        preview.removeAttribute('src');
+                        return;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = function (e) {
+                        preview.src = e.target.result;
+                        preview.style.display = 'block';
+                    };
+                    reader.readAsDataURL(file);
+                });
+            })();
+        </script>
     </div>
 
     <div class="card">
@@ -120,6 +151,7 @@
             <table>
                 <thead>
                 <tr>
+                    <th>Banner</th>
                     <th>Kode</th>
                     <th>Judul</th>
                     <th>Diskon</th>
@@ -132,6 +164,29 @@
                 <tbody>
                 @forelse ($promotions as $p)
                     <tr>
+                        <td style="min-width:130px;">
+                            @if (!empty($p->banner_preview_url))
+                                <a href="{{ $p->banner_preview_url }}" target="_blank" rel="noopener" title="Lihat banner penuh">
+                                    <img src="{{ $p->banner_preview_url }}" alt="Banner {{ $p->code }}" style="width:115px;height:50px;object-fit:cover;border-radius:8px;border:1px solid var(--border);display:block;margin-bottom:4px;">
+                                </a>
+                            @else
+                                <div class="muted" style="font-size:11.5px;margin-bottom:4px;">Tanpa banner</div>
+                            @endif
+                            <form class="inline-form" method="POST" action="{{ route('admin.settings.promotions.banner', $p->id) }}" enctype="multipart/form-data">
+                                @csrf
+                                <label class="btn btn-outline btn-sm" style="cursor:pointer;padding:2px 8px;font-size:11px;">
+                                    {{ !empty($p->banner_preview_url) ? 'Ganti' : 'Upload' }}
+                                    <input type="file" name="banner" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" style="display:none;" onchange="this.form.submit()">
+                                </label>
+                            </form>
+                            @if (!empty($p->banner_preview_url))
+                                <form class="inline-form" method="POST" action="{{ route('admin.settings.promotions.banner', $p->id) }}">
+                                    @csrf
+                                    <input type="hidden" name="remove_banner" value="1">
+                                    <button type="submit" class="btn btn-danger btn-sm" style="padding:2px 6px;font-size:11px;" title="Hapus banner">&times;</button>
+                                </form>
+                            @endif
+                        </td>
                         <td><strong>{{ $p->code }}</strong></td>
                         <td>{{ $p->title }}</td>
                         <td>
@@ -157,7 +212,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="muted">Belum ada promo.</td></tr>
+                    <tr><td colspan="8" class="muted">Belum ada promo.</td></tr>
                 @endforelse
                 </tbody>
             </table>

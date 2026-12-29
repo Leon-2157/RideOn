@@ -18,7 +18,7 @@ class WithdrawScreen extends StatefulWidget {
     super.key,
     this.initialBalance = 327000,
     this.bankName = 'Bank Syariah Indonesia (BSI)',
-    this.accountNumber = '8820-1928-34 a.n Joni Utama',
+    this.accountNumber = '-',
     this.bankAccountHolder = 'Mitra Driver RideOn',
     this.onWithdrawSuccess,
   });

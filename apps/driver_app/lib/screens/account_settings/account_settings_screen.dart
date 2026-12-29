@@ -30,8 +30,8 @@ class AccountSettingsScreen extends StatefulWidget {
   const AccountSettingsScreen({
     super.key,
     this.driverService,
-    this.initialDriverName = 'Joni Utama',
-    this.initialPlateNumber = 'BK 4892 ABC',
+    this.initialDriverName = 'Mitra Driver',
+    this.initialPlateNumber = '-',
     this.onLogout,
   });
 

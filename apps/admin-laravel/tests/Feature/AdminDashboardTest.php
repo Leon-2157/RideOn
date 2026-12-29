@@ -101,6 +101,11 @@ class AdminDashboardTest extends TestCase
             'vehicle_type' => 'MOTOR',
             'vehicle_brand' => 'Honda Vario 160',
             'vehicle_plate' => 'BL 4567 LN',
+            'ktp_number' => '1173010101990001',
+            'sim_number' => '990111730001',
+            'ktp_photo_url' => '/uploads/driver_ktp/ktp.jpg',
+            'sim_photo_url' => '/uploads/driver_sim/sim.jpg',
+            'stnk_photo_url' => '/uploads/driver_stnk/stnk.jpg',
             'is_online' => false,
         ]);
 
@@ -111,6 +116,15 @@ class AdminDashboardTest extends TestCase
             'status' => 'PENDING',
             'payload_json' => ['vehicle_plate' => 'BL 4567 LN', 'vehicle_type' => 'MOTOR'],
         ]);
+
+        $this->actingAs($admin)
+            ->get('/registrations')
+            ->assertStatus(200)
+            ->assertSee('1173010101990001')
+            ->assertSee('990111730001')
+            ->assertSee('/uploads/driver_ktp/ktp.jpg')
+            ->assertSee('/uploads/driver_sim/sim.jpg')
+            ->assertSee('/uploads/driver_stnk/stnk.jpg');
 
         $this->actingAs($admin)
             ->post("/registrations/{$reg->id}/decide", ['action' => 'approve'])
@@ -269,6 +283,32 @@ class AdminDashboardTest extends TestCase
         ])->assertRedirect(route('admin.settings', ['tab' => 'promos']));
 
         $promo = Promotion::where('code', 'UNIMAL2026')->firstOrFail();
+        $this->assertNull($promo->banner_url);
+
+        \Illuminate\Support\Facades\Http::fake([
+            '*/v1/upload' => \Illuminate\Support\Facades\Http::response([
+                'url' => '/uploads/promo/test-banner.png',
+                'full_url' => 'https://rideon.my.id/uploads/promo/test-banner.png',
+            ], 201),
+            '*/v1/promotions/*' => \Illuminate\Support\Facades\Http::response(['updated' => true], 200),
+        ]);
+
+        $bannerFile = \Illuminate\Http\UploadedFile::fake()->image('banner.png', 460, 200);
+        $this->actingAs($admin)->post("/settings/promotions/{$promo->id}/banner", [
+            'banner' => $bannerFile,
+        ])->assertRedirect(route('admin.settings', ['tab' => 'promos']));
+        $this->assertEquals('/uploads/promo/test-banner.png', $promo->fresh()->banner_url);
+
+        $this->actingAs($admin)->get('/settings?tab=promos')
+            ->assertStatus(200)
+            ->assertSee('Banner Promo')
+            ->assertSee('/uploads/promo/test-banner.png');
+
+        $this->actingAs($admin)->post("/settings/promotions/{$promo->id}/banner", [
+            'remove_banner' => 1,
+        ])->assertRedirect(route('admin.settings', ['tab' => 'promos']));
+        $this->assertNull($promo->fresh()->banner_url);
+
         $this->actingAs($admin)->post("/settings/promotions/{$promo->id}/toggle");
         $this->assertFalse($promo->fresh()->is_active);
         $this->actingAs($admin)->delete("/settings/promotions/{$promo->id}");

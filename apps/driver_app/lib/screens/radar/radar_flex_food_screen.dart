@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
@@ -69,6 +71,8 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
   // Countdown timer untuk orderan masuk
   int _countdownSeconds = 16;
   Timer? _countdownTimer;
+  Timer? _orderStatusPollTimer;
+  StreamSubscription<DatabaseEvent>? _orderRtdbSub;
 
   // Data Resto & Pengantaran asli dari widget.liveOrder
   String get _storeName {
@@ -148,12 +152,64 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
         widget.enableRadarAnimation) {
       _startCountdown();
     }
+    _startOrderStatusSync();
+  }
+
+  void _startOrderStatusSync() {
+    final oid = (widget.orderId ?? widget.liveOrder?.id ?? '').trim();
+    if (oid.isEmpty || !DriverApiService().hasSession) return;
+
+    void handleRemoteStatus(String rawStatus) {
+      if (!mounted) return;
+      final st = rawStatus.trim().toUpperCase();
+      if (st == 'COMPLETED' && _orderState != FlexFoodOrderState.completed) {
+        _orderStatusPollTimer?.cancel();
+        _orderRtdbSub?.cancel();
+        setState(() => _orderState = FlexFoodOrderState.completed);
+      } else if (st == 'CANCELLED') {
+        _orderStatusPollTimer?.cancel();
+        _orderRtdbSub?.cancel();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Pesanan dibatalkan oleh pelanggan.')),
+        );
+        Navigator.of(context).maybePop();
+      }
+    }
+
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        _orderRtdbSub?.cancel();
+        _orderRtdbSub = FirebaseDatabase.instance
+            .ref('live_orders/$oid')
+            .onValue
+            .listen((event) {
+          final raw = event.snapshot.value;
+          if (raw is Map && raw['status'] != null) {
+            handleRemoteStatus(raw['status'].toString());
+          }
+        }, onError: (_) {});
+      } catch (_) {}
+    }
+
+    _orderStatusPollTimer?.cancel();
+    _orderStatusPollTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
+      if (!mounted || _orderState == FlexFoodOrderState.completed) {
+        _orderStatusPollTimer?.cancel();
+        return;
+      }
+      try {
+        final latest = await DriverApiService().getOrder(oid);
+        handleRemoteStatus(latest.status);
+      } catch (_) {}
+    });
   }
 
   @override
   void dispose() {
     _pulseController.dispose();
     _countdownTimer?.cancel();
+    _orderStatusPollTimer?.cancel();
+    _orderRtdbSub?.cancel();
     super.dispose();
   }
 
@@ -286,9 +342,27 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     );
   }
 
+  bool get _isHandlingOrder =>
+      _orderState == FlexFoodOrderState.incoming ||
+      _orderState == FlexFoodOrderState.pickupPin ||
+      _orderState == FlexFoodOrderState.delivering;
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final bool lockOrder = _isHandlingOrder;
+    return PopScope(
+      canPop: !lockOrder,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && lockOrder) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Selesaikan pesanan terlebih dahulu sebelum keluar.'),
+              duration: Duration(seconds: 2),
+            ),
+          );
+        }
+      },
+      child: Scaffold(
       backgroundColor: AppColors.white,
       body: Stack(
         children: [
@@ -323,7 +397,8 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
           Positioned(
             left: 0,
             right: 0,
-            bottom: 70.0 + MediaQuery.of(context).padding.bottom, // Di atas Bottom Navigation Bar
+            bottom: (lockOrder ? 16.0 : 70.0) +
+                MediaQuery.of(context).padding.bottom,
             child: _buildBottomOrderContent(),
           ),
 
@@ -333,14 +408,16 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
               child: _buildCompletionDialog(),
             ),
 
-          // 7. Bottom Navigation Bar
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: _buildBottomNavigationBar(),
-          ),
+          // 7. Bottom Navigation Bar (disembunyikan saat fokus mengerjakan orderan)
+          if (!lockOrder)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _buildBottomNavigationBar(),
+            ),
         ],
+      ),
       ),
     );
   }

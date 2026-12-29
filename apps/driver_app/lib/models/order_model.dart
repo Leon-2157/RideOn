@@ -135,6 +135,18 @@ class OrderModel {
     final store = j['store'] is Map ? j['store'] as Map : null;
     final customer = j['customer'] is Map ? j['customer'] as Map : null;
 
+    final deliveryFee = (j['delivery_fee'] as num?)?.toInt() ?? 0;
+    final driverCommission =
+        (j['platform_commission_driver'] as num?)?.toInt() ??
+            (j['driver_commission'] as num?)?.toInt() ??
+            0;
+    final rawNet = (j['driver_net_earning'] as num?)?.toInt() ?? 0;
+    final computedNet = rawNet > 0
+        ? rawNet
+        : (deliveryFee > driverCommission
+            ? deliveryFee - driverCommission
+            : deliveryFee);
+
     return OrderModel(
       id: (j['id'] ?? '').toString(),
       orderCode: (j['order_code'] ?? '').toString(),
@@ -158,16 +170,13 @@ class OrderModel {
           (j['subtotal_items'] as num?)?.toInt() ??
           (j['subtotal'] as num?)?.toInt() ??
           0,
-      deliveryFee: (j['delivery_fee'] as num?)?.toInt() ?? 0,
+      deliveryFee: deliveryFee,
       totalPrice: (j['total_customer_pay'] as num?)?.toInt() ??
           (j['total_price'] as num?)?.toInt() ??
           0,
       distanceKm: (j['distance_km'] as num?)?.toDouble() ?? 0.0,
-      driverCommission:
-          (j['platform_commission_driver'] as num?)?.toInt() ??
-              (j['driver_commission'] as num?)?.toInt() ??
-              0,
-      driverNetEarning: (j['driver_net_earning'] as num?)?.toInt() ?? 0,
+      driverCommission: driverCommission,
+      driverNetEarning: computedNet,
       talanganEstAmount: (j['talangan_est_amount'] as num?)?.toInt() ?? 0,
       talanganActualAmount:
           (j['talangan_actual_amount'] as num?)?.toInt() ?? 0,

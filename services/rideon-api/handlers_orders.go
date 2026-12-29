@@ -284,6 +284,24 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 			driverID = ""
 			storeID = ""
 			availableOnly = false
+		} else if strings.EqualFold(claims.Role, "DRIVER") && availableOnly {
+			var myDriverID string
+			_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&myDriverID)
+			if myDriverID != "" {
+				var activeCount int
+				_ = s.db.QueryRowContext(r.Context(), `
+					SELECT COUNT(*) FROM orders
+					WHERE driver_id = ?
+					  AND status IN ('DRIVER_ASSIGNED', 'DRIVER_AT_PICKUP', 'IN_TRANSIT', 'DELIVERED')
+				`, myDriverID).Scan(&activeCount)
+				if activeCount > 0 {
+					writeJSON(w, http.StatusOK, map[string]any{
+						"orders":           []map[string]any{},
+						"has_active_order": true,
+					})
+					return
+				}
+			}
 		} else if strings.EqualFold(claims.Role, "DRIVER") && !availableOnly {
 			var myDriverID string
 			_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&myDriverID)
@@ -985,7 +1003,14 @@ func (s *Server) findEligibleDrivers(ctx context.Context, vehicleType, payMethod
 		FROM drivers d
 		JOIN users u ON u.id = d.user_id
 		LEFT JOIN wallets w ON w.owner_type = 'DRIVER' AND w.owner_id = d.id
-		WHERE u.status = 'ACTIVE' AND d.is_online = 1 AND d.vehicle_type = ?
+		WHERE u.status = 'ACTIVE'
+		  AND d.is_online = 1
+		  AND d.vehicle_type = ?
+		  AND NOT EXISTS (
+		    SELECT 1 FROM orders ao
+		    WHERE ao.driver_id = d.id
+		      AND ao.status IN ('DRIVER_ASSIGNED', 'DRIVER_AT_PICKUP', 'IN_TRANSIT', 'DELIVERED')
+		  )
 	`, vehicleType)
 	if err != nil {
 		return []string{}
@@ -1148,8 +1173,10 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
 					return
 				}
-				if !strings.EqualFold(claims.Role, "ADMIN") && claims.UserID != participants.DriverUserID {
-					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: hanya driver atau admin yang dapat menyelesaikan order"})
+				if !strings.EqualFold(claims.Role, "ADMIN") &&
+					claims.UserID != participants.DriverUserID &&
+					claims.UserID != participants.CustomerUserID {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: hanya driver, customer terkait, atau admin yang dapat menyelesaikan order"})
 					return
 				}
 				s.handleCompleteOrder(w, r, orderID)
@@ -1399,6 +1426,20 @@ func (s *Server) handleAcceptDriverOrder(w http.ResponseWriter, r *http.Request,
 	}
 	if talanganEst > 0 && cashFloat < talanganEst {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Modal kas driver tidak mencukupi estimasi talangan FlexSend"})
+		return
+	}
+
+	// Single-active-order guard: driver cannot accept another order while holding an unfinished one
+	var activeOrderCount int
+	if err := s.db.QueryRowContext(r.Context(), `
+		SELECT COUNT(*) FROM orders
+		WHERE driver_id = ?
+		  AND status IN ('DRIVER_ASSIGNED', 'DRIVER_AT_PICKUP', 'IN_TRANSIT', 'DELIVERED')
+	`, driverID).Scan(&activeOrderCount); err == nil && activeOrderCount > 0 {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": "Anda masih memiliki pesanan aktif yang belum selesai. Selesaikan pesanan saat ini terlebih dahulu.",
+			"code":  "DRIVER_HAS_ACTIVE_ORDER",
+		})
 		return
 	}
 

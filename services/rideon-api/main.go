@@ -157,6 +157,10 @@ func main() {
 	mux.HandleFunc("/v1/favorites", srv.handleFavorites)
 	mux.HandleFunc("/v1/favorites/", srv.handleFavoriteByID)
 	mux.HandleFunc("/v1/tourism", srv.handleTourism)
+	mux.HandleFunc("/v1/tourism/nearby", srv.handleNearbyTourism)
+	mux.HandleFunc("/v1/tourism/photo", srv.handleTourismPhoto)
+	mux.HandleFunc("/v1/tourism/photo-submit", srv.handleSubmitTourismPhoto)
+	mux.HandleFunc("/v1/tourism/reviews", srv.handleTourismReviews)
 
 	// Orders & Drivers
 	mux.HandleFunc("/v1/drivers/", srv.handleDriverSubtree)
@@ -575,6 +579,36 @@ func (s *Server) notifyUserAsync(userID, title, body, emailSubject, emailHTML st
 		}
 		if email.Valid && strings.TrimSpace(email.String) != "" && emailSubject != "" {
 			_, _ = s.sendEmailMessage(strings.TrimSpace(email.String), emailSubject, emailHTML)
+		}
+	}()
+}
+
+func (s *Server) sendWhatsAppToUserAsync(userID, message string) {
+	if strings.TrimSpace(userID) == "" || strings.TrimSpace(message) == "" || strings.TrimSpace(s.waGatewayURL) == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		var phone sql.NullString
+		_ = s.db.QueryRowContext(ctx, `SELECT phone FROM users WHERE id = ? LIMIT 1`, userID).Scan(&phone)
+		target := normalizePhone(phone.String)
+		if !phone.Valid || target == "" {
+			return
+		}
+		waPayload, _ := json.Marshal(map[string]any{
+			"target":  target,
+			"message": message,
+		})
+		waReq, err := http.NewRequestWithContext(ctx, http.MethodPost, s.waGatewayURL+"/send", bytes.NewReader(waPayload))
+		if err != nil {
+			return
+		}
+		waReq.Header.Set("Content-Type", "application/json")
+		waReq.Header.Set("X-Gateway-Secret", s.waGatewaySecret)
+		client := &http.Client{Timeout: 5 * time.Second}
+		if waResp, dErr := client.Do(waReq); dErr == nil {
+			waResp.Body.Close()
 		}
 	}()
 }

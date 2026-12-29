@@ -161,6 +161,11 @@ extension CustomerApiOrdersExt on CustomerApiService {
     );
   }
 
+  Future<void> completeOrder(String orderId) async {
+    await getToken();
+    await _requestJson('POST', '/v1/orders/$orderId/complete');
+  }
+
   Future<void> submitRating(
     String orderId, {
     int? driverScore,

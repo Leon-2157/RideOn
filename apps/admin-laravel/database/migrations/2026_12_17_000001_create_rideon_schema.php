@@ -48,6 +48,7 @@ return new class extends Migration
                 $table->string('code', 64)->unique();
                 $table->string('title', 191);
                 $table->text('description')->nullable();
+                $table->string('banner_url', 512)->nullable();
                 $table->string('discount_type', 32)->default('FIXED');
                 $table->bigInteger('discount_value')->default(0);
                 $table->bigInteger('min_order_amount')->default(0);

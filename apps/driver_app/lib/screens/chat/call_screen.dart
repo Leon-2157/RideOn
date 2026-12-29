@@ -42,11 +42,10 @@ class _CallScreenState extends State<CallScreen> {
   bool _isSpeakerOn = false;
   bool _isMuted = false;
   bool _isEnded = false;
+  String _callStatusText = 'Menghubungi...';
 
-  @override
-  void initState() {
-    super.initState();
-    _durationSeconds = widget.initialDurationSeconds;
+  void _startDurationTimer() {
+    if (_callTimer != null) return;
     _callTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (mounted && !_isEnded) {
         setState(() {
@@ -54,12 +53,34 @@ class _CallScreenState extends State<CallScreen> {
         });
       }
     });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _durationSeconds = widget.initialDurationSeconds;
     if (widget.orderId != null && widget.orderId!.isNotEmpty) {
+      _callStatusText =
+          widget.isIncoming ? 'Menjawab panggilan...' : 'Menghubungi...';
       _webrtcService = WebRtcCallService(
         onStatusChanged: (status) {
           if (!mounted || _isEnded) return;
-          if (status == 'ENDED' || status == 'REJECTED') {
+          final upper = status.toUpperCase();
+          if (upper == 'ENDED' || upper == 'REJECTED') {
             _endCall();
+            return;
+          }
+          if (upper == 'CONNECTED' ||
+              upper == 'RTCPeerConnectionStateConnected'.toUpperCase()) {
+            setState(() => _callStatusText = 'Terhubung');
+            _startDurationTimer();
+          } else if (upper == 'UNAVAILABLE') {
+            setState(() => _callStatusText =
+                'Panggilan gagal (periksa izin mikrofon & jaringan)');
+          } else if (upper == 'LOCAL_ONLY') {
+            setState(() => _callStatusText = 'Layanan panggilan belum aktif');
+          } else if (upper == 'DISCONNECTED' || upper == 'FAILED') {
+            setState(() => _callStatusText = 'Koneksi terputus');
           }
         },
       );
@@ -71,6 +92,8 @@ class _CallScreenState extends State<CallScreen> {
                 callerRole: 'DRIVER',
               ),
       );
+    } else {
+      _callStatusText = 'Tidak ada pesanan aktif';
     }
   }
 
@@ -195,7 +218,9 @@ class _CallScreenState extends State<CallScreen> {
                             Text(
                               _isEnded
                                   ? 'Panggilan berakhir'
-                                  : _formatDuration(_durationSeconds),
+                                  : (_callTimer != null
+                                      ? _formatDuration(_durationSeconds)
+                                      : _callStatusText),
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.7),
                                 fontSize: 12,

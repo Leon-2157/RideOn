@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -29,15 +31,17 @@ enum FlexSendOrderState {
 class ShoppingItem {
   final String name;
   final String? notes;
-  final String priceText;
+  String priceText;
   bool isChecked;
+  final TextEditingController priceController;
 
   ShoppingItem({
     required this.name,
     this.notes,
     required this.priceText,
     this.isChecked = false,
-  });
+    String? initialPriceDigits,
+  }) : priceController = TextEditingController(text: initialPriceDigits ?? '');
 }
 
 /// [RadarFlexSendScreen]
@@ -90,7 +94,109 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
   late Animation<double> _pulseAnimation;
 
   // Modal Kas Talangan State
-  String _cashLimit = 'Rp 200.000';
+  String _cashLimit = 'Rp 0';
+
+  OrderModel? get _live => widget.liveOrder;
+
+  String get _customerName {
+    final name = (_live?.customerName ?? '').trim();
+    return name.isNotEmpty ? name : 'Pelanggan';
+  }
+
+  String get _customerInitials {
+    final parts = _customerName.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'P';
+    if (parts.length == 1) return parts[0][0].toUpperCase();
+    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+  }
+
+  String _formatRp(int value) {
+    final str = value.toString();
+    final buffer = StringBuffer();
+    int count = 0;
+    for (int i = str.length - 1; i >= 0; i--) {
+      buffer.write(str[i]);
+      count++;
+      if (count % 3 == 0 && i != 0) buffer.write('.');
+    }
+    return 'Rp ${buffer.toString().split('').reversed.join()}';
+  }
+
+  String get _pickupTitle {
+    final live = _live;
+    if (live == null) return 'Lokasi belanja';
+    if (live.pickupStops.isNotEmpty && live.pickupStops.first.storeName.isNotEmpty) {
+      return live.pickupStops.first.storeName;
+    }
+    if (live.pickupAddress.isNotEmpty) return live.pickupAddress;
+    if (live.storeName.isNotEmpty) return live.storeName;
+    return 'Lokasi belanja';
+  }
+
+  String get _destTitle {
+    final live = _live;
+    if (live == null || live.deliveryAddress.isEmpty) return 'Alamat pengantaran';
+    final base = live.deliveryAddress;
+    final name = _customerName;
+    if (name != 'Pelanggan' && !base.toLowerCase().contains(name.toLowerCase())) {
+      return '$base ($name)';
+    }
+    return base;
+  }
+
+  String get _destAddressOnly =>
+      (_live?.deliveryAddress.isNotEmpty == true) ? _live!.deliveryAddress : _destTitle;
+
+  int get _netEarning {
+    final live = _live;
+    if (live == null) return 0;
+    if (live.driverNetEarning > 0) return live.driverNetEarning;
+    return live.deliveryFee > 0 ? live.deliveryFee : 0;
+  }
+
+  int get _talanganEst {
+    final live = _live;
+    if (live == null) return 0;
+    return live.talanganEstAmount > 0 ? live.talanganEstAmount : live.subtotal;
+  }
+
+  int get _actualShoppingTotal {
+    int sum = 0;
+    for (final item in _lokasi1Items) {
+      sum += _parseDigits(item.priceText);
+    }
+    for (final item in _lokasi2Items) {
+      sum += _parseDigits(item.priceText);
+    }
+    return sum;
+  }
+
+  int get _effectiveShoppingTotal =>
+      _actualShoppingTotal > 0 ? _actualShoppingTotal : _talanganEst;
+
+  int get _totalParking =>
+      _parseDigits(_parking1Controller.text) +
+      _parseDigits(_parking2Controller.text);
+
+  int get _grandTotal => _effectiveShoppingTotal + _totalParking + _netEarning;
+
+  String get _orderCodeText {
+    final live = _live;
+    if (live != null && live.orderCode.isNotEmpty) return live.orderCode;
+    final id = widget.orderId ?? live?.id ?? '';
+    return id.isNotEmpty
+        ? '#${id.substring(0, id.length.clamp(0, 8)).toUpperCase()}'
+        : '-';
+  }
+
+  String get _distanceText {
+    final live = _live;
+    if (live != null && live.distanceKm > 0) {
+      final mins = (live.distanceKm * 2.5).ceil().clamp(3, 90);
+      return 'Total Jarak Tempuh: ${live.distanceKm.toStringAsFixed(1)} km Estimasi: $mins menit';
+    }
+    return 'Total Jarak Tempuh: -';
+  }
 
   // Countdown timer untuk orderan titip belanja masuk
   int _countdownSeconds = 18;
@@ -103,9 +209,9 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
   late List<ShoppingItem> _lokasi2Items;
 
   final TextEditingController _parking1Controller =
-      TextEditingController(text: 'Rp 2.000');
+      TextEditingController(text: 'Rp 0');
   final TextEditingController _parking2Controller =
-      TextEditingController(text: 'Rp 2.000');
+      TextEditingController(text: 'Rp 0');
   bool _aiSummarizing = false;
 
   int _parseDigits(String raw) =>
@@ -177,48 +283,106 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
         widget.enableRadarAnimation) {
       _startCountdown();
     }
+    _startOrderStatusSync();
+  }
+
+  Timer? _orderStatusPollTimer;
+  StreamSubscription<DatabaseEvent>? _orderRtdbSub;
+
+  void _startOrderStatusSync() {
+    final oid = (widget.orderId ?? widget.liveOrder?.id ?? '').trim();
+    if (oid.isEmpty || !DriverApiService().hasSession) return;
+
+    void handleRemoteStatus(String rawStatus) {
+      if (!mounted) return;
+      final st = rawStatus.trim().toUpperCase();
+      if (st == 'COMPLETED' && _orderState != FlexSendOrderState.completed) {
+        _orderStatusPollTimer?.cancel();
+        _orderRtdbSub?.cancel();
+        setState(() => _orderState = FlexSendOrderState.completed);
+      } else if (st == 'CANCELLED') {
+        _orderStatusPollTimer?.cancel();
+        _orderRtdbSub?.cancel();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Pesanan dibatalkan oleh pelanggan.')),
+        );
+        Navigator.of(context).maybePop();
+      }
+    }
+
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        _orderRtdbSub?.cancel();
+        _orderRtdbSub = FirebaseDatabase.instance
+            .ref('live_orders/$oid')
+            .onValue
+            .listen((event) {
+          final raw = event.snapshot.value;
+          if (raw is Map && raw['status'] != null) {
+            handleRemoteStatus(raw['status'].toString());
+          }
+        }, onError: (_) {});
+      } catch (_) {}
+    }
+
+    _orderStatusPollTimer?.cancel();
+    _orderStatusPollTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
+      if (!mounted || _orderState == FlexSendOrderState.completed) {
+        _orderStatusPollTimer?.cancel();
+        return;
+      }
+      try {
+        final latest = await DriverApiService().getOrder(oid);
+        handleRemoteStatus(latest.status);
+      } catch (_) {}
+    });
   }
 
   void _initShoppingItems() {
-    _lokasi1Items = [
-      ShoppingItem(
-        name: 'Daging Sapi (1 kg)',
-        notes: 'Catatan: Potong dadu ukuran rendang',
-        priceText: 'Rp 120.000',
-        isChecked: true,
-      ),
-      ShoppingItem(
-        name: 'Cabai Merah (0.5 kg)',
-        priceText: 'Rp 20.000',
-        isChecked: true,
-      ),
-      ShoppingItem(
-        name: 'Bawang Merah (0.25 kg)',
-        priceText: 'Rp 10.000',
-        isChecked: true,
-      ),
-      ShoppingItem(
-        name: 'Santan Instan (2 bungkus)',
-        priceText: 'Rp 6.000',
-        isChecked: true,
-      ),
-    ];
-
-    _lokasi2Items = [
-      ShoppingItem(
-        name: 'Paracetamol (1 Papan)',
-        priceText: 'Rp 10.000',
-        isChecked: true,
-      ),
-    ];
+    final live = widget.liveOrder;
+    if (live != null && live.items.isNotEmpty) {
+      _lokasi1Items = live.items.map((item) {
+        final totalItemPrice = item.price * item.qty;
+        final formattedDigits = totalItemPrice > 0
+            ? _formatRp(totalItemPrice).replaceFirst('Rp ', '')
+            : '';
+        return ShoppingItem(
+          name: item.qty > 1 ? '${item.name} (${item.qty}x)' : item.name,
+          priceText: totalItemPrice > 0 ? _formatRp(totalItemPrice) : 'Rp 0',
+          isChecked: totalItemPrice > 0,
+          initialPriceDigits: formattedDigits,
+        );
+      }).toList();
+    } else if (live != null && _talanganEst > 0) {
+      final formattedDigits = _formatRp(_talanganEst).replaceFirst('Rp ', '');
+      _lokasi1Items = [
+        ShoppingItem(
+          name: _pickupTitle,
+          priceText: _formatRp(_talanganEst),
+          isChecked: false,
+          initialPriceDigits: formattedDigits,
+        ),
+      ];
+    } else {
+      _lokasi1Items = [];
+    }
+    _lokasi2Items = [];
   }
 
   @override
   void dispose() {
     _pulseController.dispose();
     _countdownTimer?.cancel();
+    _orderStatusPollTimer?.cancel();
+    _orderRtdbSub?.cancel();
     _parking1Controller.dispose();
     _parking2Controller.dispose();
+    for (final item in _lokasi1Items) {
+      item.priceController.dispose();
+    }
+    for (final item in _lokasi2Items) {
+      item.priceController.dispose();
+    }
     super.dispose();
   }
 
@@ -314,19 +478,43 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
     );
   }
 
+  bool get _isHandlingOrder =>
+      _orderState != FlexSendOrderState.dashboard &&
+      _orderState != FlexSendOrderState.radarSearching &&
+      _orderState != FlexSendOrderState.completed;
+
+  Widget _wrapOrderLock(Widget child) {
+    final lock = _isHandlingOrder;
+    return PopScope(
+      canPop: !lock,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && lock) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Selesaikan pesanan terlebih dahulu sebelum keluar.'),
+              duration: Duration(seconds: 2),
+            ),
+          );
+        }
+      },
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Mode full page checklist shopping
     if (_orderState == FlexSendOrderState.shoppingChecklist) {
-      return _buildShoppingChecklistScreen();
+      return _wrapOrderLock(_buildShoppingChecklistScreen());
     }
 
     // Mode full page input nota & parkir
     if (_orderState == FlexSendOrderState.inputReceiptParking) {
-      return _buildInputReceiptParkingScreen();
+      return _wrapOrderLock(_buildInputReceiptParkingScreen());
     }
 
-    return Scaffold(
+    return _wrapOrderLock(
+      Scaffold(
       backgroundColor: const Color(0xFFF0EFFF),
       body: Stack(
         children: [
@@ -353,30 +541,6 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
           if (_orderState != FlexSendOrderState.dashboard)
             Positioned.fill(
               child: _buildMapBackground(),
-            ),
-
-          // Radar Concentric Circles Animation
-          if (_isOnline &&
-              (_orderState == FlexSendOrderState.radarSearching ||
-                  _orderState == FlexSendOrderState.incoming ||
-                  _orderState == FlexSendOrderState.delivering))
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Center(
-                  child: _buildRadarPulseAnimation(),
-                ),
-              ),
-            ),
-
-          // Area Sibuk Hotspot di Peta
-          if (_isOnline && _orderState == FlexSendOrderState.radarSearching)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: MediaQuery.of(context).size.height * 0.48,
-              child: Center(
-                child: _buildBusyAreaBadge(),
-              ),
             ),
 
           // Konten Dashboard Utama (dasboard driver.png & dasboard driver 1.png)
@@ -454,6 +618,7 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
               child: _buildBottomNavigationBar(),
             ),
         ],
+      ),
       ),
     );
   }
@@ -788,10 +953,10 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(
+              const Expanded(
                 child: Text(
                   'Pendapatan Bersih Hari Ini',
                   style: TextStyle(
@@ -801,10 +966,10 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                   ),
                 ),
               ),
-              SizedBox(width: 8),
+              const SizedBox(width: 8),
               Text(
-                '5 Okt 2026',
-                style: TextStyle(
+                '${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}',
+                style: const TextStyle(
                   color: Color(0xFF888888),
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
@@ -1352,10 +1517,7 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: InkWell(
         onTap: () {
-          setState(() {
-            _orderState = FlexSendOrderState.incoming;
-            _startCountdown();
-          });
+          // Hanya menunggu orderan nyata dari backend (simulasi dummy dinonaktifkan)
         },
         borderRadius: BorderRadius.circular(30),
         child: Container(
@@ -1560,10 +1722,10 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Column(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      const Text(
                         'Pendapatan Bersih',
                         style: TextStyle(
                           color: Color(0xFF00A859),
@@ -1571,17 +1733,17 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      SizedBox(height: 2),
+                      const SizedBox(height: 2),
                       Text(
-                        'Rp 15.000',
-                        style: TextStyle(
+                        _formatRp(_netEarning),
+                        style: const TextStyle(
                           color: Color(0xFF00A859),
                           fontSize: 18,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
-                      SizedBox(height: 2),
-                      Text(
+                      const SizedBox(height: 2),
+                      const Text(
                         'Ongkir rute + kuota item',
                         style: TextStyle(
                           color: Color(0xFF777777),
@@ -1600,10 +1762,10 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Column(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      const Text(
                         'Estimasi Talangan',
                         style: TextStyle(
                           color: Color(0xFF6B48FC),
@@ -1611,17 +1773,17 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      SizedBox(height: 2),
+                      const SizedBox(height: 2),
                       Text(
-                        'Rp 180.000',
-                        style: TextStyle(
+                        _formatRp(_talanganEst),
+                        style: const TextStyle(
                           color: Color(0xFF6B48FC),
                           fontSize: 18,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
-                      SizedBox(height: 2),
-                      Text(
+                      const SizedBox(height: 2),
+                      const Text(
                         'Sesuai modal kas driver',
                         style: TextStyle(
                           color: Color(0xFF00A859),
@@ -1648,33 +1810,45 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildRouteItem(
-                  'Pajak batuphat (4 Item)',
-                  'Klik Maps',
-                  isStop: true,
-                  buttonKey: const Key('btn_maps_pajak_batuphat'),
-                  onTap: () => _openMaps('Pajak batuphat'),
-                ),
+                if (_live?.pickupStops.isNotEmpty == true)
+                  for (int i = 0; i < _live!.pickupStops.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 8),
+                    _buildRouteItem(
+                      _live!.pickupStops[i].storeName.isNotEmpty
+                          ? _live!.pickupStops[i].storeName
+                          : _live!.pickupStops[i].address,
+                      'Klik Maps',
+                      isStop: true,
+                      buttonKey: Key('btn_maps_stop_${i + 1}'),
+                      onTap: () => _openMaps(
+                        _live!.pickupStops[i].address.isNotEmpty
+                            ? _live!.pickupStops[i].address
+                            : _live!.pickupStops[i].storeName,
+                      ),
+                    ),
+                  ]
+                else
+                  _buildRouteItem(
+                    _lokasi1Items.isNotEmpty
+                        ? '$_pickupTitle (${_lokasi1Items.length} Item)'
+                        : _pickupTitle,
+                    'Klik Maps',
+                    isStop: true,
+                    buttonKey: const Key('btn_maps_stop_1'),
+                    onTap: () => _openMaps(_pickupTitle),
+                  ),
                 const SizedBox(height: 8),
                 _buildRouteItem(
-                  'Apotek Kimia Farma (1 Item)',
-                  'Klik Maps',
-                  isStop: true,
-                  buttonKey: const Key('btn_maps_kimia_farma'),
-                  onTap: () => _openMaps('Apotek Kimia Farma'),
-                ),
-                const SizedBox(height: 8),
-                _buildRouteItem(
-                  'Jl. Lauser, PIM No. 88 (Gufran)',
+                  _destTitle,
                   'Klik Maps',
                   isStop: false,
                   buttonKey: const Key('btn_maps_destination_flex_send'),
-                  onTap: () => _openMaps('Jl. Lauser, PIM No. 88 (Gufran)'),
+                  onTap: () => _openMaps(_destAddressOnly),
                 ),
                 const SizedBox(height: 10),
-                const Text(
-                  'Total Jarak Tempuh: 4.2 km Estimasi: 10 menit',
-                  style: TextStyle(
+                Text(
+                  _distanceText,
+                  style: const TextStyle(
                     color: Color(0xFF777777),
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
@@ -1887,9 +2061,9 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                       ),
                     ),
                   ),
-                  _buildChatIconBadge('Gufran'),
+                  _buildChatIconBadge(_customerName),
                   const SizedBox(width: 8),
-                  _buildCallIconBadge('Gufran'),
+                  _buildCallIconBadge(_customerName),
                 ],
               ),
             ),
@@ -1955,10 +2129,10 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                             crossAxisAlignment: CrossAxisAlignment.end,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Text(
-                                'Pemesan: Gufran',
+                              Text(
+                                'Pemesan: $_customerName',
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   color: Color(0xFF17152B),
                                   fontWeight: FontWeight.w800,
                                   fontSize: 13,
@@ -1974,8 +2148,8 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                                   Flexible(
                                     child: Text(
                                       isLocation1
-                                          ? 'Lokasi 1: Pasar Pagi Batuphat'
-                                          : 'Lokasi 2: Apotik Dien Farma',
+                                          ? 'Lokasi 1: $_pickupTitle'
+                                          : 'Lokasi 2: $_pickupTitle',
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         color: Color(0xFF555555),
@@ -2114,21 +2288,62 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                               ],
                             ),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
-                              border:
-                                  Border.all(color: const Color(0xFF6B48FC)),
-                            ),
-                            child: Text(
-                              item.priceText,
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 112,
+                            child: TextField(
+                              controller: item.priceController,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                _RupiahInputFormatter(),
+                              ],
+                              textAlign: TextAlign.right,
                               style: const TextStyle(
                                 color: Color(0xFF17152B),
                                 fontWeight: FontWeight.w700,
-                                fontSize: 11,
+                                fontSize: 12,
                               ),
+                              decoration: InputDecoration(
+                                prefixText: 'Rp ',
+                                prefixStyle: const TextStyle(
+                                  color: Color(0xFF6B48FC),
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
+                                hintText: '0',
+                                hintStyle: const TextStyle(
+                                  color: Color(0xFF9E9E9E),
+                                  fontSize: 12,
+                                ),
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFF6B48FC),
+                                    width: 1,
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFF6B48FC),
+                                    width: 1.8,
+                                  ),
+                                ),
+                              ),
+                              onChanged: (val) {
+                                final digits = _parseDigits(val);
+                                setState(() {
+                                  item.priceText =
+                                      digits > 0 ? 'Rp $val' : 'Rp 0';
+                                  item.isChecked = digits > 0;
+                                });
+                              },
                             ),
                           ),
                         ],
@@ -2146,8 +2361,8 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                         Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (context) => ChatDetailScreen(
-                              customerName: 'Gufran',
-                              avatarInitials: 'G',
+                              customerName: _customerName,
+                              avatarInitials: _customerInitials,
                               orderId: widget.orderId,
                             ),
                           ),
@@ -2179,10 +2394,11 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
               ),
             ),
 
-            // Floating Navigation Arrow (Next / Previous Location)
-            Positioned(
-              right: 12,
-              top: MediaQuery.of(context).size.height * 0.42,
+            // Floating Navigation Arrow (hanya tampil jika ada >1 lokasi belanja)
+            if (_lokasi2Items.isNotEmpty)
+              Positioned(
+                right: 12,
+                top: MediaQuery.of(context).size.height * 0.42,
               child: InkWell(
                 onTap: () {
                   setState(() {
@@ -2298,9 +2514,9 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                       ),
                     ),
                   ),
-                  _buildChatIconBadge('Gufran'),
+                  _buildChatIconBadge(_customerName),
                   const SizedBox(width: 8),
-                  _buildCallIconBadge('Gufran'),
+                  _buildCallIconBadge(_customerName),
                 ],
               ),
             ),
@@ -2323,10 +2539,10 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: const Color(0xFFE8E5FB)),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Flexible(
+                        const Flexible(
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -2360,12 +2576,12 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                             ],
                           ),
                         ),
-                        SizedBox(width: 8),
+                        const SizedBox(width: 8),
                         Flexible(
                           child: Text(
-                            'Pemesan: Gufran',
+                            'Pemesan: $_customerName',
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: const TextStyle(
                               color: Color(0xFF17152B),
                               fontWeight: FontWeight.w800,
                               fontSize: 13,
@@ -2377,38 +2593,34 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                   ),
                   const SizedBox(height: 14),
 
-                  // Lokasi 1 Card (Pasar Pagi Batuphat)
+                  // Lokasi 1 Card (data asli order)
                   _buildReceiptLocationCard(
-                    locationTitle: 'Lokasi 1: Pasar Pagi Batuphat',
-                    itemCountText: '4 Barang',
-                    items: const [
-                      '1. Daging Sapi (1 kg)\nCatatan: Potong dadu rendang',
-                      '2. Cabai Merah (1/2 kg)',
-                      '3. Bawang Merah (1/4 kg)',
-                      '4. Santan Instan (2 bks)',
+                    locationTitle: 'Lokasi 1: $_pickupTitle',
+                    itemCountText: '${_lokasi1Items.length} Barang',
+                    items: [
+                      for (int i = 0; i < _lokasi1Items.length; i++)
+                        '${i + 1}. ${_lokasi1Items[i].name}',
                     ],
-                    prices: const [
-                      'Rp 120.000',
-                      'Rp 20.000',
-                      'Rp 10.000',
-                      'Rp 6.000',
+                    prices: [
+                      for (final item in _lokasi1Items) item.priceText,
                     ],
                     parkingController: _parking1Controller,
                   ),
-                  const SizedBox(height: 14),
-
-                  // Lokasi 2 Card (Apotik Dien Farma)
-                  _buildReceiptLocationCard(
-                    locationTitle: 'Lokasi 1: Apotik Dien Farma',
-                    itemCountText: '1 Barang',
-                    items: const [
-                      '1. Paracetamol (1 Papan)',
-                    ],
-                    prices: const [
-                      'Rp 10.000',
-                    ],
-                    parkingController: _parking2Controller,
-                  ),
+                  if (_lokasi2Items.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    _buildReceiptLocationCard(
+                      locationTitle: 'Lokasi 2',
+                      itemCountText: '${_lokasi2Items.length} Barang',
+                      items: [
+                        for (int i = 0; i < _lokasi2Items.length; i++)
+                          '${i + 1}. ${_lokasi2Items[i].name}',
+                      ],
+                      prices: [
+                        for (final item in _lokasi2Items) item.priceText,
+                      ],
+                      parkingController: _parking2Controller,
+                    ),
+                  ],
                   const SizedBox(height: 16),
 
                   // AI Shopping Summary Button
@@ -2452,19 +2664,22 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                     ),
                     child: Column(
                       children: [
-                        _buildSummaryRow('Total', 'Rp 166.000'),
+                        _buildSummaryRow(
+                            'Total Belanja', _formatRp(_effectiveShoppingTotal)),
                         const SizedBox(height: 8),
-                        _buildSummaryRow('Total Retribusi Parkir', 'Rp 2.000'),
+                        _buildSummaryRow(
+                            'Total Retribusi Parkir', _formatRp(_totalParking)),
                         const SizedBox(height: 8),
-                        _buildSummaryRow('Ongkir Driver', '+ Rp 15.000',
+                        _buildSummaryRow(
+                            'Ongkir Driver', '+ ${_formatRp(_netEarning)}',
                             isGreen: true),
                         const SizedBox(height: 12),
                         Divider(color: Colors.grey.shade300, height: 1),
                         const SizedBox(height: 12),
-                        const Row(
+                        Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Expanded(
+                            const Expanded(
                               child: Text(
                                 'TOTAL',
                                 style: TextStyle(
@@ -2474,10 +2689,10 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                                 ),
                               ),
                             ),
-                            SizedBox(width: 8),
+                            const SizedBox(width: 8),
                             Text(
-                              'Rp 183.000',
-                              style: TextStyle(
+                              _formatRp(_grandTotal),
+                              style: const TextStyle(
                                 color: Color(0xFFC6BCFF),
                                 fontWeight: FontWeight.w900,
                                 fontSize: 20,
@@ -2800,61 +3015,65 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                     color: const Color(0xFFF8F9FA),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Column(
+                  child: Column(
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Expanded(
+                          const Expanded(
                             child: Text('Total',
                                 style: TextStyle(
                                     color: Color(0xFF777777), fontSize: 12)),
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Flexible(
-                            child: Text('Rp 183.000',
+                            child: Text(_formatRp(_grandTotal),
                                 textAlign: TextAlign.right,
-                                style: TextStyle(
+                                style: const TextStyle(
                                     color: Color(0xFF17152B),
                                     fontWeight: FontWeight.w900,
                                     fontSize: 14)),
                           ),
                         ],
                       ),
-                      SizedBox(height: 8),
+                      const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Expanded(
+                          const Expanded(
                             child: Text('Metode Pelunasan',
                                 style: TextStyle(
                                     color: Color(0xFF777777), fontSize: 12)),
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Flexible(
-                            child: Text('Menyerahkan uang cash',
+                            child: Text(
+                                (_live?.paymentMethod ?? 'CASH').toUpperCase() ==
+                                        'QRIS'
+                                    ? 'Non-Tunai (QRIS)'
+                                    : 'Tunai / Cash',
                                 textAlign: TextAlign.right,
-                                style: TextStyle(
+                                style: const TextStyle(
                                     color: Color(0xFF00A859),
                                     fontWeight: FontWeight.w800,
                                     fontSize: 12)),
                           ),
                         ],
                       ),
-                      SizedBox(height: 8),
+                      const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Expanded(
+                          const Expanded(
                             child: Text('ID orderan',
                                 style: TextStyle(
                                     color: Color(0xFF777777), fontSize: 12)),
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Flexible(
-                            child: Text('ID : I2E4S67',
+                            child: Text('ID : $_orderCodeText',
                                 textAlign: TextAlign.right,
-                                style: TextStyle(
+                                style: const TextStyle(
                                     color: Color(0xFF17152B),
                                     fontWeight: FontWeight.w700,
                                     fontSize: 12)),
@@ -2873,12 +3092,7 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                     if (widget.orderId != null && DriverApiService().hasSession) {
                       final p1 = _parseDigits(_parking1Controller.text);
                       final p2 = _parseDigits(_parking2Controller.text);
-                      final itemsTotal = [..._lokasi1Items, ..._lokasi2Items]
-                          .fold<int>(0, (s, item) => s + _parseDigits(item.priceText));
-                      final actualTalangan =
-                          (widget.liveOrder?.talanganEstAmount ?? 0) > 0
-                              ? widget.liveOrder!.talanganEstAmount
-                              : itemsTotal;
+                      final actualTalangan = _effectiveShoppingTotal;
                       try {
                         await DriverApiService().submitFlexSendReceipt(
                           widget.orderId!,
@@ -2986,33 +3200,45 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildRouteItem(
-                  'Pajak batuphat (4 Item)',
-                  'Klik Maps',
-                  isStop: true,
-                  buttonKey: const Key('btn_maps_pajak_batuphat'),
-                  onTap: () => _openMaps('Pajak batuphat'),
-                ),
+                if (_live?.pickupStops.isNotEmpty == true)
+                  for (int i = 0; i < _live!.pickupStops.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 8),
+                    _buildRouteItem(
+                      _live!.pickupStops[i].storeName.isNotEmpty
+                          ? _live!.pickupStops[i].storeName
+                          : _live!.pickupStops[i].address,
+                      'Klik Maps',
+                      isStop: true,
+                      buttonKey: Key('btn_maps_deliver_stop_${i + 1}'),
+                      onTap: () => _openMaps(
+                        _live!.pickupStops[i].address.isNotEmpty
+                            ? _live!.pickupStops[i].address
+                            : _live!.pickupStops[i].storeName,
+                      ),
+                    ),
+                  ]
+                else
+                  _buildRouteItem(
+                    _lokasi1Items.isNotEmpty
+                        ? '$_pickupTitle (${_lokasi1Items.length} Item)'
+                        : _pickupTitle,
+                    'Klik Maps',
+                    isStop: true,
+                    buttonKey: const Key('btn_maps_deliver_stop_1'),
+                    onTap: () => _openMaps(_pickupTitle),
+                  ),
                 const SizedBox(height: 8),
                 _buildRouteItem(
-                  'Apotek Kimia Farma (1 Item)',
-                  'Klik Maps',
-                  isStop: true,
-                  buttonKey: const Key('btn_maps_kimia_farma'),
-                  onTap: () => _openMaps('Apotek Kimia Farma'),
-                ),
-                const SizedBox(height: 8),
-                _buildRouteItem(
-                  'Jl. Lauser, PIM No. 88 (Gufran)',
+                  _destTitle,
                   'Klik Maps',
                   isStop: false,
                   buttonKey: const Key('btn_maps_destination_flex_send'),
-                  onTap: () => _openMaps('Jl. Lauser, PIM No. 88 (Gufran)'),
+                  onTap: () => _openMaps(_destAddressOnly),
                 ),
                 const SizedBox(height: 10),
-                const Text(
-                  'Total Jarak Tempuh: 4.2 km Estimasi: 10 menit',
-                  style: TextStyle(
+                Text(
+                  _distanceText,
+                  style: const TextStyle(
                     color: Color(0xFF777777),
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
@@ -3134,11 +3360,12 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                 ),
                 child: Column(
                   children: [
-                    _buildDialogRow('ID Transaksi', '#I2E4S67'),
+                    _buildDialogRow('ID Transaksi', _orderCodeText),
                     const SizedBox(height: 8),
-                    _buildDialogRow('Tanggal & Jam', '5 Okt 2026 13:02 WIB'),
+                    _buildDialogRow('Tanggal & Jam',
+                        _live?.createdAt.isNotEmpty == true ? _live!.createdAt : 'Hari ini'),
                     const SizedBox(height: 8),
-                    _buildDialogRow('Biaya', 'Rp 183.000', isBold: true),
+                    _buildDialogRow('Biaya', _formatRp(_grandTotal), isBold: true),
                   ],
                 ),
               ),

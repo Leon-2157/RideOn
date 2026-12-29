@@ -562,6 +562,80 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
                       ),
                     ),
                   ),
+                  if (!isFinished &&
+                      _orderStatus.toUpperCase() != 'CANCELLED' &&
+                      (widget.orderId?.isNotEmpty ?? false)) ...[
+                    const SizedBox(height: 10),
+                    Center(
+                      child: SizedBox(
+                        width: MediaQuery.of(context).size.width * 0.78,
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final id = widget.orderId ?? '';
+                            if (!CustomerApiService.enableLocalFallback &&
+                                id.isNotEmpty &&
+                                CustomerApiService().hasSession) {
+                              try {
+                                await CustomerApiService().completeOrder(id);
+                              } catch (e) {
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Gagal menyelesaikan pesanan: $e',
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
+                            }
+                            if (!mounted) return;
+                            setState(() {
+                              _orderStatus = 'COMPLETED';
+                              _trackingStep = 3;
+                            });
+                            if (!context.mounted) return;
+                            showFoodOrderCompletedDialog(
+                              context,
+                              restaurantName: widget.restaurantName,
+                              cartQuantity: widget.cartQuantity,
+                              foodTitle: widget.foodTitle,
+                              driverName: _driverName,
+                              driverPlate: _driverPlate,
+                              deliveryLabel: widget.deliveryLabel,
+                              deliveryAddress: widget.deliveryAddress,
+                              orderCode: _orderCode,
+                              totalPrice: widget.totalPrice,
+                              orderId: widget.orderId,
+                              onFinish: widget.onFinish,
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.check_circle_outline_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            'Pesanan Selesai (Sudah Diterima)',
+                            style: GoogleFonts.roboto(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF28A745),
+                            side: const BorderSide(
+                              color: Color(0xFF28A745),
+                              width: 1.2,
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

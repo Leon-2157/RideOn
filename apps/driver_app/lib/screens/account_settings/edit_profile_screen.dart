@@ -18,7 +18,7 @@ class EditProfileScreen extends StatefulWidget {
 
   const EditProfileScreen({
     super.key,
-    this.initialName = 'Joni Utama',
+    this.initialName = '',
     this.initialPhotoAsset = 'assets/images/driver_avatar.png',
     this.onNameSaved,
     this.imagePickerService,

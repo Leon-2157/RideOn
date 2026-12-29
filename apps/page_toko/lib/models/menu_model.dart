@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class StoreMenuModel {
   final String id;
   final String storeId;
@@ -9,6 +11,9 @@ class StoreMenuModel {
   final bool isAvailable;
   final int stock;
   final Map<String, int> toppings;
+  final String customizationJson;
+  final List<String> spiceLevels;
+  final List<String> sugarOptions;
 
   const StoreMenuModel({
     required this.id,
@@ -21,6 +26,9 @@ class StoreMenuModel {
     required this.isAvailable,
     this.stock = 100,
     this.toppings = const {},
+    this.customizationJson = '',
+    this.spiceLevels = const [],
+    this.sugarOptions = const [],
   });
 
   static Map<String, int> _parseToppings(dynamic raw) {
@@ -38,6 +46,46 @@ class StoreMenuModel {
   }
 
   factory StoreMenuModel.fromJson(Map<String, dynamic> json) {
+    final rawCustom = json['customization_json'];
+    final customStr = rawCustom == null
+        ? ''
+        : (rawCustom is String ? rawCustom.trim() : jsonEncode(rawCustom));
+    final parsedToppings = Map<String, int>.of(_parseToppings(json['toppings']));
+    final spiceLevels = <String>[];
+    final sugarOptions = <String>[];
+
+    if (customStr.isNotEmpty && customStr != '{}' && customStr != 'null') {
+      try {
+        final decoded = jsonDecode(customStr);
+        if (decoded is Map) {
+          final vg = decoded['variant_group'];
+          if (vg is Map) {
+            final title = (vg['title'] ?? '').toString().toLowerCase();
+            final opts = vg['options'] as List? ?? const [];
+            final target = title.contains('gula') ? sugarOptions : spiceLevels;
+            for (final o in opts) {
+              final lbl = o is Map
+                  ? (o['label'] ?? o['name'] ?? '').toString().trim()
+                  : o.toString().trim();
+              if (lbl.isNotEmpty) target.add(lbl);
+            }
+          }
+          final addons = decoded['addons'] as List? ?? const [];
+          if (parsedToppings.isEmpty) {
+            for (final a in addons) {
+              if (a is Map) {
+                final lbl = (a['label'] ?? a['name'] ?? '').toString().trim();
+                final p = a['price'] is num
+                    ? (a['price'] as num).toInt()
+                    : int.tryParse(a['price']?.toString() ?? '') ?? 0;
+                if (lbl.isNotEmpty) parsedToppings[lbl] = p < 0 ? 0 : p;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
     return StoreMenuModel(
       id: (json['id'] ?? '').toString(),
       storeId: (json['store_id'] ?? '').toString(),
@@ -50,7 +98,10 @@ class StoreMenuModel {
           ? (json['isAvailable'] != false)
           : (json['is_available'] == true || json['is_available'] == 1),
       stock: (json['stock'] as num?)?.toInt() ?? 100,
-      toppings: _parseToppings(json['toppings']),
+      toppings: parsedToppings,
+      customizationJson: customStr,
+      spiceLevels: spiceLevels,
+      sugarOptions: sugarOptions,
     );
   }
 
@@ -65,6 +116,7 @@ class StoreMenuModel {
         'is_available': isAvailable,
         'stock': stock,
         'toppings': toppings,
+        'customization_json': customizationJson,
       };
 
   Map<String, dynamic> toScreenMap() {
@@ -76,6 +128,9 @@ class StoreMenuModel {
       'price': price,
       'isAvailable': isAvailable,
       'toppings': Map<String, int>.of(toppings),
+      'spiceLevels': List<String>.of(spiceLevels),
+      'sugarOptions': List<String>.of(sugarOptions),
+      'customizationJson': customizationJson,
     };
     if (photoUrl.isNotEmpty) {
       map['image'] = photoUrl;

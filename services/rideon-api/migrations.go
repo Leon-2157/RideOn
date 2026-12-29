@@ -157,6 +157,18 @@ func ensureSchemaMigrations(db *sql.DB) {
 			KEY idx_order_store_stops_store (store_id, status),
 			CONSTRAINT fk_order_store_stops_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`CREATE TABLE IF NOT EXISTS tourism_reviews (
+			id VARCHAR(36) NOT NULL,
+			place_id VARCHAR(191) NOT NULL,
+			user_id VARCHAR(36) NOT NULL,
+			user_name VARCHAR(191) NOT NULL DEFAULT 'Pengunjung RideOn',
+			rating TINYINT NOT NULL DEFAULT 5,
+			comment TEXT DEFAULT NULL,
+			photo_url VARCHAR(512) DEFAULT NULL,
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (id),
+			KEY idx_tourism_reviews_place (place_id, created_at)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 	}
 
 	for _, stmt := range alterStmts {

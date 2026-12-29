@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\User;
 use Illuminate\Http\Client\Response;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 
 class RideOnBackendService
@@ -68,6 +69,32 @@ class RideOnBackendService
                 'DELETE' => $req->delete($url, $payload),
                 default => null,
             };
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    public function uploadFile(UploadedFile $file, string $category = 'promo'): ?array
+    {
+        $url = $this->baseUrl() . '/v1/upload';
+        $token = $this->mintAdminJwt(auth()->user());
+
+        try {
+            $stream = fopen($file->getRealPath(), 'r');
+            if ($stream === false) {
+                return null;
+            }
+            $response = Http::timeout(15)
+                ->acceptJson()
+                ->withToken($token)
+                ->attach('file', $stream, $file->getClientOriginalName())
+                ->post($url, ['category' => $category]);
+
+            if ($response->successful()) {
+                $data = $response->json();
+                return is_array($data) ? $data : null;
+            }
+            return null;
         } catch (\Throwable $e) {
             return null;
         }

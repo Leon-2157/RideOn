@@ -216,10 +216,13 @@ func (s *Server) handleAdminRegistrationAction(w http.ResponseWriter, r *http.Re
 		adminID = claims.UserID
 	}
 
-	var userID, applicantRole string
+	var userID, applicantRole, applicantName string
 	err := s.db.QueryRowContext(r.Context(), `
-		SELECT user_id, applicant_role FROM registrations WHERE id = ?
-	`, regID).Scan(&userID, &applicantRole)
+		SELECT r.user_id, r.applicant_role, COALESCE(u.name, 'Mitra')
+		FROM registrations r
+		LEFT JOIN users u ON u.id = r.user_id
+		WHERE r.id = ?
+	`, regID).Scan(&userID, &applicantRole, &applicantName)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Registration not found"})
 		return
@@ -247,6 +250,16 @@ func (s *Server) handleAdminRegistrationAction(w http.ResponseWriter, r *http.Re
 			"Pendaftaran Mitra RideOn Disetujui",
 			fmt.Sprintf("<p>Selamat! Pendaftaran mitra <strong>%s</strong> Anda telah disetujui oleh Admin RideOn. Anda sekarang dapat mulai menerima pesanan.</p>", applicantRole),
 		)
+		roleLabel := "Mitra"
+		if applicantRole == "DRIVER" {
+			roleLabel = "Mitra Driver"
+		} else if applicantRole == "STORE" {
+			roleLabel = "Mitra Toko"
+		}
+		s.sendWhatsAppToUserAsync(
+			userID,
+			fmt.Sprintf("Halo %s, selamat! Pendaftaran *%s RideOn* Anda telah *DISETUJUI* oleh Admin.\n\nSilakan masuk ke aplikasi RideOn menggunakan akun Anda untuk mulai beroperasi.", applicantName, roleLabel),
+		)
 		writeJSON(w, http.StatusOK, map[string]any{"id": regID, "user_id": userID, "status": "APPROVED"})
 
 	case "reject":
@@ -267,6 +280,10 @@ func (s *Server) handleAdminRegistrationAction(w http.ResponseWriter, r *http.Re
 			body.Reason,
 			"Informasi Pendaftaran Mitra RideOn",
 			fmt.Sprintf("<p>Mohon maaf, pendaftaran mitra Anda belum dapat disetujui dengan alasan:</p><blockquote>%s</blockquote>", body.Reason),
+		)
+		s.sendWhatsAppToUserAsync(
+			userID,
+			fmt.Sprintf("Halo %s, mohon maaf pendaftaran mitra RideOn Anda belum dapat disetujui.\nAlasan: %s\n\nSilakan perbaiki data/dokumen Anda atau hubungi CS RideOn.", applicantName, body.Reason),
 		)
 		writeJSON(w, http.StatusOK, map[string]any{"id": regID, "user_id": userID, "status": "REJECTED", "reason": body.Reason})
 

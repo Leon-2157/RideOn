@@ -47,6 +47,7 @@ Route::middleware(['admin'])->group(function () {
     Route::put('/settings/pricing-rules/{id}', [AdminDashboardController::class, 'updatePricingRule'])->name('admin.settings.pricing.update');
 
     Route::post('/settings/promotions', [AdminDashboardController::class, 'storePromotion'])->name('admin.settings.promotions.store');
+    Route::post('/settings/promotions/{id}/banner', [AdminDashboardController::class, 'updatePromotionBanner'])->name('admin.settings.promotions.banner');
     Route::post('/settings/promotions/{id}/toggle', [AdminDashboardController::class, 'togglePromotion'])->name('admin.settings.promotions.toggle');
     Route::delete('/settings/promotions/{id}', [AdminDashboardController::class, 'deletePromotion'])->name('admin.settings.promotions.delete');
 

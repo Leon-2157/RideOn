@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS `promotions` (
   `code` VARCHAR(64) NOT NULL,
   `title` VARCHAR(191) NOT NULL,
   `description` TEXT DEFAULT NULL,
+  `banner_url` VARCHAR(512) DEFAULT NULL,
   `discount_type` ENUM('PERCENTAGE', 'FIXED') NOT NULL DEFAULT 'FIXED',
   `discount_value` BIGINT NOT NULL DEFAULT 0,
   `min_order_amount` BIGINT NOT NULL DEFAULT 0,

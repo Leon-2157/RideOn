@@ -135,18 +135,40 @@ class _SplashScreenLoginState extends State<SplashScreenLogin>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Layer 1: Splash Screen Awal (Putih)
-              Image.asset(
-                'assets/images/splash_login_white.png',
-                fit: BoxFit.cover,
+              // Layer 1: Splash Screen Awal (Putih + Logo Ungu bersih tanpa status bar palsu)
+              ColoredBox(
+                color: AppColors.white,
+                child: Center(
+                  child: Image.asset(
+                    'assets/images/logo_purple.png',
+                    width: 220,
+                    fit: BoxFit.contain,
+                  ),
+                ),
               ),
 
-              // Layer 2: Splash Screen Akhir (Gradien Ungu) - Fade In
+              // Layer 2: Splash Screen Akhir (Gradien Ungu + Logo Putih) - Fade In
               FadeTransition(
                 opacity: _fadeAnimation,
-                child: Image.asset(
-                  'assets/images/splash_login_purple.png',
-                  fit: BoxFit.cover,
+                child: Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFF6B48FC),
+                        Color(0xFF9F8CFF),
+                        Color(0xFFE7E3FF),
+                      ],
+                    ),
+                  ),
+                  child: Center(
+                    child: Image.asset(
+                      'assets/images/logo_white_clean.png',
+                      width: 220,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
                 ),
               ),
             ],

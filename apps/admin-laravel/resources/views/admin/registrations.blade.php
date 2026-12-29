@@ -39,31 +39,126 @@
             @forelse ($registrations as $reg)
                 @php
                     $payload = is_array($reg->payload_json) ? $reg->payload_json : (json_decode((string) $reg->payload_json, true) ?: []);
+                    $driver = $reg->user?->driver;
+                    $store = $reg->user?->store;
+
+                    $pick = static function (string $key, $fallback = null) use ($payload) {
+                        $v = $payload[$key] ?? null;
+                        if (is_string($v)) {
+                            $v = trim($v);
+                        }
+                        return ($v !== null && $v !== '') ? $v : $fallback;
+                    };
+
+                    $vehicleType = $pick('vehicle_type', $driver?->vehicle_type);
+                    $vehicleBrand = $pick('vehicle_brand', $driver?->vehicle_brand);
+                    $vehiclePlate = $pick('vehicle_plate', $driver?->vehicle_plate);
+                    $ktpNumber = $pick('ktp_number', $reg->applicant_role === 'STORE' ? $store?->ktp_number : $driver?->ktp_number);
+                    $simNumber = $pick('sim_number', $driver?->sim_number);
+                    $area = $pick('area');
+
+                    $storeName = $pick('store_name', $store?->store_name);
+                    $storeCategory = $pick('category', $store?->category);
+                    $storeAddress = $pick('store_address', $pick('address', $store?->address));
+                    $storeDescription = $pick('description', $store?->description);
+                    $openTime = $pick('open_time', $store?->open_time);
+                    $closeTime = $pick('close_time', $store?->close_time);
+                    $lat = $pick('lat', $store?->lat);
+                    $lng = $pick('lng', $store?->lng);
+
+                    $docMap = [];
+                    if ($reg->applicant_role === 'DRIVER') {
+                        $docMap = [
+                            'Foto KTP' => $pick('ktp_photo_url', $driver?->ktp_photo_url),
+                            'Foto SIM' => $pick('sim_photo_url', $driver?->sim_photo_url),
+                            'Foto STNK' => $pick('stnk_photo_url', $driver?->stnk_photo_url),
+                        ];
+                    } elseif ($reg->applicant_role === 'STORE') {
+                        $docMap = [
+                            'Foto Toko' => $pick('banner_url', $store?->banner_url),
+                            'Dokumen Usaha' => $pick('business_doc_url'),
+                        ];
+                    }
+                    $uploadedDocs = array_filter($docMap, fn ($url) => !empty($url));
                 @endphp
                 <tr>
                     <td>
                         <strong>{{ $reg->user->name ?? ($payload['name'] ?? 'Pemohon') }}</strong><br>
-                        <span class="muted">{{ $reg->user->email ?? '-' }} · {{ $reg->user->phone ?? '-' }}</span>
+                        <span class="muted">{{ $reg->user->email ?? ($payload['email'] ?? '-') }} · {{ $reg->user->phone ?? ($payload['phone'] ?? '-') }}</span>
+                        @if (!empty($payload['source']))
+                            <div style="margin-top:4px;"><span class="badge badge-info" style="font-size:10.5px;">Daftar via {{ strtoupper((string) $payload['source']) }}</span></div>
+                        @endif
                     </td>
                     <td>
                         <span class="badge {{ $reg->applicant_role === 'DRIVER' ? 'badge-info' : ($reg->applicant_role === 'STORE' ? 'badge-purple' : 'badge-success') }}">
                             {{ $reg->applicant_role }}
                         </span>
                     </td>
-                    <td style="font-size:12.5px;">
-                        @if (!empty($payload['vehicle_plate']))
-                            <div>Kendaraan: <strong>{{ $payload['vehicle_type'] ?? '' }} {{ $payload['vehicle_brand'] ?? '' }} ({{ $payload['vehicle_plate'] }})</strong></div>
-                        @endif
-                        @if (!empty($payload['store_name']))
-                            <div>Warung: <strong>{{ $payload['store_name'] }}</strong> — {{ $payload['store_address'] ?? ($payload['address'] ?? '') }}</div>
-                        @endif
-                        <div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;">
-                            @foreach (['ktp_photo_url' => 'Foto KTP', 'sim_photo_url' => 'Foto SIM', 'stnk_photo_url' => 'Foto STNK', 'banner_url' => 'Foto Toko', 'business_doc_url' => 'Dokumen Toko'] as $pKey => $pLabel)
-                                @if (!empty($payload[$pKey]))
-                                    <a href="{{ $backend->resolveMediaUrl($payload[$pKey]) }}" target="_blank" rel="noopener" style="color:var(--primary);font-weight:600;">[{{ $pLabel }}]</a>
+                    <td style="font-size:12.5px;max-width:420px;">
+                        @if ($reg->applicant_role === 'DRIVER')
+                            @if ($vehicleType || $vehicleBrand || $vehiclePlate)
+                                <div>Kendaraan: <strong>{{ trim(($vehicleType ?? '') . ' ' . ($vehicleBrand ?? '')) }}</strong> @if($vehiclePlate) ({{ $vehiclePlate }}) @endif</div>
+                            @endif
+                            @if ($ktpNumber || $simNumber)
+                                <div class="muted" style="margin-top:2px;">
+                                    @if ($ktpNumber) NIK/KTP: <strong>{{ $ktpNumber }}</strong> @endif
+                                    @if ($ktpNumber && $simNumber) · @endif
+                                    @if ($simNumber) No. SIM: <strong>{{ $simNumber }}</strong> @endif
+                                </div>
+                            @endif
+                            @if ($area)
+                                <div class="muted">Area: {{ $area }}</div>
+                            @endif
+                        @elseif ($reg->applicant_role === 'STORE')
+                            @if ($storeName)
+                                <div>
+                                    Warung: <strong>{{ $storeName }}</strong>
+                                    @if ($storeCategory)
+                                        <span class="badge badge-purple" style="font-size:10.5px;margin-left:4px;">{{ $storeCategory }}</span>
+                                    @endif
+                                </div>
+                            @endif
+                            @if ($storeAddress)
+                                <div class="muted" style="margin-top:2px;">{{ $storeAddress }}</div>
+                            @endif
+                            <div class="muted" style="margin-top:2px;">
+                                @if ($ktpNumber) NIK Pemilik: <strong>{{ $ktpNumber }}</strong> @endif
+                                @if ($openTime || $closeTime)
+                                    @if ($ktpNumber) · @endif
+                                    Jam: {{ $openTime ?? '08:00' }}–{{ $closeTime ?? '22:00' }}
                                 @endif
-                            @endforeach
-                        </div>
+                                @if ($lat && $lng)
+                                    · <a href="https://www.google.com/maps?q={{ $lat }},{{ $lng }}" target="_blank" rel="noopener" style="color:var(--primary);font-weight:600;">Peta ({{ number_format((float) $lat, 4) }}, {{ number_format((float) $lng, 4) }})</a>
+                                @endif
+                            </div>
+                            @if ($storeDescription)
+                                <div class="muted" style="margin-top:2px;">{{ \Illuminate\Support\Str::limit($storeDescription, 120) }}</div>
+                            @endif
+                        @else
+                            <div class="muted">Pelanggan terdaftar ({{ $payload['source'] ?? 'Email/WA' }})</div>
+                        @endif
+
+                        @if (!empty($uploadedDocs))
+                            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;">
+                                @foreach ($uploadedDocs as $docLabel => $docUrl)
+                                    @php
+                                        $resolvedUrl = $backend->resolveMediaUrl($docUrl);
+                                        $isPdf = str_ends_with(strtolower((string) $docUrl), '.pdf');
+                                    @endphp
+                                    <a href="{{ $resolvedUrl }}" target="_blank" rel="noopener" style="display:inline-flex;flex-direction:column;align-items:center;gap:3px;text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:4px;background:#FAF9FF;">
+                                        @if ($isPdf)
+                                            <span style="padding:10px 8px;font-size:11px;font-weight:700;color:var(--primary);">PDF</span>
+                                        @else
+                                            <img src="{{ $resolvedUrl }}" alt="{{ $docLabel }}" style="width:72px;height:48px;object-fit:cover;border-radius:5px;display:block;">
+                                        @endif
+                                        <span style="font-size:10.5px;font-weight:600;color:var(--primary);">{{ $docLabel }}</span>
+                                    </a>
+                                @endforeach
+                            </div>
+                        @elseif ($reg->applicant_role !== 'CUSTOMER')
+                            <div class="muted" style="margin-top:4px;font-size:11.5px;">Belum ada dokumen foto terlampir.</div>
+                        @endif
+
                         @if ($reg->rejection_reason)
                             <div style="color:var(--danger);margin-top:4px;">Alasan tolak: {{ $reg->rejection_reason }}</div>
                         @endif

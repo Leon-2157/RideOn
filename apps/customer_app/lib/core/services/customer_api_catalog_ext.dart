@@ -197,6 +197,87 @@ extension CustomerApiCatalogExt on CustomerApiService {
     return future;
   }
 
+  Future<List<TourismDestination>> getNearbyTourism({
+    required double lat,
+    required double lng,
+    String query = '',
+    double radiusKm = 25,
+    int limit = 10,
+  }) async {
+    final params = <String, String>{
+      'lat': lat.toStringAsFixed(5),
+      'lng': lng.toStringAsFixed(5),
+      'radius_km': radiusKm.toStringAsFixed(0),
+      'limit': limit.toString(),
+      if (query.trim().isNotEmpty) 'q': query.trim(),
+    };
+    final qs = Uri(queryParameters: params).query;
+    final data = await _requestJson('GET', '/v1/tourism/nearby?$qs');
+    final raw = (data['destinations'] ?? data['tourism']) as List? ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(TourismDestination.fromJson)
+        .toList();
+  }
+
+  Future<String> submitTourismPhoto({
+    required String id,
+    required String title,
+    required String subtitle,
+    required String locationLabel,
+    required String description,
+    required String imageUrl,
+    double lat = 0,
+    double lng = 0,
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/v1/tourism/photo-submit',
+      body: {
+        'id': id,
+        'title': title,
+        'subtitle': subtitle,
+        'location_label': locationLabel,
+        'description': description,
+        'image_url': imageUrl,
+        'lat': lat,
+        'lng': lng,
+      },
+    );
+    return (data['image_url'] ?? imageUrl).toString();
+  }
+
+  Future<Map<String, dynamic>> getTourismReviews(String placeId) async {
+    final pid = placeId.trim();
+    if (pid.isEmpty) {
+      return {'reviews': const <Map<String, dynamic>>[]};
+    }
+    final data = await _requestJson(
+      'GET',
+      '/v1/tourism/reviews?place_id=${Uri.encodeQueryComponent(pid)}',
+    );
+    return data;
+  }
+
+  Future<Map<String, dynamic>> submitTourismReview({
+    required String placeId,
+    required int rating,
+    required String comment,
+    String photoUrl = '',
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/v1/tourism/reviews',
+      body: {
+        'place_id': placeId.trim(),
+        'rating': rating,
+        'comment': comment.trim(),
+        if (photoUrl.trim().isNotEmpty) 'photo_url': photoUrl.trim(),
+      },
+    );
+    return (data['review'] as Map<String, dynamic>?) ?? data;
+  }
+
   Future<List<Map<String, dynamic>>> _loadGuestFavoritesRaw() async {
     try {
       final prefs = await SharedPreferences.getInstance();

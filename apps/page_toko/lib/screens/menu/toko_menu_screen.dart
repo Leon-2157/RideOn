@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../data/toko_state.dart';
@@ -129,6 +130,7 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
               if (photoUrl.isNotEmpty && !photoUrl.startsWith('http') && !photoUrl.startsWith('/uploads') && !photoUrl.startsWith('assets/')) {
                 photoUrl = await api.uploadFile(photoUrl, category: 'menu');
               }
+              final customJson = _buildCustomizationJson(newItem);
               if (item != null) {
                 final updated = await api.updateMenu(
                   storeId,
@@ -139,6 +141,7 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
                   description: newItem['desc'] as String?,
                   photoUrl: photoUrl.isNotEmpty ? photoUrl : null,
                   toppings: newItem['toppings'] as Map<String, int>?,
+                  customizationJson: customJson,
                 );
                 if (!mounted) return;
                 setState(() {
@@ -156,6 +159,7 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
                     description: (newItem['desc'] ?? '').toString(),
                     photoUrl: photoUrl.isNotEmpty ? photoUrl : null,
                     toppings: newItem['toppings'] as Map<String, int>?,
+                    customizationJson: customJson,
                   );
                 } catch (firstErr) {
                   // Refresh storeId from /v1/auth/me in case client held a stale storeId
@@ -173,6 +177,7 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
                     description: (newItem['desc'] ?? '').toString(),
                     photoUrl: photoUrl.isNotEmpty ? photoUrl : null,
                     toppings: newItem['toppings'] as Map<String, int>?,
+                    customizationJson: customJson,
                   );
                 }
                 if (!mounted) return;
@@ -201,6 +206,40 @@ class _TokoMenuScreenState extends State<TokoMenuScreen> {
         },
       ),
     );
+  }
+
+  String _buildCustomizationJson(Map<String, dynamic> item) {
+    final category = (item['category'] ?? '').toString();
+    final map = <String, dynamic>{};
+
+    if (category == 'Minuman') {
+      final sugarOpts = (item['sugarOptions'] as List?)?.cast<String>() ?? const [];
+      if (sugarOpts.isNotEmpty) {
+        map['variant_group'] = {
+          'title': 'Pilihan Gula',
+          'required': false,
+          'options': sugarOpts.map((o) => {'label': o, 'price': 0}).toList(),
+        };
+      }
+    } else {
+      final spiceLevels = (item['spiceLevels'] as List?)?.cast<String>() ?? const [];
+      if (spiceLevels.isNotEmpty) {
+        map['variant_group'] = {
+          'title': 'Tingkat Kepedasan',
+          'required': false,
+          'options': spiceLevels.map((o) => {'label': o, 'price': 0}).toList(),
+        };
+      }
+    }
+
+    final toppings = item['toppings'] as Map<String, int>?;
+    if (toppings != null && toppings.isNotEmpty) {
+      map['addons'] = toppings.entries
+          .map((e) => {'label': e.key, 'price': e.value})
+          .toList();
+    }
+
+    return map.isEmpty ? '' : jsonEncode(map);
   }
 
   void _deleteMenuItem(String id, String name) {

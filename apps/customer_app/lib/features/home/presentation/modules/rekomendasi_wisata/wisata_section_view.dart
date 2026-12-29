@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_assets.dart';
+import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/services/osm_nominatim_service.dart';
 import 'package:rideon/features/home/presentation/pages/wisata_detail_screen.dart';
 import 'wisata_card_item.dart';
 import 'wisata_item_model.dart';
@@ -28,8 +31,21 @@ class RekomendasiWisataSection extends StatefulWidget {
 }
 
 class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
+  static const List<Map<String, String>> _quickChips = [
+    {'label': 'Terdekat', 'query': ''},
+    {'label': 'Pantai', 'query': 'pantai'},
+    {'label': 'Gunung', 'query': 'gunung'},
+    {'label': 'Taman', 'query': 'taman'},
+    {'label': 'Religi', 'query': 'masjid'},
+  ];
+
   late List<WisataItemModel> _items;
   bool _isLoading = false;
+  double? _userLat;
+  double? _userLng;
+  String _activeQuery = '';
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _debounce;
 
   @override
   void initState() {
@@ -54,10 +70,61 @@ class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
     }
   }
 
-  Future<void> _loadLiveTourism() async {
-    if (widget.items != null || CustomerApiService.enableLocalFallback) return;
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _ensureUserLocation() async {
+    if (_userLat != null && _userLng != null) return;
     try {
-      final destinations = await CustomerApiService().getTourismDestinations();
+      final pos = await OsmNominatimService.requestAndGetUserPosition();
+      if (pos != null) {
+        _userLat = pos.latitude;
+        _userLng = pos.longitude;
+        return;
+      }
+    } catch (_) {}
+    try {
+      final addrs = await OsmNominatimService.loadSavedAddresses();
+      if (addrs.isNotEmpty) {
+        final chosen = addrs.firstWhere(
+          (a) => a['is_default'] == true,
+          orElse: () => addrs.first,
+        );
+        final lat = (chosen['lat'] as num?)?.toDouble();
+        final lng = (chosen['lng'] as num?)?.toDouble();
+        if (lat != null && lng != null && (lat != 0 || lng != 0)) {
+          _userLat = lat;
+          _userLng = lng;
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadLiveTourism({String? query}) async {
+    if (widget.items != null || CustomerApiService.enableLocalFallback) return;
+    final q = (query ?? _activeQuery).trim();
+    if (mounted) {
+      setState(() {
+        _activeQuery = q;
+        _isLoading = true;
+      });
+    }
+    try {
+      await _ensureUserLocation();
+      final List<TourismDestination> destinations;
+      if (_userLat != null && _userLng != null) {
+        destinations = await CustomerApiService().getNearbyTourism(
+          lat: _userLat!,
+          lng: _userLng!,
+          query: q,
+        );
+      } else {
+        destinations = await CustomerApiService().getTourismDestinations();
+      }
       if (!mounted) return;
       setState(() {
         _isLoading = false;
@@ -70,6 +137,13 @@ class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
       if (!mounted) return;
       setState(() => _isLoading = false);
     }
+  }
+
+  void _onSearchChanged(String val) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 500), () {
+      _loadLiveTourism(query: val);
+    });
   }
 
   @override
@@ -118,6 +192,99 @@ class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
             ],
           ),
         ),
+        if (widget.items == null && !CustomerApiService.enableLocalFallback) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Container(
+              height: 38,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF6F4FF),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFDCD7FF)),
+              ),
+              child: TextField(
+                controller: _searchController,
+                onChanged: _onSearchChanged,
+                onSubmitted: (v) => _loadLiveTourism(query: v),
+                style: GoogleFonts.roboto(
+                  fontSize: 12,
+                  color: const Color(0xFF17152B),
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    size: 18,
+                    color: Color(0xFF6B48FC),
+                  ),
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 16),
+                          onPressed: () {
+                            _searchController.clear();
+                            _loadLiveTourism(query: '');
+                          },
+                        )
+                      : null,
+                  hintText: 'Cari wisata (mis. gunung, pantai, taman)...',
+                  hintStyle: GoogleFonts.roboto(
+                    fontSize: 11.5,
+                    color: const Color(0xFF7B7894),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 32,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              itemCount: _quickChips.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (_, idx) {
+                final chip = _quickChips[idx];
+                final q = chip['query']!;
+                final selected =
+                    _activeQuery.toLowerCase() == q.toLowerCase();
+                return GestureDetector(
+                  onTap: () {
+                    _searchController.text = q;
+                    _loadLiveTourism(query: q);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? const Color(0xFF6B48FC)
+                          : const Color(0xFFF6F4FF),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: selected
+                            ? const Color(0xFF6B48FC)
+                            : const Color(0xFFDCD7FF),
+                      ),
+                    ),
+                    child: Text(
+                      chip['label']!,
+                      style: GoogleFonts.roboto(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: selected
+                            ? Colors.white
+                            : const Color(0xFF4A4763),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         if (_isLoading)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 28),

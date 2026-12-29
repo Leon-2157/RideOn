@@ -1539,9 +1539,10 @@ class _TokoLoginScreenState extends State<TokoLoginScreen> {
                         fname,
                         category: 'store_docs',
                       );
-                      if (uploadedDocUrl.isNotEmpty) {
-                        docMeta = uploadedDocUrl;
+                      if (uploadedDocUrl.isEmpty) {
+                        throw Exception('Gagal mengunggah foto dokumen identitas ke server.');
                       }
+                      docMeta = uploadedDocUrl;
                     }
                     final registered = await TokoApiService().registerStore(
                       ownerName: _ownerNameController.text.trim().isNotEmpty

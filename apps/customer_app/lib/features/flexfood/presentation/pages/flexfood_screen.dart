@@ -120,7 +120,9 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
     if (widget.initialFood != null) {
       final food = widget.initialFood!;
       _applyFoodSelection(food);
-      if (_cartQuantity <= 0) _cartQuantity = 1;
+      if (CustomerApiService.enableLocalFallback && _cartQuantity <= 0) {
+        _cartQuantity = 1;
+      }
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _currentState == FlexFoodState.grid) {
@@ -202,14 +204,17 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
 
   int get _subtotalPrice {
     if (_cart.isNotEmpty) return _cart.itemsSubtotal;
-    return CustomerApiService.enableLocalFallback && _unitExtraPrice == 0
+    if (!CustomerApiService.enableLocalFallback) return 0;
+    return _unitExtraPrice == 0
         ? (_itemPrice * _cartQuantity) +
             (_extraEgg ? 4000 : 0) +
             (_extraCrackers ? 2000 : 0)
         : (_itemPrice + _unitExtraPrice) * _cartQuantity;
   }
 
-  int get _displayCartQty => _cart.isNotEmpty ? _cart.totalQty : _cartQuantity;
+  int get _displayCartQty => CustomerApiService.enableLocalFallback
+      ? (_cart.isNotEmpty ? _cart.totalQty : _cartQuantity)
+      : _cart.totalQty;
 
   int get _deliveryFee => _estimatedDeliveryFee;
   int get _serviceFee => _estimatedServiceFee;

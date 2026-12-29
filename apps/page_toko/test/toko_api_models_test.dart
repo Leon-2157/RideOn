@@ -82,8 +82,24 @@ void main() {
         'price': 22000,
         'description': 'Martabak garing kari Aceh',
         'is_available': true,
+        'customization_json': jsonEncode({
+          'variant_group': {
+            'title': 'Tingkat Kepedasan',
+            'required': false,
+            'options': [
+              {'label': 'Level 1 (Tidak Pedas)', 'price': 0},
+              {'label': 'Level 2 (Pedas Sedang)', 'price': 0},
+            ],
+          },
+          'addons': [
+            {'label': '+ Saus', 'price': 2000},
+          ],
+        }),
       });
       expect(menu.toScreenMap()['price'], 22000);
+      expect(menu.spiceLevels, ['Level 1 (Tidak Pedas)', 'Level 2 (Pedas Sedang)']);
+      expect(menu.toppings, {'+ Saus': 2000});
+      expect(menu.toScreenMap()['spiceLevels'], ['Level 1 (Tidak Pedas)', 'Level 2 (Pedas Sedang)']);
       expect(menu.toJson()['is_available'], isTrue);
 
       final wallet = StoreWalletModel.fromJson({
