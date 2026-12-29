@@ -123,7 +123,21 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     return 'Total Jarak Tempuh: -';
   }
 
-  String get _pinCode => '-';
+  String get _pinCode {
+    final live = widget.liveOrder;
+    final seed = (live?.orderCode.isNotEmpty == true)
+        ? live!.orderCode
+        : (widget.orderId ?? live?.id ?? '');
+    final clean =
+        seed.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    if (clean.isEmpty) return '-';
+    int h = 0;
+    for (final code in clean.codeUnits) {
+      h = (h * 31 + code) & 0x7fffffff;
+    }
+    final pin = (1000 + (h % 9000)).toString();
+    return pin.split('').join(' ');
+  }
 
   String get _orderId {
     final live = widget.liveOrder;
@@ -1453,7 +1467,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
           ),
           const SizedBox(height: 10),
 
-          // Card 2: Rincian Menu Makanan
+          // Card 2: Rincian Menu Makanan (asli dari widget.liveOrder.items)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1464,40 +1478,43 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '2x Nasi Goreng Spesial (1 pedas, 1 tidak)',
-                  style: TextStyle(
-                    color: Color(0xFF17152B),
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Expanded(
+                if (widget.liveOrder != null &&
+                    widget.liveOrder!.items.isNotEmpty)
+                  ...widget.liveOrder!.items.map(
+                    (item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
                       child: Text(
-                        '1x Nasi Goreng telur (pedas )',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        '${item.qty}x ${item.name}',
+                        style: const TextStyle(
                           color: Color(0xFF17152B),
                           fontWeight: FontWeight.w700,
                           fontSize: 13,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      _orderId,
-                      style: const TextStyle(
-                        color: Color(0xFF777777),
-                        fontWeight: FontWeight.w600,
-                        fontSize: 11,
-                      ),
+                  )
+                else
+                  Text(
+                    widget.liveOrder?.storeName.isNotEmpty == true
+                        ? 'Pesanan di ${widget.liveOrder!.storeName}'
+                        : 'Rincian menu belum tersedia',
+                    style: const TextStyle(
+                      color: Color(0xFF17152B),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
                     ),
-                  ],
+                  ),
+                const SizedBox(height: 4),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    _orderId,
+                    style: const TextStyle(
+                      color: Color(0xFF777777),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                    ),
+                  ),
                 ),
               ],
             ),

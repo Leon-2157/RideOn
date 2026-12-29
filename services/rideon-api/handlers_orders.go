@@ -2219,12 +2219,34 @@ func (s *Server) handleGetOrderMessages(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT id, order_id, sender_user_id, sender_role, sender_name, message_text, created_at
-		FROM order_messages
-		WHERE order_id = ?
-		ORDER BY created_at ASC
-	`, orderID)
+	// Return merged WhatsApp/Gojek-style chat history across all orders for the same (customer_id, driver_id) pair.
+	var pairCustomerID string
+	var pairDriverID sql.NullString
+	_ = s.db.QueryRowContext(r.Context(), `
+		SELECT customer_id, driver_id FROM orders WHERE id = ?
+	`, orderID).Scan(&pairCustomerID, &pairDriverID)
+
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if pairCustomerID != "" && pairDriverID.Valid && pairDriverID.String != "" {
+		rows, err = s.db.QueryContext(r.Context(), `
+			SELECT m.id, m.order_id, m.sender_user_id, m.sender_role, m.sender_name, m.message_text, m.created_at
+			FROM order_messages m
+			JOIN orders o ON o.id = m.order_id
+			WHERE o.customer_id = ? AND o.driver_id = ?
+			ORDER BY m.created_at ASC
+			LIMIT 200
+		`, pairCustomerID, pairDriverID.String)
+	} else {
+		rows, err = s.db.QueryContext(r.Context(), `
+			SELECT id, order_id, sender_user_id, sender_role, sender_name, message_text, created_at
+			FROM order_messages
+			WHERE order_id = ?
+			ORDER BY created_at ASC
+		`, orderID)
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
