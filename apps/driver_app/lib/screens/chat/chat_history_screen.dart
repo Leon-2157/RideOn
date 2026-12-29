@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
+import '../../models/order_model.dart';
+import '../../services/driver_api_service.dart';
 import '../../widgets/ai_cs_sheet.dart';
 import '../activity/activity_list_screen.dart';
 import '../radar/radar_screen.dart';
@@ -9,6 +11,7 @@ import 'chat_detail_screen.dart';
 /// Item Model untuk Riwayat Chat
 class ChatConversationItem {
   final String id;
+  final String orderId;
   final String name;
   final String subtitle;
   final bool isMissedCall;
@@ -16,6 +19,7 @@ class ChatConversationItem {
 
   const ChatConversationItem({
     required this.id,
+    this.orderId = '',
     required this.name,
     required this.subtitle,
     this.isMissedCall = false,
@@ -43,12 +47,91 @@ class ChatHistoryScreen extends StatefulWidget {
 class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   late int _currentTabIndex;
 
-  final List<ChatConversationItem> _conversations = const [];
+  List<ChatConversationItem> _conversations = const [];
+  bool _isLoading = false;
 
   @override
   void initState() {
     super.initState();
     _currentTabIndex = widget.initialTabIndex;
+    _loadConversations();
+  }
+
+  Future<void> _loadConversations() async {
+    if (!DriverApiService().hasSession) {
+      await DriverApiService().restoreSession();
+    }
+    if (!DriverApiService().hasSession) return;
+    final driverId = await DriverApiService().getSavedDriverId();
+    if (driverId == null || driverId.isEmpty) return;
+
+    if (mounted) setState(() => _isLoading = true);
+    try {
+      final orders = await DriverApiService().getDriverHistoryOrders(driverId);
+      if (!mounted) return;
+
+      // Group by customer identity (WhatsApp/Gojek style: 1 card per customer)
+      final Map<String, OrderModel> grouped = {};
+      for (final o in orders) {
+        final phone = o.customerPhone.trim();
+        final name = o.customerName.trim().toLowerCase();
+        final key = phone.isNotEmpty
+            ? phone
+            : (name.isNotEmpty ? name : o.id);
+        final existing = grouped[key];
+        if (existing == null) {
+          grouped[key] = o;
+          continue;
+        }
+        final oActive = !o.isCompleted && !o.isCancelled;
+        final eActive = !existing.isCompleted && !existing.isCancelled;
+        if (oActive && !eActive) {
+          grouped[key] = o;
+        } else if (oActive == eActive &&
+            o.createdAt.compareTo(existing.createdAt) > 0) {
+          grouped[key] = o;
+        }
+      }
+
+      final sorted = grouped.values.toList()
+        ..sort((a, b) {
+          final aActive = !a.isCompleted && !a.isCancelled;
+          final bActive = !b.isCompleted && !b.isCancelled;
+          if (aActive != bActive) return aActive ? -1 : 1;
+          return b.createdAt.compareTo(a.createdAt);
+        });
+
+      final items = sorted.map((o) {
+        final displayName = o.customerName.trim().isNotEmpty
+            ? o.customerName.trim()
+            : 'Pelanggan RideOn';
+        final words = displayName.split(RegExp(r'\s+'));
+        final initials = words.length >= 2
+            ? '${words[0][0]}${words[1][0]}'.toUpperCase()
+            : displayName.substring(0, displayName.length.clamp(1, 2)).toUpperCase();
+        final isActive = !o.isCompleted && !o.isCancelled;
+        final serviceLabel = o.isFlexFood
+            ? 'FlexFood'
+            : (o.isFlexSend ? 'FlexSend' : 'FlexRide');
+        final subtitle = isActive
+            ? '$serviceLabel • Pesanan aktif (${o.orderCode.isNotEmpty ? o.orderCode : o.status})'
+            : '$serviceLabel • ${o.isCancelled ? 'Dibatalkan' : 'Selesai'}';
+        return ChatConversationItem(
+          id: o.customerPhone.isNotEmpty ? o.customerPhone : o.id,
+          orderId: o.id,
+          name: displayName,
+          subtitle: subtitle,
+          avatarInitials: initials,
+        );
+      }).toList();
+
+      setState(() {
+        _conversations = items;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   void _onBottomNavTapped(int index) {
@@ -108,28 +191,33 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
 
           // Daftar Percakapan
           Expanded(
-            child: _conversations.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Belum ada riwayat chat',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Color(0xFF757575),
-                        fontWeight: FontWeight.w500,
+            child: _isLoading && _conversations.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : _conversations.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'Belum ada riwayat chat',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Color(0xFF757575),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _loadConversations,
+                        child: ListView.separated(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 16),
+                          itemCount: _conversations.length,
+                          separatorBuilder: (context, index) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (context, index) {
+                            final item = _conversations[index];
+                            return _buildConversationCard(item);
+                          },
+                        ),
                       ),
-                    ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 16),
-                    itemCount: _conversations.length,
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final item = _conversations[index];
-                      return _buildConversationCard(item);
-                    },
-                  ),
           ),
         ],
       ),
@@ -177,6 +265,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
             builder: (context) => ChatDetailScreen(
               customerName: item.name,
               avatarInitials: item.avatarInitials,
+              orderId: item.orderId.isNotEmpty ? item.orderId : null,
             ),
           ),
         );

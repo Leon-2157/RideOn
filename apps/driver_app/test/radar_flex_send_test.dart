@@ -286,9 +286,10 @@ void main() {
       expect(find.byType(CallScreen), findsOneWidget);
       expect(find.byType(ChatDetailScreen), findsNothing);
       expect(find.text('Gufran'), findsOneWidget);
+      expect(find.byKey(const Key('btn_call_back')), findsNothing);
 
-      // Tutup panggilan via back button
-      await tester.tap(find.byKey(const Key('btn_call_back')));
+      // Tutup panggilan via tombol tutup telepon merah
+      await tester.tap(find.byIcon(Icons.call_end_rounded));
       await tester.pumpAndSettle();
 
       expect(find.byType(CallScreen), findsNothing);

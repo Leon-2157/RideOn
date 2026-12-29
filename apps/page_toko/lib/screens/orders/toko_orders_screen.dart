@@ -524,9 +524,58 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
             ],
           ),
+          if (tab == 'baru' || tab == 'diproses') ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.primaryLight),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'PIN Ambil Pesanan',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  Text(
+                    _derivePickupPin(
+                      (widget.order['orderCode'] as String?) ??
+                          (widget.order['id'] as String?) ??
+                          '',
+                    ),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 4,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  static String _derivePickupPin(String seed) {
+    final clean =
+        seed.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    if (clean.isEmpty) return '-';
+    int h = 0;
+    for (final code in clean.codeUnits) {
+      h = (h * 31 + code) & 0x7fffffff;
+    }
+    return (1000 + (h % 9000)).toString();
   }
 
   Widget _buildCustomerCard() {

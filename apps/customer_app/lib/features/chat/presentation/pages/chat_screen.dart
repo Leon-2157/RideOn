@@ -197,8 +197,30 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
       final withDriver =
           orders.where((o) => o.driverId.trim().isNotEmpty).toList();
+      // Group by driver_id (WhatsApp/Gojek style: 1 card per driver, active/latest order wins)
+      final Map<String, CustomerOrder> groupedByDriver = {};
+      for (final o in withDriver) {
+        final key = o.driverId.trim();
+        final existing = groupedByDriver[key];
+        if (existing == null) {
+          groupedByDriver[key] = o;
+          continue;
+        }
+        final oActive = o.status.toUpperCase() != 'COMPLETED' &&
+            o.status.toUpperCase() != 'CANCELLED';
+        final eActive = existing.status.toUpperCase() != 'COMPLETED' &&
+            existing.status.toUpperCase() != 'CANCELLED';
+        if (oActive && !eActive) {
+          groupedByDriver[key] = o;
+        } else if (oActive == eActive &&
+            o.createdAt.compareTo(existing.createdAt) > 0) {
+          groupedByDriver[key] = o;
+        }
+      }
+      final deduped = groupedByDriver.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       setState(() {
-        _inboxDriverOrders = withDriver;
+        _inboxDriverOrders = deduped;
         _isLoadingInbox = false;
       });
     } catch (_) {

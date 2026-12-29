@@ -18,6 +18,7 @@ class CallScreen extends StatefulWidget {
   final VoidCallback? onEndCall;
   final String? orderId;
   final bool isIncoming;
+  final WebRtcCallService? existingService;
 
   const CallScreen({
     super.key,
@@ -29,6 +30,7 @@ class CallScreen extends StatefulWidget {
     this.onEndCall,
     this.orderId,
     this.isIncoming = false,
+    this.existingService,
   });
 
   @override
@@ -42,6 +44,7 @@ class _CallScreenState extends State<CallScreen> {
   bool _isSpeakerOn = false;
   bool _isMuted = false;
   bool _isEnded = false;
+  bool _handedOffToMiniBar = false;
   String _callStatusText = 'Menghubungi...';
 
   void _startDurationTimer() {
@@ -59,6 +62,14 @@ class _CallScreenState extends State<CallScreen> {
   void initState() {
     super.initState();
     _durationSeconds = widget.initialDurationSeconds;
+    if (widget.existingService != null) {
+      _webrtcService = widget.existingService;
+      _isMuted = _webrtcService!.isMuted;
+      _isSpeakerOn = _webrtcService!.isSpeakerOn;
+      _callStatusText = 'Terhubung';
+      _startDurationTimer();
+      return;
+    }
     if (widget.orderId != null && widget.orderId!.isNotEmpty) {
       _callStatusText =
           widget.isIncoming ? 'Menjawab panggilan...' : 'Menghubungi...';
@@ -100,8 +111,126 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void dispose() {
     _callTimer?.cancel();
-    unawaited(_webrtcService?.endCall());
+    if (!_handedOffToMiniBar) {
+      unawaited(_webrtcService?.endCall());
+    }
     super.dispose();
+  }
+
+  void _minimizeToMiniBar() {
+    final svc = _webrtcService;
+    if (svc == null || _isEnded || !Navigator.of(context).canPop()) {
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+      return;
+    }
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final nav = Navigator.of(context);
+    int secs = _durationSeconds;
+    Timer? miniTimer;
+    late OverlayEntry entry;
+
+    void closeOverlay({required bool endCall}) {
+      miniTimer?.cancel();
+      if (endCall) {
+        unawaited(svc.endCall());
+      }
+      if (entry.mounted) entry.remove();
+    }
+
+    entry = OverlayEntry(
+      builder: (overlayCtx) => StatefulBuilder(
+        builder: (ctx, setMiniState) {
+          miniTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+            if (entry.mounted) {
+              setMiniState(() => secs++);
+            }
+          });
+          return Positioned(
+            top: MediaQuery.of(ctx).padding.top + 8,
+            left: 16,
+            right: 16,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(28),
+                onTap: () {
+                  closeOverlay(endCall: false);
+                  nav.push(
+                    MaterialPageRoute(
+                      builder: (_) => CallScreen(
+                        customerName: widget.customerName,
+                        avatarInitials: widget.avatarInitials,
+                        avatarAsset: widget.avatarAsset,
+                        isOnline: widget.isOnline,
+                        initialDurationSeconds: secs,
+                        onEndCall: widget.onEndCall,
+                        orderId: widget.orderId,
+                        isIncoming: widget.isIncoming,
+                        existingService: svc,
+                      ),
+                    ),
+                  );
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF00A859),
+                    borderRadius: BorderRadius.circular(28),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.call_rounded,
+                          color: Colors.white, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${widget.customerName} • ${_formatDuration(secs)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      InkWell(
+                        onTap: () => closeOverlay(endCall: true),
+                        borderRadius: BorderRadius.circular(18),
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFE53935),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.call_end_rounded,
+                              color: Colors.white, size: 16),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    _handedOffToMiniBar = true;
+    overlay.insert(entry);
+    nav.pop();
   }
 
   void _endCall() {
@@ -124,7 +253,12 @@ class _CallScreenState extends State<CallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _minimizeToMiniBar();
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFF1E1A34),
       body: Stack(
         children: [
@@ -135,36 +269,12 @@ class _CallScreenState extends State<CallScreen> {
           SafeArea(
             child: Column(
               children: [
-                // 1. Top Bar Panggilan
+                // 1. Top Bar Panggilan (tanpa tombol back di sudut atas saat telepon berlangsung)
                 Padding(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   child: Row(
                     children: [
-                      // Tombol Kembali
-                      InkWell(
-                        key: const Key('btn_call_back'),
-                        onTap: () {
-                          if (Navigator.of(context).canPop()) {
-                            Navigator.of(context).pop();
-                          }
-                        },
-                        borderRadius: BorderRadius.circular(10),
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            Icons.arrow_back,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-
                       // Avatar Kecil & Indikator Online
                       Stack(
                         children: [
@@ -401,6 +511,7 @@ class _CallScreenState extends State<CallScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 

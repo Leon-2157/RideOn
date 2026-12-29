@@ -6,7 +6,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/driver_api_service.dart';
+import '../../services/webrtc_call_service.dart';
 import '../../widgets/driver_live_map.dart';
+import '../../widgets/incoming_call_dialog.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
 import '../chat/call_screen.dart';
@@ -72,6 +74,8 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
   Timer? _countdownTimer;
   Timer? _orderStatusPollTimer;
   StreamSubscription<DatabaseEvent>? _orderRtdbSub;
+  WebRtcCallService? _incomingCallWatcher;
+  bool _incomingCallDialogOpen = false;
 
   // Data Resto & Pengantaran asli dari widget.liveOrder
   String get _storeName {
@@ -118,7 +122,21 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     return 'Total Jarak Tempuh: -';
   }
 
-  String get _pinCode => '-';
+  String get _pinCode {
+    final live = widget.liveOrder;
+    final seed = (live?.orderCode.isNotEmpty == true)
+        ? live!.orderCode
+        : (widget.orderId ?? live?.id ?? '');
+    final clean =
+        seed.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    if (clean.isEmpty) return '-';
+    int h = 0;
+    for (final code in clean.codeUnits) {
+      h = (h * 31 + code) & 0x7fffffff;
+    }
+    final pin = (1000 + (h % 9000)).toString();
+    return pin.split('').join(' ');
+  }
 
   String get _orderId {
     final live = widget.liveOrder;
@@ -147,6 +165,40 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
       _startCountdown();
     }
     _startOrderStatusSync();
+    _startIncomingCallWatcher();
+  }
+
+  void _startIncomingCallWatcher() {
+    final oid = (widget.orderId ?? widget.liveOrder?.id ?? '').trim();
+    if (oid.isEmpty || Firebase.apps.isEmpty) return;
+    _incomingCallWatcher?.stopListeningIncomingCalls();
+    _incomingCallWatcher = WebRtcCallService();
+    _incomingCallWatcher!.listenIncomingCalls(
+      orderId: oid,
+      selfRole: 'DRIVER',
+      onIncomingCall: (_) {
+        if (!mounted || _incomingCallDialogOpen) return;
+        _incomingCallDialogOpen = true;
+        final caller = widget.liveOrder?.customerName.trim().isNotEmpty == true
+            ? widget.liveOrder!.customerName.trim()
+            : 'Pelanggan RideOn';
+        showDriverIncomingCallDialog(
+          context,
+          orderId: oid,
+          callerName: caller,
+        ).whenComplete(() {
+          _incomingCallDialogOpen = false;
+        });
+      },
+      onCallEnded: () {
+        if (_incomingCallDialogOpen && mounted) {
+          _incomingCallDialogOpen = false;
+          if (Navigator.of(context).canPop()) {
+            Navigator.of(context).pop();
+          }
+        }
+      },
+    );
   }
 
   void _startOrderStatusSync() {
@@ -204,6 +256,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     _countdownTimer?.cancel();
     _orderStatusPollTimer?.cancel();
     _orderRtdbSub?.cancel();
+    unawaited(_incomingCallWatcher?.stopListeningIncomingCalls());
     super.dispose();
   }
 
@@ -1299,7 +1352,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
           ),
           const SizedBox(height: 10),
 
-          // Card 2: Rincian Menu Makanan
+          // Card 2: Rincian Menu Makanan (asli dari widget.liveOrder.items)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1310,40 +1363,43 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '2x Nasi Goreng Spesial (1 pedas, 1 tidak)',
-                  style: TextStyle(
-                    color: Color(0xFF17152B),
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Expanded(
+                if (widget.liveOrder != null &&
+                    widget.liveOrder!.items.isNotEmpty)
+                  ...widget.liveOrder!.items.map(
+                    (item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
                       child: Text(
-                        '1x Nasi Goreng telur (pedas )',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        '${item.qty}x ${item.name}',
+                        style: const TextStyle(
                           color: Color(0xFF17152B),
                           fontWeight: FontWeight.w700,
                           fontSize: 13,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      _orderId,
-                      style: const TextStyle(
-                        color: Color(0xFF777777),
-                        fontWeight: FontWeight.w600,
-                        fontSize: 11,
-                      ),
+                  )
+                else
+                  Text(
+                    widget.liveOrder?.storeName.isNotEmpty == true
+                        ? 'Pesanan di ${widget.liveOrder!.storeName}'
+                        : 'Rincian menu belum tersedia',
+                    style: const TextStyle(
+                      color: Color(0xFF17152B),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
                     ),
-                  ],
+                  ),
+                const SizedBox(height: 4),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    _orderId,
+                    style: const TextStyle(
+                      color: Color(0xFF777777),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                    ),
+                  ),
                 ),
               ],
             ),

@@ -12,6 +12,8 @@ class VoiceCallOverlay extends StatefulWidget {
   final String? peerName;
   final String? peerAvatarUrl;
   final bool isIncoming;
+  final WebRtcCallService? existingService;
+  final int initialSeconds;
 
   const VoiceCallOverlay({
     super.key,
@@ -19,6 +21,8 @@ class VoiceCallOverlay extends StatefulWidget {
     this.peerName,
     this.peerAvatarUrl,
     this.isIncoming = false,
+    this.existingService,
+    this.initialSeconds = 0,
   });
 
   static Future<void> showIncomingCallDialog(
@@ -76,11 +80,23 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
   bool _isMuted = false;
   bool _isSpeaker = false;
   WebRtcCallService? _rtc;
+  bool _handedOffToMiniBar = false;
   String? _rtcStatus;
 
   @override
   void initState() {
     super.initState();
+    _secondsElapsed = widget.initialSeconds;
+    if (widget.existingService != null) {
+      _rtc = widget.existingService;
+      _isConnected = true;
+      _isMuted = _rtc!.isMuted;
+      _isSpeaker = _rtc!.isSpeakerOn;
+      _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() => _secondsElapsed++);
+      });
+      return;
+    }
     final oid = widget.orderId ?? '';
     if (oid.isNotEmpty) {
       _rtc = WebRtcCallService(
@@ -136,8 +152,127 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
   void dispose() {
     _connectTimer?.cancel();
     _timer?.cancel();
-    _rtc?.endCall();
+    if (!_handedOffToMiniBar) {
+      _rtc?.endCall();
+    }
     super.dispose();
+  }
+
+  void _minimizeToMiniBar() {
+    final svc = _rtc;
+    if (svc == null) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final nav = Navigator.of(context);
+    int secs = _secondsElapsed;
+    Timer? miniTimer;
+    late OverlayEntry entry;
+
+    void closeOverlay({required bool endCall}) {
+      miniTimer?.cancel();
+      if (endCall) {
+        unawaited(svc.endCall());
+      }
+      if (entry.mounted) entry.remove();
+    }
+
+    final displayName = (widget.peerName ?? '').isNotEmpty
+        ? widget.peerName!
+        : 'Mitra Driver RideOn';
+
+    entry = OverlayEntry(
+      builder: (overlayCtx) => StatefulBuilder(
+        builder: (ctx, setMiniState) {
+          miniTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+            if (entry.mounted) {
+              setMiniState(() => secs++);
+            }
+          });
+          return Positioned(
+            top: MediaQuery.of(ctx).padding.top + 8,
+            left: 16,
+            right: 16,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(28),
+                onTap: () {
+                  closeOverlay(endCall: false);
+                  showGeneralDialog(
+                    context: nav.context,
+                    barrierDismissible: true,
+                    barrierLabel: 'VoiceCall',
+                    barrierColor: Colors.black.withValues(alpha: 0.35),
+                    pageBuilder: (_, _, _) => VoiceCallOverlay(
+                      orderId: widget.orderId,
+                      peerName: widget.peerName,
+                      peerAvatarUrl: widget.peerAvatarUrl,
+                      isIncoming: widget.isIncoming,
+                      existingService: svc,
+                      initialSeconds: secs,
+                    ),
+                  );
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF00A859),
+                    borderRadius: BorderRadius.circular(28),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.call_rounded,
+                          color: Colors.white, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '$displayName • ${_formatDuration(secs)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      InkWell(
+                        onTap: () => closeOverlay(endCall: true),
+                        borderRadius: BorderRadius.circular(18),
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFE53935),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.call_end_rounded,
+                              color: Colors.white, size: 16),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    _handedOffToMiniBar = true;
+    overlay.insert(entry);
+    nav.pop();
   }
 
   String _formatDuration(int totalSeconds) {
@@ -148,7 +283,12 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _minimizeToMiniBar();
+      },
+      child: Material(
       color: Colors.transparent,
       child: Stack(
         children: [
@@ -165,28 +305,12 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
           SafeArea(
             child: Column(
               children: [
-                // Top Bar
+                // Top Bar (tanpa tombol back di sudut atas saat panggilan berlangsung)
                 Padding(
                   padding: const EdgeInsets.symmetric(
                       horizontal: 16.0, vertical: 12.0),
                   child: Row(
                     children: [
-                      GestureDetector(
-                        onTap: () => Navigator.of(context).pop(),
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            Icons.arrow_back_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                      ),
                       Expanded(
                         child: Column(
                           children: [
@@ -220,7 +344,6 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 36),
                     ],
                   ),
                 ),
@@ -374,6 +497,7 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
           ),
         ],
       ),
+    ),
     );
   }
 }

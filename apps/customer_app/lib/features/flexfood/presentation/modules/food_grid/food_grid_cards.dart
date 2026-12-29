@@ -196,10 +196,6 @@ class FoodGridRestaurantCard extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: const Color(0xFFF7F5FF),
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: const Color(0xFFE4DCFF),
-                      width: 1.4,
-                    ),
                     boxShadow: [
                       BoxShadow(
                         color: const Color(0xFF6B48FC).withValues(alpha: 0.08),
@@ -208,20 +204,31 @@ class FoodGridRestaurantCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(6.0),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
                         child: RideOnNetworkImage(
                           imageUrl:
                               (resto['logo'] ?? resto['image'] ?? '') as String,
-                          width: 72,
-                          height: 72,
-                          fit: BoxFit.contain,
+                          width: 84,
+                          height: 84,
+                          fit: BoxFit.cover,
                         ),
                       ),
-                    ),
+                      IgnorePointer(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: const Color(0xFFE4DCFF),
+                              width: 1.4,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 Positioned(
