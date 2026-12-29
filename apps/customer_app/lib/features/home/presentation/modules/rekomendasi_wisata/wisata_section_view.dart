@@ -121,14 +121,17 @@ class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
       if (query != null) {
         await _ensureUserLocation();
       }
-      final List<TourismDestination> destinations;
-      if (_userLat != null && _userLng != null) {
+      final double queryLat = _userLat ?? 5.1801;
+      final double queryLng = _userLng ?? 97.1507;
+      List<TourismDestination> destinations = const [];
+      try {
         destinations = await CustomerApiService().getNearbyTourism(
-          lat: _userLat!,
-          lng: _userLng!,
+          lat: queryLat,
+          lng: queryLng,
           query: q,
         );
-      } else {
+      } catch (_) {}
+      if (destinations.isEmpty) {
         destinations = await CustomerApiService().getTourismDestinations();
       }
       if (!mounted) return;
