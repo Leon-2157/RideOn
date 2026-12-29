@@ -51,73 +51,66 @@ class FavoriteCardWidget extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(5.0, 5.0, 5.0, 0.0),
               child: AspectRatio(
                 aspectRatio: 109 / 97,
-                child: Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.50),
-                      width: 0.5,
-                    ),
-                    gradient: const LinearGradient(
-                      begin: Alignment.topRight,
-                      end: Alignment.bottomLeft,
-                      colors: [
-                        Colors.white,
-                        Color(0x00FFFFFF), // 0% opacity transparan
-                      ],
-                      stops: [0.0, 1.0],
-                    ),
-                  ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
                   child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      // Bayangan oval kontak 3D di bawah makanan
-                      Positioned(
-                        bottom: 8,
-                        left: 15,
-                        right: 15,
-                        height: 10,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: const BorderRadius.all(
-                              Radius.elliptical(35, 5),
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.20),
-                                blurRadius: 6,
-                                spreadRadius: 1,
-                              ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topRight,
+                            end: Alignment.bottomLeft,
+                            colors: [
+                              Colors.white,
+                              Color(0x00FFFFFF),
                             ],
+                            stops: [0.0, 1.0],
                           ),
                         ),
                       ),
-                      Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4.0,
-                            vertical: 2.0,
-                          ),
-                          child: RideOnNetworkImage(
-                            imageUrl: item['image'] as String? ?? '',
-                            fit: BoxFit.contain,
+                      Positioned.fill(
+                        child: RideOnNetworkImage(
+                          imageUrl: item['image'] as String? ?? '',
+                          fit: BoxFit.cover,
+                          fallbackIcon: Icons.fastfood_rounded,
+                          fallbackIconSize: 26,
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.50),
+                                width: 0.8,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                       Positioned(
-                        top: 6,
-                        right: 6,
+                        top: 2,
+                        right: 2,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: onFavoriteTap,
                           child: Padding(
-                            padding: const EdgeInsets.all(3.0),
-                            child: Icon(
-                              isFav
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              size: 13,
-                              color: const Color(0xFF17152B), // Hitam solid Figma
+                            padding: const EdgeInsets.all(4.0),
+                            child: Container(
+                              padding: const EdgeInsets.all(3.5),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.88),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                isFav
+                                    ? Icons.favorite_rounded
+                                    : Icons.favorite_border_rounded,
+                                size: 13,
+                                color: const Color(0xFF6B48FC),
+                              ),
                             ),
                           ),
                         ),
