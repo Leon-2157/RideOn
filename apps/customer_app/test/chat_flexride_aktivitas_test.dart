@@ -94,8 +94,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AktivitasScreen), findsOneWidget);
 
-    // Tap on chat tab
-    await tester.tap(find.text('chat'));
+    // Tap on Chat tab
+    await tester.tap(find.text('Chat'));
     await tester.pumpAndSettle();
     expect(find.byType(ChatScreen), findsOneWidget);
   });

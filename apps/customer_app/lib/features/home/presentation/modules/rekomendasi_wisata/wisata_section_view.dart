@@ -107,14 +107,20 @@ class _RekomendasiWisataSectionState extends State<RekomendasiWisataSection> {
   Future<void> _loadLiveTourism({String? query}) async {
     if (widget.items != null || CustomerApiService.enableLocalFallback) return;
     final q = (query ?? _activeQuery).trim();
-    if (mounted) {
+    final hasInitialCache =
+        query == null && CustomerApiService().cachedTourismDestinations != null;
+    if (mounted && !hasInitialCache && (_items.isEmpty || query != null)) {
       setState(() {
         _activeQuery = q;
-        _isLoading = true;
+        if (_items.isEmpty) _isLoading = true;
       });
+    } else {
+      _activeQuery = q;
     }
     try {
-      await _ensureUserLocation();
+      if (query != null) {
+        await _ensureUserLocation();
+      }
       final List<TourismDestination> destinations;
       if (_userLat != null && _userLng != null) {
         destinations = await CustomerApiService().getNearbyTourism(

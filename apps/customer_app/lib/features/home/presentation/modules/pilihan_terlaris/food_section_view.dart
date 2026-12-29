@@ -118,7 +118,7 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
         priceInt: m.price,
         imageAsset: m.photoUrl,
         customizationJson: m.customizationJson,
-        rating: m.ratingAvg.toStringAsFixed(1),
+        rating: m.ratingAvg > 0 ? m.ratingAvg.toStringAsFixed(1) : 'Baru',
         isFavorite: favId.isNotEmpty,
         favoriteId: favId,
         storeLat: m.storeLat,

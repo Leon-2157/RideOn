@@ -1065,6 +1065,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('Konfirmasi Pesanan'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Keranjang'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lanjut Checkout'));
+      await tester.pumpAndSettle();
 
       // Promo code BANKU20 must remain retained in PromoVoucherBar input along with min-order feedback
       expect(
@@ -1073,7 +1077,9 @@ void main() {
       );
 
       // Step 2: Tap add-more to go back to RestaurantView and select Es Kopi Susu Gula Aren (Rp 15.000 -> gross Rp 23.000 >= Rp 20.000)
-      await tester.tap(find.text('Tambah menu lain dari restoran ini'));
+      await tester.ensureVisible(find.text('Tambah menu lagi'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tambah menu lagi'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('+Tambah').last);
@@ -1082,11 +1088,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('Konfirmasi Pesanan'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Keranjang'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lanjut Checkout'));
+      await tester.pumpAndSettle();
 
       // Because BANKU20 was preserved, crossing min_order_amount automatically activates the voucher!
       expect(find.text('Voucher BANKU20 aktif'), findsOneWidget);
       expect(find.text('Hemat Rp 4.600'), findsOneWidget);
-      expect(find.text('Variant: Less Sugar'), findsOneWidget);
+      expect(find.text('Variant: Less Sugar'), findsNWidgets(2));
     });
 
     testWidgets('PlacePickerBottomSheet hides fake distances in live mode and prompts OpenStreetMap search', (tester) async {

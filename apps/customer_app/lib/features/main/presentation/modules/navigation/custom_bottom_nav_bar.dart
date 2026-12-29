@@ -43,7 +43,7 @@ class CustomBottomNavBar extends StatelessWidget {
       keyName: 'btn_nav_aktivitas',
     ),
     CustomNavItem(
-      label: 'chat',
+      label: 'Chat',
       iconAsset: 'assets/icons/navbar/ic_nav_chat.png',
       keyName: 'btn_nav_chat',
     ),
