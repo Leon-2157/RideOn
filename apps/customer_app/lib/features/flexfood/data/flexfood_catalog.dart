@@ -305,13 +305,28 @@ class FlexFoodCatalog {
     final q = query.trim().toLowerCase();
     return items.where((food) {
       if (category != 'Semua') {
+        final catLower = (food['category'] as String? ?? '').trim().toLowerCase();
+        final filterLower = category.trim().toLowerCase();
         if (category == 'Terlaris') {
           final rating = double.tryParse('${food['rating']}') ?? 0.0;
           if (food['isTrending'] != true && rating < 4.9) return false;
         } else if (category == 'Promo') {
           if (food['isPromo'] != true) return false;
-        } else if ((food['category'] as String? ?? '').toLowerCase() !=
-            category.toLowerCase()) {
+        } else if (filterLower == 'makanan') {
+          final isDrink = food['isDrink'] == true ||
+              catLower.contains('minum') ||
+              catLower.contains('drink');
+          if (isDrink) return false;
+        } else if (filterLower == 'minuman') {
+          final isDrink = food['isDrink'] == true ||
+              catLower.contains('minum') ||
+              catLower.contains('drink');
+          if (!isDrink) return false;
+        } else if (filterLower == 'cemilan') {
+          if (!catLower.contains('cemilan') && !catLower.contains('snack')) {
+            return false;
+          }
+        } else if (catLower != filterLower) {
           return false;
         }
       }
