@@ -7,7 +7,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/driver_api_service.dart';
+import '../../services/webrtc_call_service.dart';
 import '../../widgets/driver_live_map.dart';
+import '../../widgets/incoming_call_dialog.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
 import '../chat/call_screen.dart';
@@ -284,10 +286,46 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
       _startCountdown();
     }
     _startOrderStatusSync();
+    _startIncomingCallWatcher();
+  }
+
+  void _startIncomingCallWatcher() {
+    final oid = (widget.orderId ?? widget.liveOrder?.id ?? '').trim();
+    if (oid.isEmpty || Firebase.apps.isEmpty) return;
+    _incomingCallWatcher?.stopListeningIncomingCalls();
+    _incomingCallWatcher = WebRtcCallService();
+    _incomingCallWatcher!.listenIncomingCalls(
+      orderId: oid,
+      selfRole: 'DRIVER',
+      onIncomingCall: (_) {
+        if (!mounted || _incomingCallDialogOpen) return;
+        _incomingCallDialogOpen = true;
+        final caller = _customerName.isNotEmpty
+            ? _customerName
+            : 'Pelanggan RideOn';
+        showDriverIncomingCallDialog(
+          context,
+          orderId: oid,
+          callerName: caller,
+        ).whenComplete(() {
+          _incomingCallDialogOpen = false;
+        });
+      },
+      onCallEnded: () {
+        if (_incomingCallDialogOpen && mounted) {
+          _incomingCallDialogOpen = false;
+          if (Navigator.of(context).canPop()) {
+            Navigator.of(context).pop();
+          }
+        }
+      },
+    );
   }
 
   Timer? _orderStatusPollTimer;
   StreamSubscription<DatabaseEvent>? _orderRtdbSub;
+  WebRtcCallService? _incomingCallWatcher;
+  bool _incomingCallDialogOpen = false;
 
   void _startOrderStatusSync() {
     final oid = (widget.orderId ?? widget.liveOrder?.id ?? '').trim();
@@ -375,6 +413,7 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
     _countdownTimer?.cancel();
     _orderStatusPollTimer?.cancel();
     _orderRtdbSub?.cancel();
+    unawaited(_incomingCallWatcher?.stopListeningIncomingCalls());
     _parking1Controller.dispose();
     _parking2Controller.dispose();
     for (final item in _lokasi1Items) {

@@ -6,7 +6,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/driver_api_service.dart';
+import '../../services/webrtc_call_service.dart';
 import '../../widgets/driver_live_map.dart';
+import '../../widgets/incoming_call_dialog.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
 import '../chat/call_screen.dart';
@@ -73,6 +75,8 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
   Timer? _countdownTimer;
   Timer? _orderStatusPollTimer;
   StreamSubscription<DatabaseEvent>? _orderRtdbSub;
+  WebRtcCallService? _incomingCallWatcher;
+  bool _incomingCallDialogOpen = false;
 
   // Data Resto & Pengantaran asli dari widget.liveOrder
   String get _storeName {
@@ -153,6 +157,40 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
       _startCountdown();
     }
     _startOrderStatusSync();
+    _startIncomingCallWatcher();
+  }
+
+  void _startIncomingCallWatcher() {
+    final oid = (widget.orderId ?? widget.liveOrder?.id ?? '').trim();
+    if (oid.isEmpty || Firebase.apps.isEmpty) return;
+    _incomingCallWatcher?.stopListeningIncomingCalls();
+    _incomingCallWatcher = WebRtcCallService();
+    _incomingCallWatcher!.listenIncomingCalls(
+      orderId: oid,
+      selfRole: 'DRIVER',
+      onIncomingCall: (_) {
+        if (!mounted || _incomingCallDialogOpen) return;
+        _incomingCallDialogOpen = true;
+        final caller = widget.liveOrder?.customerName.trim().isNotEmpty == true
+            ? widget.liveOrder!.customerName.trim()
+            : 'Pelanggan RideOn';
+        showDriverIncomingCallDialog(
+          context,
+          orderId: oid,
+          callerName: caller,
+        ).whenComplete(() {
+          _incomingCallDialogOpen = false;
+        });
+      },
+      onCallEnded: () {
+        if (_incomingCallDialogOpen && mounted) {
+          _incomingCallDialogOpen = false;
+          if (Navigator.of(context).canPop()) {
+            Navigator.of(context).pop();
+          }
+        }
+      },
+    );
   }
 
   void _startOrderStatusSync() {
@@ -210,6 +248,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     _countdownTimer?.cancel();
     _orderStatusPollTimer?.cancel();
     _orderRtdbSub?.cancel();
+    unawaited(_incomingCallWatcher?.stopListeningIncomingCalls());
     super.dispose();
   }
 
