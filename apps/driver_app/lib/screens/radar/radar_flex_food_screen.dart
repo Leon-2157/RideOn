@@ -66,7 +66,6 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
 
   // Radar Animation Controller
   late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
 
   // Countdown timer untuk orderan masuk
   int _countdownSeconds = 16;
@@ -142,11 +141,6 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     if (widget.enableRadarAnimation) {
       _pulseController.repeat();
     }
-
-    _pulseAnimation = CurvedAnimation(
-      parent: _pulseController,
-      curve: Curves.easeOut,
-    );
 
     if (_orderState == FlexFoodOrderState.incoming &&
         widget.enableRadarAnimation) {
@@ -530,115 +524,6 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
           ),
         ),
       ],
-    );
-  }
-
-  /// 2. Animasi Gelombang Radar Konsentris
-  Widget _buildRadarPulseAnimation() {
-    return AnimatedBuilder(
-      animation: _pulseAnimation,
-      builder: (context, child) {
-        final progress = _pulseAnimation.value;
-        return SizedBox(
-          width: 320,
-          height: 320,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              // Ring 1 (Terdalam)
-              Container(
-                width: 110 + (progress * 40),
-                height: 110 + (progress * 40),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: const Color(0xFF6B48FC).withValues(
-                      alpha: (1.0 - progress) * 0.7,
-                    ),
-                    width: 2.5,
-                  ),
-                ),
-              ),
-              // Ring 2 (Tengah)
-              Container(
-                width: 170 + (progress * 50),
-                height: 170 + (progress * 50),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: const Color(0xFF00FF66).withValues(
-                      alpha: (1.0 - progress) * 0.6,
-                    ),
-                    width: 2.0,
-                  ),
-                ),
-              ),
-              // Ring 3 (Terluar)
-              Container(
-                width: 230 + (progress * 60),
-                height: 230 + (progress * 60),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: const Color(0xFF6B48FC).withValues(
-                      alpha: (1.0 - progress) * 0.45,
-                    ),
-                    width: 1.5,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  /// 3. Hotspot Badge "Area sibuk"
-  Widget _buildBusyAreaBadge() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(
-        color: const Color(0xFF17152B).withValues(alpha: 0.8),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: const Color(0xFFFFB300).withValues(alpha: 0.7),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.2),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: const BoxDecoration(
-              color: Color(0xFFFFB300),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.signal_cellular_alt_rounded,
-              color: Color(0xFF17152B),
-              size: 14,
-            ),
-          ),
-          const SizedBox(width: 8),
-          const Text(
-            'Area sibuk',
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-            ),
-          ),
-        ],
-      ),
     );
   }
 

@@ -91,7 +91,6 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
 
   // Radar Pulse Animation
   late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
 
   // Modal Kas Talangan State
   String _cashLimit = 'Rp 0';
@@ -273,11 +272,6 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
     if (widget.enableRadarAnimation && _isOnline) {
       _pulseController.repeat();
     }
-
-    _pulseAnimation = CurvedAnimation(
-      parent: _pulseController,
-      curve: Curves.easeOut,
-    );
 
     if (_orderState == FlexSendOrderState.incoming &&
         widget.enableRadarAnimation) {
@@ -1392,101 +1386,6 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
       dropoffLat: widget.liveOrder?.dropoffLat,
       dropoffLng: widget.liveOrder?.dropoffLng,
       showRoute: _orderState != FlexSendOrderState.radarSearching,
-    );
-  }
-
-  Widget _buildRadarPulseAnimation() {
-    return AnimatedBuilder(
-      animation: _pulseAnimation,
-      builder: (context, child) {
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            // Gelombang luar
-            Container(
-              width: 280 * _pulseAnimation.value,
-              height: 280 * _pulseAnimation.value,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0xFF6B48FC)
-                      .withValues(alpha: 1.0 - _pulseAnimation.value),
-                  width: 2,
-                ),
-              ),
-            ),
-            // Gelombang tengah hijau putus-putus
-            Container(
-              width: 190 * _pulseAnimation.value,
-              height: 190 * _pulseAnimation.value,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0xFF00D26A)
-                      .withValues(alpha: (1.0 - _pulseAnimation.value) * 0.8),
-                  width: 1.5,
-                ),
-              ),
-            ),
-            // Titik Driver Hijau
-            Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(
-                color: const Color(0xFF00D26A),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black26,
-                    blurRadius: 4,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildBusyAreaBadge() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black26,
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
-      ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CircleAvatar(
-            radius: 12,
-            backgroundColor: Color(0xFFFF9800),
-            child: Icon(
-              Icons.bar_chart_rounded,
-              color: Colors.white,
-              size: 16,
-            ),
-          ),
-          SizedBox(width: 8),
-          Text(
-            'Area sibuk',
-            style: TextStyle(
-              color: Color(0xFF17152B),
-              fontWeight: FontWeight.w800,
-              fontSize: 13,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
