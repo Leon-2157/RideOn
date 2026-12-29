@@ -160,9 +160,15 @@ class StoreOrderModel {
     String driverNote = 'Menunggu konfirmasi toko';
 
     if (tab == 'diproses') {
-      statusLabel = status == 'SEARCHING_DRIVER'
-          ? 'Mencari Kurir'
-          : (status == 'IN_TRANSIT' ? 'Dalam Pengantaran' : 'Siap Diambil');
+      if (status == 'IN_TRANSIT') {
+        statusLabel = 'Dalam Pengantaran';
+      } else if (status == 'SEARCHING_DRIVER') {
+        statusLabel = driverName.isNotEmpty ? 'Kurir Menuju Toko' : 'Mencari Kurir';
+      } else if (status == 'COOKING' || status == 'PREPARING' || status == 'CONFIRMED') {
+        statusLabel = 'Sedang Disiapkan';
+      } else {
+        statusLabel = 'Siap Diambil';
+      }
       statusColor = AppColors.primary;
       statusBg = AppColors.primarySoft;
       driverNote = driverName.isNotEmpty ? 'Kurir: $driverName' : 'Mencari driver terdekat';
