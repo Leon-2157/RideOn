@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../data/toko_state.dart';
 import '../../services/toko_api_service.dart';
 import '../../services/webrtc_call_service.dart';
@@ -68,12 +69,13 @@ class _TokoOrdersScreenState extends State<TokoOrdersScreen> {
     super.dispose();
   }
 
-  void _openOrderDetail(Map<String, dynamic> order) {
-    Navigator.of(context).push(
+  Future<void> _openOrderDetail(Map<String, dynamic> order) async {
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => OrderDetailScreen(order: order),
       ),
     );
+    if (mounted) await _fetchOrders();
   }
 
   @override
@@ -332,6 +334,9 @@ class OrderDetailScreen extends StatefulWidget {
 
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   int _selectedMinutes = 35;
+  final _pickupPin = TextEditingController();
+  bool _verifying = false;
+  String? _pinError;
   Timer? _countdownTimer;
   int _remainingSeconds = 271;
 
@@ -355,6 +360,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   @override
   void dispose() {
+    _pickupPin.dispose();
     _countdownTimer?.cancel();
     super.dispose();
   }
@@ -446,7 +452,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   _buildCourierCallCard(liveOrder),
                 ],
                 const SizedBox(height: 20),
-                _buildActionButtons(),
+                _buildActionButtons(liveOrder),
               ],
             ),
           );
@@ -563,63 +569,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
             ],
           ),
-          if (tab == 'baru' || tab == 'diproses') ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.primaryLight),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'PIN Ambil Pesanan',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    _derivePickupPin(
-                      (widget.order['orderCode'] as String?) ??
-                          (widget.order['id'] as String?) ??
-                          '',
-                    ),
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 4,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );
-  }
-
-  static String _derivePickupPin(String seed) {
-    final clean =
-        seed.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
-    if (clean.isEmpty) return '-';
-    int h = 0;
-    for (final code in clean.codeUnits) {
-      h = (h * 31 + code) & 0x7fffffff;
-    }
-    return (1000 + (h % 9000)).toString();
   }
 
   Widget _buildCustomerCard() {
@@ -1034,8 +986,72 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     );
   }
 
-  Widget _buildActionButtons() {
-    final tab = widget.order['tab'] as String? ?? 'diproses';
+  Future<void> _verifyPickup(String id) async {
+    if (_verifying) return;
+    final pin = _pickupPin.text.trim();
+    if (pin.length != 4) {
+      setState(() => _pinError = 'Masukkan 4 angka PIN dari driver.');
+      return;
+    }
+    setState(() {
+      _verifying = true;
+      _pinError = null;
+    });
+    try {
+      await TokoApiService().updateOrderStatus(id, 'IN_TRANSIT', pickupPin: pin);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('PIN benar. Serahkan pesanan kepada driver.')),
+      );
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _verifying = false;
+        _pinError = error is TokoApiException
+            ? error.message
+            : 'Verifikasi gagal. Periksa koneksi dan coba lagi.';
+      });
+    }
+  }
+
+  Widget _buildActionButtons(Map<String, dynamic> current) {
+    final status = current['rawStatus'];
+    final id = current['apiId'] as String?;
+    if (id != null && id.isNotEmpty) {
+      if (status == 'DRIVER_ASSIGNED' || status == 'DRIVER_AT_PICKUP') {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _pickupPin,
+              enabled: !_verifying,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              maxLength: 4,
+              decoration: InputDecoration(
+                labelText: 'PIN pengambilan dari driver',
+                hintText: 'Masukkan 4 angka',
+                errorText: _pinError,
+                border: const OutlineInputBorder(),
+              ),
+              onSubmitted: (_) => _verifyPickup(id),
+            ),
+            ElevatedButton(
+              onPressed: _verifying ? null : () => _verifyPickup(id),
+              child: Text(_verifying ? 'Memverifikasi…' : 'Verifikasi PIN'),
+            ),
+          ],
+        );
+      }
+      if (status == 'SEARCHING_DRIVER') {
+        return const Text('Menunggu driver menerima pesanan.');
+      }
+      if (status == 'IN_TRANSIT' || status == 'DELIVERED') {
+        return const Text('Pesanan sudah diserahkan kepada driver.');
+      }
+    }
+    final tab = current['tab'] as String? ?? 'diproses';
     final orderId = widget.order['id'] as String? ?? '';
 
     if (tab == 'baru') {

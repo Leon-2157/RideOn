@@ -735,12 +735,15 @@ class TokoApiService {
     _decodeOrThrow(res);
   }
 
-  Future<void> updateOrderStatus(String orderId, String status) async {
+  Future<void> updateOrderStatus(String orderId, String status, {String? pickupPin}) async {
     final res = await _requestWithFallback(
       (base, headers) => _client.post(
         Uri.parse('$base/v1/orders/$orderId/status'),
         headers: headers,
-        body: jsonEncode({'status': status}),
+        body: jsonEncode({
+          'status': status,
+          'pickup_pin': ?pickupPin,
+        }),
       ),
     );
     _decodeOrThrow(res);
