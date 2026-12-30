@@ -2820,10 +2820,77 @@ func (s *Server) handleGetOrderMessages(w http.ResponseWriter, r *http.Request, 
 		SELECT customer_id, driver_id FROM orders WHERE id = ?
 	`, orderID).Scan(&pairCustomerID, &pairDriverID)
 
+	// Mark incoming messages from the other participant as read and sync RTDB read receipts.
+	var unreadIDs []struct {
+		ID      string
+		OrderID string
+	}
+	var unreadRows *sql.Rows
+	if pairCustomerID != "" && pairDriverID.Valid && pairDriverID.String != "" {
+		unreadRows, _ = s.db.QueryContext(r.Context(), `
+			SELECT m.id, m.order_id
+			FROM order_messages m
+			JOIN orders o ON o.id = m.order_id
+			WHERE o.customer_id = ? AND o.driver_id = ?
+			  AND m.sender_user_id <> ? AND m.is_read = 0
+		`, pairCustomerID, pairDriverID.String, claims.UserID)
+	} else {
+		unreadRows, _ = s.db.QueryContext(r.Context(), `
+			SELECT id, order_id
+			FROM order_messages
+			WHERE order_id = ? AND sender_user_id <> ? AND is_read = 0
+		`, orderID, claims.UserID)
+	}
+	if unreadRows != nil {
+		for unreadRows.Next() {
+			var u struct {
+				ID      string
+				OrderID string
+			}
+			if unreadRows.Scan(&u.ID, &u.OrderID) == nil {
+				unreadIDs = append(unreadIDs, u)
+			}
+		}
+		unreadRows.Close()
+	}
+	if len(unreadIDs) > 0 {
+		if pairCustomerID != "" && pairDriverID.Valid && pairDriverID.String != "" {
+			_, _ = s.db.ExecContext(r.Context(), `
+				UPDATE order_messages m
+				JOIN orders o ON o.id = m.order_id
+				SET m.is_read = 1, m.read_at = NOW()
+				WHERE o.customer_id = ? AND o.driver_id = ?
+				  AND m.sender_user_id <> ? AND m.is_read = 0
+			`, pairCustomerID, pairDriverID.String, claims.UserID)
+		} else {
+			_, _ = s.db.ExecContext(r.Context(), `
+				UPDATE order_messages
+				SET is_read = 1, read_at = NOW()
+				WHERE order_id = ? AND sender_user_id <> ? AND is_read = 0
+			`, orderID, claims.UserID)
+		}
+		if s.firebase != nil {
+			readAtISO := time.Now().UTC().Format(time.RFC3339)
+			go func(items []struct {
+				ID      string
+				OrderID string
+			}, ts string) {
+				fbCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				for _, item := range items {
+					_ = s.firebase.PatchRTDB(fbCtx, "order_chats/"+item.OrderID+"/"+item.ID, map[string]any{
+						"is_read": true,
+						"read_at": ts,
+					})
+				}
+			}(unreadIDs, readAtISO)
+		}
+	}
+
 	var rows *sql.Rows
 	if pairCustomerID != "" && pairDriverID.Valid && pairDriverID.String != "" {
 		rows, err = s.db.QueryContext(r.Context(), `
-			SELECT m.id, m.order_id, m.sender_user_id, m.sender_role, m.sender_name, m.message_text, m.created_at
+			SELECT m.id, m.order_id, m.sender_user_id, m.sender_role, m.sender_name, m.message_text, m.is_read, m.read_at, m.created_at
 			FROM order_messages m
 			JOIN orders o ON o.id = m.order_id
 			WHERE o.customer_id = ? AND o.driver_id = ?
@@ -2832,7 +2899,7 @@ func (s *Server) handleGetOrderMessages(w http.ResponseWriter, r *http.Request, 
 		`, pairCustomerID, pairDriverID.String)
 	} else {
 		rows, err = s.db.QueryContext(r.Context(), `
-			SELECT id, order_id, sender_user_id, sender_role, sender_name, message_text, created_at
+			SELECT id, order_id, sender_user_id, sender_role, sender_name, message_text, is_read, read_at, created_at
 			FROM order_messages
 			WHERE order_id = ?
 			ORDER BY created_at ASC
@@ -2848,18 +2915,25 @@ func (s *Server) handleGetOrderMessages(w http.ResponseWriter, r *http.Request, 
 	for rows.Next() {
 		var (
 			id, oID, sUID, sRole, sName, msg string
+			isRead                           bool
+			readAt                           sql.NullTime
 			createdAt                        time.Time
 		)
-		if rows.Scan(&id, &oID, &sUID, &sRole, &sName, &msg, &createdAt) == nil {
-			list = append(list, map[string]any{
+		if rows.Scan(&id, &oID, &sUID, &sRole, &sName, &msg, &isRead, &readAt, &createdAt) == nil {
+			item := map[string]any{
 				"id":             id,
 				"order_id":       oID,
 				"sender_user_id": sUID,
 				"sender_role":    sRole,
 				"sender_name":    sName,
 				"message":        msg,
+				"is_read":        isRead,
 				"created_at":     createdAt.Format(time.RFC3339),
-			})
+			}
+			if readAt.Valid {
+				item["read_at"] = readAt.Time.Format(time.RFC3339)
+			}
+			list = append(list, item)
 		}
 	}
 	if list == nil {
@@ -2957,6 +3031,7 @@ func (s *Server) handlePostOrderMessage(w http.ResponseWriter, r *http.Request, 
 		"sender_role":    senderRole,
 		"sender_name":    senderName,
 		"message":        text,
+		"is_read":        false,
 		"created_at":     now.Format(time.RFC3339),
 	}
 

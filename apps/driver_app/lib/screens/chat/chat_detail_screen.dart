@@ -17,6 +17,7 @@ class ChatMessage {
   final bool isFromDriver;
   final bool isCallStatus;
   final String? callStatusText;
+  final bool isRead;
 
   const ChatMessage({
     this.id,
@@ -25,7 +26,18 @@ class ChatMessage {
     this.isFromDriver = false,
     this.isCallStatus = false,
     this.callStatusText,
+    this.isRead = false,
   });
+
+  ChatMessage copyWith({bool? isRead}) => ChatMessage(
+        id: id,
+        text: text,
+        time: time,
+        isFromDriver: isFromDriver,
+        isCallStatus: isCallStatus,
+        callStatusText: callStatusText,
+        isRead: isRead ?? this.isRead,
+      );
 
   factory ChatMessage.fromMap(Map<String, dynamic> map) {
     final role = (map['sender_role'] ?? '').toString().toUpperCase();
@@ -45,9 +57,11 @@ class ChatMessage {
       timeLabel = 'Baru saja';
     }
     return ChatMessage(
+      id: (map['id'] ?? '').toString().isNotEmpty ? map['id'].toString() : null,
       text: (map['message'] ?? map['text'] ?? '').toString(),
       time: timeLabel,
       isFromDriver: role == 'DRIVER',
+      isRead: map['is_read'] == true || map['is_read'] == 1,
     );
   }
 }
@@ -83,6 +97,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   final Set<String> _seenMessageIds = {};
 
   StreamSubscription<DatabaseEvent>? _rtdbChatSub;
+  StreamSubscription<DatabaseEvent>? _rtdbChatChangeSub;
   WebRtcCallService? _incomingCallWatcher;
   WebRtcCallService? _activeCallService;
   bool _hasIncomingCall = false;
@@ -153,6 +168,17 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
             });
           }
         });
+        _rtdbChatChangeSub = FirebaseDatabase.instance
+            .ref('order_chats/$orderId')
+            .onChildChanged
+            .listen((event) {
+          final val = event.snapshot.value;
+          if (val is Map && mounted) {
+            setState(() {
+              _appendRemoteMessage(Map<String, dynamic>.from(val));
+            });
+          }
+        });
       } catch (_) {}
 
       _incomingCallWatcher = WebRtcCallService();
@@ -192,7 +218,16 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
 
   void _appendRemoteMessage(Map<String, dynamic> raw) {
     final msgId = (raw['id'] ?? '').toString();
-    if (msgId.isNotEmpty && _seenMessageIds.contains(msgId)) return;
+    final isRead = raw['is_read'] == true || raw['is_read'] == 1;
+    if (msgId.isNotEmpty && _seenMessageIds.contains(msgId)) {
+      if (isRead) {
+        final idx = _messages.indexWhere((m) => m.id == msgId);
+        if (idx != -1 && !_messages[idx].isRead) {
+          _messages[idx] = _messages[idx].copyWith(isRead: true);
+        }
+      }
+      return;
+    }
     if (msgId.isNotEmpty) _seenMessageIds.add(msgId);
 
     final text = (raw['message'] ?? raw['message_text'] ?? '').toString();
@@ -212,6 +247,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
           text: text,
           time: timeStr,
           isFromDriver: true,
+          isRead: isRead,
         );
         return;
       }
@@ -231,6 +267,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         isFromDriver: role == 'DRIVER',
         isCallStatus: isCall,
         callStatusText: isCall ? text.replaceFirst('📞', '').trim() : null,
+        isRead: isRead,
       ),
     );
   }
@@ -256,6 +293,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   @override
   void dispose() {
     _rtdbChatSub?.cancel();
+    _rtdbChatChangeSub?.cancel();
     unawaited(_incomingCallWatcher?.stopListeningIncomingCalls());
     unawaited(_activeCallService?.endCall());
     _messageController.dispose();
@@ -711,12 +749,27 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              msg.time,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.7),
-                fontSize: 11,
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  msg.time,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    fontSize: 11,
+                  ),
+                ),
+                if (isDriver) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    msg.isRead ? Icons.done_all_rounded : Icons.done_rounded,
+                    size: 14,
+                    color: msg.isRead
+                        ? const Color(0xFF7DD3FC)
+                        : Colors.white.withValues(alpha: 0.7),
+                  ),
+                ],
+              ],
             ),
           ],
         ),

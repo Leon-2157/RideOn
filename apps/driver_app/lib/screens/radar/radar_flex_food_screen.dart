@@ -4,7 +4,6 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../services/location_service.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/driver_api_service.dart';
@@ -567,6 +566,8 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
           dropoffLat: delivery ? widget.liveOrder?.dropoffLat : null,
           dropoffLng: delivery ? widget.liveOrder?.dropoffLng : null,
           showRoute: pickup || delivery,
+          pickupIcon: Icons.storefront_rounded,
+          pickupColor: const Color(0xFFFF6D00),
         ),
 
         if (_orderState == FlexFoodOrderState.searching)
@@ -1274,73 +1275,27 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     );
   }
 
-  /// Tombol Hijau "Klik Maps" Sesuai Desain Figma
+  /// Navigasi dilakukan penuh di dalam peta RideOn (tanpa alih ke Google Maps).
   Widget _buildKlikMapsButton({
     required VoidCallback onTap,
     Key? key,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        key: key,
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: const Color(0xFFD5F5E3),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Text(
-            'Klik Maps',
-            style: TextStyle(
-              color: Color(0xFF008744),
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ),
-    );
+    return const SizedBox.shrink();
   }
 
-  /// Buka aplikasi Google Maps atau peta eksternal langsung menuju alamat target
+  /// Navigasi dilakukan sepenuhnya di dalam peta RideOn (seperti Grab/Gojek).
   Future<void> _openMaps(String address) async {
     if (widget.onOpenMaps != null) {
       await widget.onOpenMaps!(address);
       return;
     }
-
-    final encoded = Uri.encodeComponent(address);
-    final geoUri = Uri.parse('geo:0,0?q=$encoded');
-    final googleMapsAppUri = Uri.parse('google.navigation:q=$encoded');
-    final googleMapsWebUri =
-        Uri.parse('https://www.google.com/maps/search/?api=1&query=$encoded');
-
-    try {
-      if (await canLaunchUrl(googleMapsAppUri)) {
-        await launchUrl(googleMapsAppUri, mode: LaunchMode.externalApplication);
-        return;
-      }
-      if (await canLaunchUrl(geoUri)) {
-        await launchUrl(geoUri, mode: LaunchMode.externalApplication);
-        return;
-      }
-      if (await canLaunchUrl(googleMapsWebUri)) {
-        await launchUrl(googleMapsWebUri, mode: LaunchMode.externalApplication);
-        return;
-      }
-      await launchUrl(googleMapsWebUri);
-    } catch (e) {
-      debugPrint('Tidak dapat membuka Google Maps: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Tidak dapat membuka Google Maps untuk: $address'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Rute ditampilkan di peta RideOn: $address'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
     }
   }
 

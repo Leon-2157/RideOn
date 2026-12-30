@@ -49,6 +49,8 @@ func ensureSchemaMigrations(db *sql.DB) {
 			CONSTRAINT fk_order_messages_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE,
 			CONSTRAINT fk_order_messages_sender FOREIGN KEY (sender_user_id) REFERENCES users (id) ON DELETE CASCADE
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`ALTER TABLE order_messages ADD COLUMN is_read TINYINT(1) NOT NULL DEFAULT 0 AFTER message_text`,
+		`ALTER TABLE order_messages ADD COLUMN read_at TIMESTAMP NULL DEFAULT NULL AFTER is_read`,
 		`CREATE TABLE IF NOT EXISTS tourism_destinations (
 			id VARCHAR(36) NOT NULL,
 			title VARCHAR(191) NOT NULL,
@@ -173,6 +175,11 @@ func ensureSchemaMigrations(db *sql.DB) {
 		`ALTER TABLE orders ADD COLUMN last_broadcast_at TIMESTAMP NULL DEFAULT NULL AFTER searching_started_at`,
 		`ALTER TABLE orders ADD COLUMN re_broadcast_count INT NOT NULL DEFAULT 0 AFTER last_broadcast_at`,
 		`ALTER TABLE drivers ADD COLUMN location_updated_at TIMESTAMP NULL DEFAULT NULL AFTER last_lng`,
+		`ALTER TABLE drivers ADD COLUMN vehicle_model VARCHAR(100) DEFAULT NULL AFTER vehicle_brand`,
+		`ALTER TABLE drivers ADD COLUMN vehicle_color VARCHAR(50) DEFAULT NULL AFTER vehicle_plate`,
+		`ALTER TABLE drivers ADD COLUMN vehicle_year VARCHAR(10) DEFAULT NULL AFTER vehicle_color`,
+		`ALTER TABLE drivers ADD COLUMN vehicle_photo_url VARCHAR(512) DEFAULT NULL AFTER vehicle_year`,
+		`ALTER TABLE qris_transactions MODIFY COLUMN purpose ENUM('ORDER_PAYMENT', 'DRIVER_TOPUP', 'STORE_TOPUP', 'CUSTOMER_TOPUP') NOT NULL`,
 	}
 
 	for _, stmt := range alterStmts {

@@ -6,6 +6,7 @@ use App\Models\Driver;
 use App\Models\Mutasi;
 use App\Models\Order;
 use App\Models\QrisTransaction;
+use App\Models\Store;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Wallet;
@@ -297,6 +298,22 @@ class MutasiService
                     $verifiedBy
                 );
                 $catatan = "Otomatis cocok dengan Top-Up Driver QRIS {$locked->reference_id}.";
+            } elseif ($locked->purpose === 'STORE_TOPUP') {
+                $walletBalanceAfter = $this->creditStoreWallet(
+                    $locked->user_id,
+                    (int) $locked->amount,
+                    $locked->reference_id,
+                    $verifiedBy
+                );
+                $catatan = "Otomatis cocok dengan Top-Up Toko QRIS {$locked->reference_id}.";
+            } elseif ($locked->purpose === 'CUSTOMER_TOPUP') {
+                $walletBalanceAfter = $this->creditCustomerWallet(
+                    $locked->user_id,
+                    (int) $locked->amount,
+                    $locked->reference_id,
+                    $verifiedBy
+                );
+                $catatan = "Otomatis cocok dengan Top-Up Dompet Customer QRIS {$locked->reference_id}.";
             } else {
                 if ($locked->order_id) {
                     $order = Order::find($locked->order_id);
@@ -337,6 +354,12 @@ class MutasiService
 
         if ($tx->purpose === 'DRIVER_TOPUP') {
             return ['message' => "Sukses! Top-Up Driver {$tx->reference_id} sebesar Rp " . number_format((float) $tx->amount, 0, ',', '.') . ' berhasil diverifikasi otomatis lunas.'];
+        }
+        if ($tx->purpose === 'STORE_TOPUP') {
+            return ['message' => "Sukses! Top-Up Toko {$tx->reference_id} sebesar Rp " . number_format((float) $tx->amount, 0, ',', '.') . ' berhasil diverifikasi otomatis lunas.'];
+        }
+        if ($tx->purpose === 'CUSTOMER_TOPUP') {
+            return ['message' => "Sukses! Top-Up Dompet Customer {$tx->reference_id} sebesar Rp " . number_format((float) $tx->amount, 0, ',', '.') . ' berhasil diverifikasi otomatis lunas.'];
         }
 
         $label = $orderCode !== '' ? $orderCode : $tx->reference_id;
@@ -441,6 +464,96 @@ class MutasiService
         return $after;
     }
 
+    protected function creditStoreWallet(string $userOrStoreId, int $amount, string $referenceId, string $actor): ?int
+    {
+        $store = Store::where('user_id', $userOrStoreId)
+            ->orWhere('id', $userOrStoreId)
+            ->first();
+
+        $ownerId = $store ? $store->id : $userOrStoreId;
+
+        $wallet = Wallet::where('owner_type', 'STORE')
+            ->where('owner_id', $ownerId)
+            ->lockForUpdate()
+            ->first();
+
+        if (!$wallet) {
+            $wallet = Wallet::create([
+                'id'         => (string) Str::uuid(),
+                'owner_type' => 'STORE',
+                'owner_id'   => $ownerId,
+                'balance'    => 0,
+                'updated_at' => now(),
+            ]);
+        }
+
+        $before = (int) $wallet->balance;
+        $after = $before + $amount;
+        $wallet->update([
+            'balance'    => $after,
+            'updated_at' => now(),
+        ]);
+
+        WalletTransaction::create([
+            'id'             => (string) Str::uuid(),
+            'wallet_id'      => $wallet->id,
+            'tx_type'        => 'TOPUP_QRIS',
+            'amount'         => $amount,
+            'balance_before' => $before,
+            'balance_after'  => $after,
+            'reference_type' => 'QRIS_TRANSACTION',
+            'reference_id'   => $referenceId,
+            'description'    => "Top-Up Saldo Toko QRIS ({$referenceId})",
+            'actor_user_id'  => $actor,
+            'approved_by'    => $actor,
+            'created_at'     => now(),
+        ]);
+
+        return $after;
+    }
+
+    protected function creditCustomerWallet(string $userId, int $amount, string $referenceId, string $actor): ?int
+    {
+        $wallet = Wallet::where('owner_type', 'CUSTOMER')
+            ->where('owner_id', $userId)
+            ->lockForUpdate()
+            ->first();
+
+        if (!$wallet) {
+            $wallet = Wallet::create([
+                'id'         => (string) Str::uuid(),
+                'owner_type' => 'CUSTOMER',
+                'owner_id'   => $userId,
+                'balance'    => 0,
+                'updated_at' => now(),
+            ]);
+        }
+
+        $before = (int) $wallet->balance;
+        $after = $before + $amount;
+        $wallet->update([
+            'balance'    => $after,
+            'updated_at' => now(),
+        ]);
+
+        WalletTransaction::create([
+            'id'             => (string) Str::uuid(),
+            'wallet_id'      => $wallet->id,
+            'tx_type'        => 'TOPUP_QRIS',
+            'amount'         => $amount,
+            'balance_before' => $before,
+            'balance_after'  => $after,
+            'reference_type' => 'QRIS_TRANSACTION',
+            'reference_id'   => $referenceId,
+            'description'    => "Top-Up Saldo Dompet RideOn QRIS ({$referenceId})",
+            'actor_user_id'  => $actor,
+            'approved_by'    => $actor,
+            'created_at'     => now(),
+        ]);
+
+        return $after;
+    }
+
     /**
      * Beri tahu layanan internal Go rideon-api agar dispatch RTDB/FCM/notifikasi langsung berjalan.
      */
@@ -517,9 +630,15 @@ class MutasiService
 
         $formattedAmount = number_format($amount, 0, ',', '.');
         $provider = $appName ? strtoupper($appName) : 'QRIS';
-        $message = $purpose === 'DRIVER_TOPUP'
-            ? "[RideOn {$provider}] Top-Up Driver {$label} sebesar Rp {$formattedAmount} telah diterima dan terverifikasi lunas."
-            : "[RideOn {$provider}] Pembayaran {$label} sebesar Rp {$formattedAmount} telah diterima dan terverifikasi lunas.";
+        if ($purpose === 'DRIVER_TOPUP') {
+            $message = "[RideOn {$provider}] Top-Up Driver {$label} sebesar Rp {$formattedAmount} telah diterima dan terverifikasi lunas.";
+        } elseif ($purpose === 'STORE_TOPUP') {
+            $message = "[RideOn {$provider}] Top-Up Toko {$label} sebesar Rp {$formattedAmount} telah diterima dan terverifikasi lunas.";
+        } elseif ($purpose === 'CUSTOMER_TOPUP') {
+            $message = "[RideOn {$provider}] Top-Up Dompet RideOn {$label} sebesar Rp {$formattedAmount} telah diterima dan terverifikasi lunas.";
+        } else {
+            $message = "[RideOn {$provider}] Pembayaran {$label} sebesar Rp {$formattedAmount} telah diterima dan terverifikasi lunas.";
+        }
 
         foreach ($targets as $phone) {
             try {

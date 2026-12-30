@@ -347,6 +347,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 'text': m.message,
                 'time': _formatTimestamp(m.createdAt, null),
                 'is_call': _isCallLogText(m.message),
+                'is_read': m.isRead,
                 'epoch_ms': DateTime.tryParse(m.createdAt)?.millisecondsSinceEpoch ?? 0,
               });
             }
@@ -396,7 +397,17 @@ class _ChatScreenState extends State<ChatScreen> {
             final msgId = (m['id'] ?? '').toString();
             final text = (m['message'] ?? m['text'] ?? '').toString();
             if (text.isEmpty) continue;
-            if (msgId.isNotEmpty && _seenMessageIds.contains(msgId)) continue;
+            final isRead = m['is_read'] == true || m['is_read'] == 1;
+            if (msgId.isNotEmpty && _seenMessageIds.contains(msgId)) {
+              if (isRead) {
+                final idx = _messages.indexWhere((x) => x['id'] == msgId);
+                if (idx != -1 && _messages[idx]['is_read'] != true) {
+                  _messages[idx] = {..._messages[idx], 'is_read': true};
+                  changed = true;
+                }
+              }
+              continue;
+            }
 
             final sender =
                 (m['sender_role'] ?? '').toString().toUpperCase() == 'CUSTOMER'
@@ -426,6 +437,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   'text': text,
                   'time': timeStr,
                   'is_call': _isCallLogText(text),
+                  'is_read': isRead,
                   'epoch_ms': epochMs,
                 };
                 changed = true;
@@ -439,6 +451,7 @@ class _ChatScreenState extends State<ChatScreen> {
               'text': text,
               'time': timeStr,
               'is_call': _isCallLogText(text),
+              'is_read': isRead,
               'epoch_ms': epochMs,
             });
             changed = true;

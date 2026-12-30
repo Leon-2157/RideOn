@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/constants/app_colors.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
@@ -543,6 +544,205 @@ class _DompetScreenState extends State<DompetScreen> {
     );
   }
 
+  (String, Color, Color) _withdrawalStatusStyle(String status) {
+    switch (status.toUpperCase()) {
+      case 'APPROVED':
+        return ('Berhasil', const Color(0xFFDCFCE7), const Color(0xFF15803D));
+      case 'REJECTED':
+        return ('Ditolak', const Color(0xFFFEE2E2), const Color(0xFFB91C1C));
+      default:
+        return ('Diproses', const Color(0xFFFEF3C7), const Color(0xFFB45309));
+    }
+  }
+
+  void _showWithdrawalDetailSheet(Map<String, dynamic> tx) {
+    final status = (tx['withdrawal_status'] ?? 'PENDING').toString().toUpperCase();
+    final (statusLabel, badgeBg, badgeFg) = _withdrawalStatusStyle(status);
+    final amt = (tx['amount'] as num?)?.toInt() ?? 0;
+    final bank = (tx['bank_name'] ?? '').toString();
+    final acc = (tx['bank_account_number'] ?? '').toString();
+    final created = (tx['created_at'] ?? '').toString();
+    final processed = (tx['processed_at'] ?? '').toString();
+    final notes = (tx['admin_notes'] ?? '').toString();
+    final proofUrl = (tx['transfer_proof_url'] ?? '').toString().trim();
+
+    String fmtDate(String raw) =>
+        raw.length >= 16 ? raw.substring(0, 16).replaceFirst('T', ' • ') : raw;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.of(ctx).padding.bottom + 20,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE2DCFE),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Detail Penarikan Saldo',
+                    style: GoogleFonts.poppins(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF17152B),
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    statusLabel,
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: badgeFg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF9F8FF),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFEFEAFF)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _formatRp(amt),
+                    style: GoogleFonts.poppins(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF17152B),
+                    ),
+                  ),
+                  if (bank.isNotEmpty || acc.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Tujuan: $bank${acc.isNotEmpty ? ' • $acc' : ''}',
+                      style: GoogleFonts.roboto(
+                        fontSize: 12.5,
+                        color: const Color(0xFF5A527A),
+                      ),
+                    ),
+                  ],
+                  if (created.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Diajukan: ${fmtDate(created)}',
+                      style: GoogleFonts.roboto(
+                        fontSize: 11.5,
+                        color: const Color(0xFF6B6680),
+                      ),
+                    ),
+                  ],
+                  if (processed.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Dikonfirmasi: ${fmtDate(processed)}',
+                      style: GoogleFonts.roboto(
+                        fontSize: 11.5,
+                        color: const Color(0xFF6B6680),
+                      ),
+                    ),
+                  ],
+                  if (notes.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Catatan admin: $notes',
+                      style: GoogleFonts.roboto(
+                        fontSize: 12,
+                        color: const Color(0xFF3E3859),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (proofUrl.isNotEmpty &&
+                (proofUrl.startsWith('http://') ||
+                    proofUrl.startsWith('https://'))) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Bukti Transfer',
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF17152B),
+                ),
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.network(
+                  proofUrl,
+                  height: 180,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Text(
+                    proofUrl,
+                    style: GoogleFonts.roboto(
+                      fontSize: 11.5,
+                      color: const Color(0xFF6B48FC),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF6B48FC),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                child: const Text('Tutup'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final filtered = _transactions.where((tx) {
@@ -570,7 +770,9 @@ class _DompetScreenState extends State<DompetScreen> {
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
               ),
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+              borderRadius: BorderRadius.vertical(
+                bottom: Radius.circular(28),
+              ),
               boxShadow: [
                 BoxShadow(
                   color: Color(0x18000000),
@@ -581,42 +783,38 @@ class _DompetScreenState extends State<DompetScreen> {
             ),
             child: SafeArea(
               bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Row(
+              child: SizedBox(
+                height: 63,
+                child: Stack(
+                  alignment: Alignment.center,
                   children: [
-                    GestureDetector(
-                      onTap: widget.onBack,
-                      child: Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.25),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(
-                          Icons.arrow_back_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Dompet RideOn',
-                        style: GoogleFonts.poppins(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF17152B),
+                    Positioned(
+                      left: 16,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: widget.onBack ??
+                            () => Navigator.of(context).maybePop(),
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.arrow_back_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
                         ),
                       ),
                     ),
-                    IconButton(
-                      onPressed: _loadWallet,
-                      icon: const Icon(
-                        Icons.refresh_rounded,
-                        color: Color(0xFF17152B),
+                    Center(
+                      child: Image.asset(
+                        AppAssets.logoWhite,
+                        width: 95,
+                        height: 63,
+                        fit: BoxFit.contain,
                       ),
                     ),
                   ],
@@ -766,39 +964,141 @@ class _DompetScreenState extends State<DompetScreen> {
                   ),
                   const SizedBox(height: 18),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Riwayat Transaksi',
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF17152B),
+                      Expanded(
+                        child: Text(
+                          'Riwayat Transaksi',
+                          style: GoogleFonts.poppins(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF17152B),
+                          ),
                         ),
                       ),
-                      Row(
-                        children: ['Semua', 'Masuk', 'Keluar'].map((f) {
-                          final sel = _activeFilter == f;
-                          return Padding(
-                            padding: const EdgeInsets.only(left: 6),
-                            child: ChoiceChip(
-                              label: Text(
-                                f,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: sel ? Colors.white : const Color(0xFF17152B),
-                                ),
-                              ),
-                              selected: sel,
-                              selectedColor: const Color(0xFF6B48FC),
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (_) => setState(() => _activeFilter = f),
+                      if (filtered.isNotEmpty)
+                        Container(
+                          margin: const EdgeInsets.only(right: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF2EFFF),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${filtered.length} transaksi',
+                            style: GoogleFonts.roboto(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF6B48FC),
                             ),
-                          );
-                        }).toList(),
+                          ),
+                        ),
+                      Material(
+                        color: const Color(0xFFF2EFFF),
+                        borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          onTap: _isLoading ? null : _loadWallet,
+                          borderRadius: BorderRadius.circular(10),
+                          child: Padding(
+                            padding: const EdgeInsets.all(7),
+                            child: _isLoading
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Color(0xFF6B48FC),
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.refresh_rounded,
+                                    size: 16,
+                                    color: Color(0xFF6B48FC),
+                                  ),
+                          ),
+                        ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF2EFFF),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: const Color(0xFFDDD5FE),
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        ('Semua', Icons.receipt_long_rounded),
+                        ('Masuk', Icons.arrow_downward_rounded),
+                        ('Keluar', Icons.arrow_upward_rounded),
+                      ].map((item) {
+                        final label = item.$1;
+                        final icon = item.$2;
+                        final sel = _activeFilter == label;
+                        return Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => setState(() => _activeFilter = label),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: sel
+                                    ? const Color(0xFF6B48FC)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                                boxShadow: sel
+                                    ? [
+                                        BoxShadow(
+                                          color: const Color(0xFF6B48FC)
+                                              .withValues(alpha: 0.28),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    icon,
+                                    size: 14,
+                                    color: sel
+                                        ? Colors.white
+                                        : const Color(0xFF5A527A),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 12,
+                                        fontWeight: sel
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                        color: sel
+                                            ? Colors.white
+                                            : const Color(0xFF5A527A),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
                   ),
                   const SizedBox(height: 10),
                   if (_isLoading && _transactions.isEmpty)
@@ -848,80 +1148,129 @@ class _DompetScreenState extends State<DompetScreen> {
                     ...filtered.map((tx) {
                       final amt = (tx['amount'] as num?)?.toInt() ?? 0;
                       final isNeg = amt < 0;
+                      final wdStatus = (tx['withdrawal_status'] ?? '')
+                          .toString()
+                          .toUpperCase();
+                      final isWithdrawalDebit = isNeg && wdStatus.isNotEmpty;
                       final desc = (tx['description'] ?? tx['tx_type'] ?? 'Transaksi').toString();
+                      final displayDesc = isWithdrawalDebit && wdStatus == 'APPROVED'
+                          ? desc.replaceFirst('Pengajuan Tarik Saldo', 'Tarik Saldo Berhasil')
+                          : isWithdrawalDebit && wdStatus == 'REJECTED'
+                              ? desc.replaceFirst('Pengajuan Tarik Saldo', 'Tarik Saldo Ditolak')
+                              : desc;
                       final created = (tx['created_at'] ?? '').toString();
                       final shortDate = created.length >= 16
                           ? created.substring(0, 16).replaceFirst('T', ' • ')
                           : created;
+                      final badgeStyle = isWithdrawalDebit
+                          ? _withdrawalStatusStyle(wdStatus)
+                          : null;
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: const Color(0xFFEFEAFF)),
                         ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: isNeg
-                                    ? const Color(0xFFFEE2E2)
-                                    : const Color(0xFFDCFCE7),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(
-                                isNeg
-                                    ? Icons.arrow_upward_rounded
-                                    : Icons.arrow_downward_rounded,
-                                color: isNeg
-                                    ? const Color(0xFFDC2626)
-                                    : const Color(0xFF16A34A),
-                                size: 20,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Material(
+                          color: Colors.transparent,
+                          borderRadius: BorderRadius.circular(16),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: isWithdrawalDebit
+                                ? () => _showWithdrawalDetailSheet(tx)
+                                : null,
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
                                 children: [
-                                  Text(
-                                    desc,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: const Color(0xFF17152B),
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: isNeg
+                                          ? const Color(0xFFFEE2E2)
+                                          : const Color(0xFFDCFCE7),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Icon(
+                                      isNeg
+                                          ? Icons.arrow_upward_rounded
+                                          : Icons.arrow_downward_rounded,
+                                      color: isNeg
+                                          ? const Color(0xFFDC2626)
+                                          : const Color(0xFF16A34A),
+                                      size: 20,
                                     ),
                                   ),
-                                  if (shortDate.isNotEmpty) ...[
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      shortDate,
-                                      style: GoogleFonts.roboto(
-                                        fontSize: 11,
-                                        color: const Color(0xFF6B6680),
-                                      ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          displayDesc,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: const Color(0xFF17152B),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          crossAxisAlignment: WrapCrossAlignment.center,
+                                          children: [
+                                            if (shortDate.isNotEmpty)
+                                              Text(
+                                                shortDate,
+                                                style: GoogleFonts.roboto(
+                                                  fontSize: 11,
+                                                  color: const Color(0xFF6B6680),
+                                                ),
+                                              ),
+                                            if (badgeStyle != null)
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 7,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: badgeStyle.$2,
+                                                  borderRadius: BorderRadius.circular(8),
+                                                ),
+                                                child: Text(
+                                                  badgeStyle.$1,
+                                                  style: GoogleFonts.poppins(
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: badgeStyle.$3,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
                                     ),
-                                  ],
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '${isNeg ? '' : '+'}${_formatRp(amt)}',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: isNeg
+                                          ? const Color(0xFFDC2626)
+                                          : const Color(0xFF16A34A),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${isNeg ? '' : '+'}${_formatRp(amt)}',
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: isNeg
-                                    ? const Color(0xFFDC2626)
-                                    : const Color(0xFF16A34A),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       );
                     }),

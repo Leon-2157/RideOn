@@ -73,10 +73,14 @@ func (s *Server) handleWalletsSubtree(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT id, tx_type, amount, balance_before, balance_after, COALESCE(reference_type, ''), COALESCE(reference_id, ''), description, created_at
-		FROM wallet_transactions
-		WHERE wallet_id = ?
-		ORDER BY created_at DESC
+		SELECT wt.id, wt.tx_type, wt.amount, wt.balance_before, wt.balance_after,
+		       COALESCE(wt.reference_type, ''), COALESCE(wt.reference_id, ''), wt.description, wt.created_at,
+		       COALESCE(wd.status, ''), COALESCE(wd.transfer_proof_url, ''), COALESCE(wd.admin_notes, ''),
+		       wd.processed_at, COALESCE(wd.bank_name, ''), COALESCE(wd.bank_account_number, '')
+		FROM wallet_transactions wt
+		LEFT JOIN withdrawals wd ON wt.reference_type = 'WITHDRAWAL' AND wt.reference_id = wd.id
+		WHERE wt.wallet_id = ?
+		ORDER BY wt.created_at DESC
 		LIMIT 50
 	`, walletID)
 	var txs []map[string]any
@@ -84,12 +88,18 @@ func (s *Server) handleWalletsSubtree(w http.ResponseWriter, r *http.Request) {
 		defer rows.Close()
 		for rows.Next() {
 			var (
-				id, txType, refType, refID, desc string
-				amt, bBefore, bAfter             int64
-				createdAt                        time.Time
+				id, txType, refType, refID, desc                 string
+				wdStatus, wdProof, wdNotes, wdBank, wdAccNumber string
+				amt, bBefore, bAfter                             int64
+				createdAt                                        time.Time
+				wdProcessedAt                                    sql.NullTime
 			)
-			if rows.Scan(&id, &txType, &amt, &bBefore, &bAfter, &refType, &refID, &desc, &createdAt) == nil {
-				txs = append(txs, map[string]any{
+			if rows.Scan(
+				&id, &txType, &amt, &bBefore, &bAfter,
+				&refType, &refID, &desc, &createdAt,
+				&wdStatus, &wdProof, &wdNotes, &wdProcessedAt, &wdBank, &wdAccNumber,
+			) == nil {
+				item := map[string]any{
 					"id":             id,
 					"tx_type":        txType,
 					"amount":         amt,
@@ -99,7 +109,26 @@ func (s *Server) handleWalletsSubtree(w http.ResponseWriter, r *http.Request) {
 					"reference_id":   refID,
 					"description":    desc,
 					"created_at":     createdAt.Format(time.RFC3339),
-				})
+				}
+				if wdStatus != "" {
+					item["withdrawal_status"] = wdStatus
+					if wdProof != "" {
+						item["transfer_proof_url"] = wdProof
+					}
+					if wdNotes != "" {
+						item["admin_notes"] = wdNotes
+					}
+					if wdProcessedAt.Valid {
+						item["processed_at"] = wdProcessedAt.Time.Format(time.RFC3339)
+					}
+					if wdBank != "" {
+						item["bank_name"] = wdBank
+					}
+					if wdAccNumber != "" {
+						item["bank_account_number"] = wdAccNumber
+					}
+				}
+				txs = append(txs, item)
 			}
 		}
 	}

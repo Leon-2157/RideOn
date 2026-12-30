@@ -5,7 +5,6 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/app_update_service.dart';
@@ -1536,6 +1535,9 @@ class _RadarScreenState extends State<RadarScreen>
       dropoffLat: food && !delivering ? null : live?.dropoffLat,
       dropoffLng: food && !delivering ? null : live?.dropoffLng,
       showRoute: _orderState != RadarOrderState.searching,
+      pickupIcon:
+          food ? Icons.storefront_rounded : Icons.person_pin_circle_rounded,
+      pickupColor: food ? const Color(0xFFFF6D00) : const Color(0xFF00B14F),
     );
   }
 
@@ -3953,73 +3955,24 @@ class _RadarScreenState extends State<RadarScreen>
     );
   }
 
-  /// Helper Badge "Klik Maps" Ringkas
+  /// Navigasi dilakukan penuh di dalam peta RideOn (tanpa tombol alih ke Google Maps).
   Widget _buildMapsBadge({required Key key, required VoidCallback onTap}) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        key: key,
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE0F8EE),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: const Text(
-            'Klik Maps',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF00B14F),
-            ),
-          ),
-        ),
-      ),
-    );
+    return const SizedBox.shrink();
   }
 
-  /// Buka aplikasi Google Maps atau peta eksternal langsung menuju alamat target
+  /// Navigasi dilakukan sepenuhnya di dalam peta RideOn (seperti Grab/Gojek).
   Future<void> _openMaps(String address) async {
     if (widget.onOpenMaps != null) {
       await widget.onOpenMaps!(address);
       return;
     }
-
-    final encoded = Uri.encodeComponent(address);
-    final geoUri = Uri.parse('geo:0,0?q=$encoded');
-    final googleMapsAppUri = Uri.parse('google.navigation:q=$encoded');
-    final googleMapsWebUri =
-        Uri.parse('https://www.google.com/maps/search/?api=1&query=$encoded');
-
-    try {
-      // 1. Coba navigasi intent langsung ke aplikasi Google Maps
-      if (await canLaunchUrl(googleMapsAppUri)) {
-        await launchUrl(googleMapsAppUri, mode: LaunchMode.externalApplication);
-        return;
-      }
-      // 2. Coba geo URI viewer
-      if (await canLaunchUrl(geoUri)) {
-        await launchUrl(geoUri, mode: LaunchMode.externalApplication);
-        return;
-      }
-      // 3. Fallback web URL Google Maps
-      if (await canLaunchUrl(googleMapsWebUri)) {
-        await launchUrl(googleMapsWebUri, mode: LaunchMode.externalApplication);
-        return;
-      }
-      await launchUrl(googleMapsWebUri);
-    } catch (e) {
-      debugPrint('Tidak dapat membuka Google Maps: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Tidak dapat membuka Google Maps untuk: $address'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Rute ditampilkan di peta RideOn: $address'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
     }
   }
 
@@ -4033,7 +3986,7 @@ class _RadarScreenState extends State<RadarScreen>
         : 'RO';
   }
 
-  /// Baris Titik Lokasi dengan Tombol "Klik Maps"
+  /// Baris Titik Lokasi penuh di dalam aplikasi (tanpa tombol alih ke Google Maps).
   Widget _buildLocationRow({
     required IconData icon,
     required Color iconColor,
@@ -4041,59 +3994,25 @@ class _RadarScreenState extends State<RadarScreen>
     VoidCallback? onMapsTap,
     Key? mapsKey,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onMapsTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(
-            children: [
-              Icon(icon, color: iconColor, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.dark,
-                  ),
-                ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(icon, color: iconColor, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.dark,
               ),
-              const SizedBox(width: 8),
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  key: mapsKey,
-                  onTap: onMapsTap,
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE0F8EE),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Text(
-                      'Klik Maps',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF00B14F),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

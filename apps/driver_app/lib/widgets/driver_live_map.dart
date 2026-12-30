@@ -16,6 +16,10 @@ class DriverLiveMap extends StatefulWidget {
   final double? dropoffLat;
   final double? dropoffLng;
   final bool showRoute;
+  final IconData pickupIcon;
+  final Color pickupColor;
+  final latlong.LatLng? focusPoint;
+  final int focusTick;
 
   const DriverLiveMap({
     super.key,
@@ -27,6 +31,10 @@ class DriverLiveMap extends StatefulWidget {
     this.dropoffLat,
     this.dropoffLng,
     this.showRoute = true,
+    this.pickupIcon = Icons.person_pin_circle_rounded,
+    this.pickupColor = const Color(0xFF00B14F),
+    this.focusPoint,
+    this.focusTick = 0,
   });
 
   @override
@@ -196,7 +204,16 @@ class _DriverLiveMapState extends State<DriverLiveMap>
       _maybeFetchOsrmRoute();
     }
 
-    if ((driverChanged || pickupChanged) &&
+    if (widget.focusTick != oldWidget.focusTick && widget.focusPoint != null) {
+      final fp = widget.focusPoint!;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        try {
+          final currentZoom = _mapController.camera.zoom;
+          _mapController.move(fp, currentZoom < 16.0 ? 16.0 : currentZoom);
+        } catch (_) {}
+      });
+    } else if ((driverChanged || pickupChanged) &&
         _isValidCoord(widget.driverLat, widget.driverLng)) {
       final target = latlong.LatLng(widget.driverLat!, widget.driverLng!);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -297,8 +314,8 @@ class _DriverLiveMapState extends State<DriverLiveMap>
                         width: 40,
                         height: 40,
                         child: _buildPin(
-                          icon: Icons.storefront_rounded,
-                          color: const Color(0xFFFF6D00),
+                          icon: widget.pickupIcon,
+                          color: widget.pickupColor,
                         ),
                       ),
                     if (dropoffPoint != null)

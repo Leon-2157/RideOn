@@ -135,14 +135,31 @@ class MessageBubble extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              msg['time'] as String,
-              style: GoogleFonts.roboto(
-                fontSize: 9.5,
-                color: isUser
-                    ? Colors.white.withValues(alpha: 0.75)
-                    : const Color(0xFF6B48FC).withValues(alpha: 0.75),
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  (msg['time'] ?? '').toString(),
+                  style: GoogleFonts.roboto(
+                    fontSize: 9.5,
+                    color: isUser
+                        ? Colors.white.withValues(alpha: 0.75)
+                        : const Color(0xFF6B48FC).withValues(alpha: 0.75),
+                  ),
+                ),
+                if (isUser) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    (msg['is_read'] == true)
+                        ? Icons.done_all_rounded
+                        : Icons.done_rounded,
+                    size: 13.5,
+                    color: (msg['is_read'] == true)
+                        ? const Color(0xFF7DD3FC)
+                        : Colors.white.withValues(alpha: 0.72),
+                  ),
+                ],
+              ],
             ),
           ],
         ),

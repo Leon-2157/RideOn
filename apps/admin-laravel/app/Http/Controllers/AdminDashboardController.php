@@ -541,6 +541,55 @@ class AdminDashboardController extends Controller
                             'created_at' => now(),
                         ]);
                     }
+                } elseif ($tx->purpose === 'STORE_TOPUP') {
+                    $store = Store::where('user_id', $tx->user_id)->first();
+                    if ($store) {
+                        $wallet = Wallet::firstOrCreate(
+                            ['owner_type' => 'STORE', 'owner_id' => $store->id],
+                            ['id' => (string) Str::uuid(), 'balance' => 0, 'updated_at' => now()]
+                        );
+                        $before = (int) $wallet->balance;
+                        $credit = (int) ($tx->base_amount ?: $tx->amount);
+                        $after = $before + $credit;
+                        $wallet->update(['balance' => $after, 'updated_at' => now()]);
+                        WalletTransaction::create([
+                            'id' => (string) Str::uuid(),
+                            'wallet_id' => $wallet->id,
+                            'tx_type' => 'TOPUP_QRIS',
+                            'amount' => $credit,
+                            'balance_before' => $before,
+                            'balance_after' => $after,
+                            'reference_type' => 'QRIS',
+                            'reference_id' => $tx->reference_id,
+                            'description' => 'Top-Up Saldo Toko via QRIS (Konfirmasi Admin)',
+                            'actor_user_id' => Auth::id(),
+                            'approved_by' => Auth::id(),
+                            'created_at' => now(),
+                        ]);
+                    }
+                } elseif ($tx->purpose === 'CUSTOMER_TOPUP') {
+                    $wallet = Wallet::firstOrCreate(
+                        ['owner_type' => 'CUSTOMER', 'owner_id' => $tx->user_id],
+                        ['id' => (string) Str::uuid(), 'balance' => 0, 'updated_at' => now()]
+                    );
+                    $before = (int) $wallet->balance;
+                    $credit = (int) $tx->amount;
+                    $after = $before + $credit;
+                    $wallet->update(['balance' => $after, 'updated_at' => now()]);
+                    WalletTransaction::create([
+                        'id' => (string) Str::uuid(),
+                        'wallet_id' => $wallet->id,
+                        'tx_type' => 'TOPUP_QRIS',
+                        'amount' => $credit,
+                        'balance_before' => $before,
+                        'balance_after' => $after,
+                        'reference_type' => 'QRIS',
+                        'reference_id' => $tx->reference_id,
+                        'description' => 'Top-Up Saldo Dompet RideOn via QRIS (Konfirmasi Admin)',
+                        'actor_user_id' => Auth::id(),
+                        'approved_by' => Auth::id(),
+                        'created_at' => now(),
+                    ]);
                 }
             });
         }
@@ -585,6 +634,14 @@ class AdminDashboardController extends Controller
                         'processed_by' => $adminId,
                         'processed_at' => now(),
                     ]);
+                    $destLabel = trim(($lockedWd->bank_name ?? '') . ' (' . ($lockedWd->bank_account_number ?? '') . ')');
+                    WalletTransaction::where('reference_type', 'WITHDRAWAL')
+                        ->where('reference_id', $lockedWd->id)
+                        ->where('amount', '<', 0)
+                        ->update([
+                            'description' => "Tarik Saldo Berhasil ke {$destLabel}",
+                            'approved_by' => $adminId,
+                        ]);
                 } else {
                     $wallet = Wallet::where('id', $lockedWd->wallet_id)->lockForUpdate()->first();
                     if ($wallet) {
@@ -612,6 +669,14 @@ class AdminDashboardController extends Controller
                         'processed_by' => $adminId,
                         'processed_at' => now(),
                     ]);
+                    $destLabel = trim(($lockedWd->bank_name ?? '') . ' (' . ($lockedWd->bank_account_number ?? '') . ')');
+                    WalletTransaction::where('reference_type', 'WITHDRAWAL')
+                        ->where('reference_id', $lockedWd->id)
+                        ->where('amount', '<', 0)
+                        ->update([
+                            'description' => "Tarik Saldo Ditolak ke {$destLabel}",
+                            'approved_by' => $adminId,
+                        ]);
                 }
             });
         }

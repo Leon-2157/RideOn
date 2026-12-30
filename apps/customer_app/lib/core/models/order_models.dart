@@ -352,6 +352,7 @@ class OrderChatMessage {
   final String senderName;
   final String message;
   final String createdAt;
+  final bool isRead;
 
   const OrderChatMessage({
     this.id = '',
@@ -361,6 +362,7 @@ class OrderChatMessage {
     this.senderName = '',
     required this.message,
     this.createdAt = '',
+    this.isRead = false,
   });
 
   bool get isFromCustomer => senderRole.toUpperCase() == 'CUSTOMER';
@@ -379,6 +381,7 @@ class OrderChatMessage {
       senderName: (j['sender_name'] ?? '').toString(),
       message: (j['message'] ?? j['text'] ?? '').toString(),
       createdAt: created,
+      isRead: j['is_read'] == true || j['is_read'] == 1,
     );
   }
 }

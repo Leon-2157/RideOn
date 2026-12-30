@@ -679,13 +679,11 @@ class _WalletScreenState extends State<WalletScreen> {
             ),
           ),
 
-          // Body Content (Scrollable tanpa overscroll stretch / bouncing)
+          // Body Content: Header & Saldo tetap di atas, daftar transaksi scroll di dalam bingkai
           Expanded(
-            child: ScrollConfiguration(
-              behavior: const ScrollBehavior().copyWith(overscroll: false),
-              child: ListView(
-                physics: const ClampingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Column(
                 children: [
                   if (_currentBalance < 0) ...[
                     Container(
@@ -720,13 +718,14 @@ class _WalletScreenState extends State<WalletScreen> {
                   _buildBalanceCard(),
                   const SizedBox(height: 12),
 
-                  // 2. Card Transaksi Online
-                  _buildOnlineTransactionsCard(),
-                  const SizedBox(height: 12),
+                  // 2. Card Transaksi Online (scroll di dalam bingkai)
+                  Expanded(
+                    child: _buildOnlineTransactionsCard(),
+                  ),
+                  const SizedBox(height: 10),
 
                   // 3. Banner Klaim Ganti Rugi Pelanggan Batalkan
                   _buildClaimBanner(),
-                  const SizedBox(height: 12),
                 ],
               ),
             ),
@@ -1107,22 +1106,32 @@ class _WalletScreenState extends State<WalletScreen> {
           ),
           const SizedBox(height: 10),
 
-          // List item transaksi
-          if (filteredTransactions.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: Text(
-                  'Tidak ada transaksi di kategori $_selectedFilter',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF9E9DB2),
+          // List item transaksi (scroll di dalam bingkai gelap)
+          Expanded(
+            child: filteredTransactions.isEmpty
+                ? Center(
+                    child: Text(
+                      'Tidak ada transaksi di kategori $_selectedFilter',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF9E9DB2),
+                      ),
+                    ),
+                  )
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: ScrollConfiguration(
+                      behavior: const ScrollBehavior().copyWith(overscroll: false),
+                      child: ListView.builder(
+                        padding: EdgeInsets.zero,
+                        physics: const ClampingScrollPhysics(),
+                        itemCount: filteredTransactions.length,
+                        itemBuilder: (context, index) =>
+                            _buildTransactionItem(filteredTransactions[index]),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            )
-          else
-            ...filteredTransactions.map((tx) => _buildTransactionItem(tx)),
+          ),
         ],
       ),
     );
