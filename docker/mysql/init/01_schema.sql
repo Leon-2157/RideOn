@@ -372,6 +372,7 @@ CREATE TABLE IF NOT EXISTS `ratings` (
   `driver_Score` TINYINT DEFAULT NULL,
   `store_score` TINYINT DEFAULT NULL,
   `comment` TEXT DEFAULT NULL,
+  `public_food_review` VARCHAR(300) DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_ratings_order_id` (`order_id`),

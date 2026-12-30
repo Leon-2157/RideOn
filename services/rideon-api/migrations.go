@@ -16,6 +16,7 @@ func ensureSchemaMigrations(db *sql.DB) {
 	defer cancel()
 
 	alterStmts := []string{
+		`ALTER TABLE ratings ADD COLUMN public_food_review VARCHAR(300) DEFAULT NULL`,
 		`ALTER TABLE pricing_rules ADD COLUMN base_distance_km DECIMAL(5,2) NOT NULL DEFAULT 2.00 AFTER base_fare`,
 		`ALTER TABLE pricing_rules ADD COLUMN extra_stop_fee BIGINT NOT NULL DEFAULT 0 AFTER min_fare`,
 		`ALTER TABLE orders ADD COLUMN app_service_fee BIGINT NOT NULL DEFAULT 0 AFTER delivery_fee`,

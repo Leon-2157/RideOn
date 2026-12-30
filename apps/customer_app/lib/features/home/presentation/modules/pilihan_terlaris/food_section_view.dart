@@ -111,7 +111,7 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
         menuId: m.id,
         storeId: m.storeId,
         title: m.name,
-        description: m.storeName.isNotEmpty ? m.storeName : m.description,
+        description: m.description,
         storeName: m.storeName,
         category: m.category,
         price: 'Rp $formatted',

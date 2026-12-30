@@ -1060,6 +1060,10 @@ void main() {
       // Step 1: Select Es Teh Manis (Rp 6.000 -> gross Rp 14.000 < Rp 20.000)
       await tester.tap(find.text('+Tambah').first);
       await tester.pumpAndSettle();
+      expect(find.text('Detail Menu'), findsOneWidget);
+      expect(find.textContaining('Konfirmasi Pesanan'), findsNothing);
+      await tester.tap(find.byTooltip('Tambah ke keranjang'));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Less Sugar'));
       await tester.pumpAndSettle();
@@ -1083,6 +1087,10 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('+Tambah').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Detail Menu'), findsOneWidget);
+      expect(find.textContaining('Konfirmasi Pesanan'), findsNothing);
+      await tester.tap(find.byTooltip('Tambah ke keranjang'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Less Sugar'));
       await tester.pumpAndSettle();

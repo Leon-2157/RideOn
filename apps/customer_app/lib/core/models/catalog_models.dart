@@ -238,6 +238,10 @@ class PublicStore {
   final double ratingAvg;
   final List<PublicMenuItem> menus;
 
+  String get profileLogo => logoUrl.isNotEmpty
+      ? logoUrl
+      : (avatarUrl.isNotEmpty ? avatarUrl : bannerUrl);
+
   const PublicStore({
     required this.id,
     this.userId = '',

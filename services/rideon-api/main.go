@@ -152,6 +152,7 @@ func main() {
 	mux.HandleFunc("/v1/stores", srv.handleStores)
 	mux.HandleFunc("/v1/stores/", srv.handleStoreSubtree)
 	mux.HandleFunc("/v1/menus", srv.handlePublicMenus)
+	mux.HandleFunc("/v1/menus/reviews", srv.handleMenuReviews)
 	mux.HandleFunc("/v1/promotions", srv.handlePromotions)
 	mux.HandleFunc("/v1/promotions/", srv.handlePromotionByID)
 	mux.HandleFunc("/v1/favorites", srv.handleFavorites)

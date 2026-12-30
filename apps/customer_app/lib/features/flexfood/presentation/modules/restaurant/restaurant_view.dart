@@ -460,6 +460,7 @@ class _RestaurantViewState extends State<RestaurantView> {
                       : (_resolvedStoreId ?? ''),
                   'title': menu.name,
                   'desc': menu.description,
+                  'rating': menu.ratingAvg,
                   'price': _formatRupiah(menu.price),
                   'priceInt': menu.price,
                   'image': menu.photoUrl,

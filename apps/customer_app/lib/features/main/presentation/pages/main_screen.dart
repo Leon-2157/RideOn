@@ -226,6 +226,7 @@ class _MainScreenState extends State<MainScreen> {
                       'storeId': food.storeId,
                       'title': food.title,
                       'desc': food.description,
+                      'rating': food.rating,
                       'resto': food.storeName.isNotEmpty
                           ? food.storeName
                           : food.description,

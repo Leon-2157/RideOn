@@ -3083,10 +3083,11 @@ func (s *Server) getOrCreateWalletTx(ctx context.Context, tx *sql.Tx, ownerType,
 
 func (s *Server) handleOrderRating(w http.ResponseWriter, r *http.Request, orderID string) {
 	var body struct {
-		CustomerID  string `json:"customer_id"`
-		DriverScore *int   `json:"driver_score"`
-		StoreScore  *int   `json:"store_score"`
-		Comment     string `json:"comment"`
+		CustomerID   string `json:"customer_id"`
+		DriverScore  *int   `json:"driver_score"`
+		StoreScore   *int   `json:"store_score"`
+		PublicReview string `json:"public_food_review"`
+		Comment      string `json:"comment"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -3120,6 +3121,12 @@ func (s *Server) handleOrderRating(w http.ResponseWriter, r *http.Request, order
 		return
 	}
 
+	review := strings.TrimSpace(body.PublicReview)
+	if len([]rune(review)) > 300 || (review != "" && sScore == nil) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Ulasan makanan memerlukan rating restoran dan maksimal 300 karakter."})
+		return
+	}
+
 	ratingID := newUUIDv4()
 	var dVal, stVal any
 	if driverID.Valid {
@@ -3130,9 +3137,9 @@ func (s *Server) handleOrderRating(w http.ResponseWriter, r *http.Request, order
 	}
 
 	_, err = s.db.ExecContext(r.Context(), `
-		INSERT INTO ratings (id, order_id, customer_id, driver_id, store_id, driver_Score, store_score, comment)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`, ratingID, orderID, customerID, dVal, stVal, dScore, sScore, body.Comment)
+		INSERT INTO ratings (id, order_id, customer_id, driver_id, store_id, driver_Score, store_score, comment, public_food_review)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))
+	`, ratingID, orderID, customerID, dVal, stVal, dScore, sScore, body.Comment, review)
 	if err != nil {
 		var dbErr *mysql.MySQLError
 		if errors.As(err, &dbErr) && dbErr.Number == 1062 {

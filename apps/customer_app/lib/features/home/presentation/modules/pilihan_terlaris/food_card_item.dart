@@ -152,7 +152,7 @@ class FoodCardItem extends StatelessWidget {
                       const SizedBox(width: 3),
                       Expanded(
                         child: Text(
-                          item.description,
+                          item.storeName.isNotEmpty ? item.storeName : item.description,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.roboto(

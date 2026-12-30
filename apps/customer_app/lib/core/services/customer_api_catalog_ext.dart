@@ -116,6 +116,9 @@ extension CustomerApiCatalogExt on CustomerApiService {
     return store;
   }
 
+  Future<Map<String, dynamic>> getMenuReviews(String menuId) =>
+      _requestJson('GET', '/v1/menus/reviews?menu_id=${Uri.encodeQueryComponent(menuId)}');
+
   Future<List<PublicMenuItem>> getPublicMenus({
     String? query,
     String? category,
