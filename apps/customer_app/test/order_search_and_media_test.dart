@@ -82,6 +82,100 @@ void main() {
     expect(find.textContaining('Store '), findsNWidgets(2));
   });
 
+  testWidgets('Failed detail lookup cannot unlock a second rating', (
+    tester,
+  ) async {
+    final order = {
+      'id': 'food-2',
+      'service_type': 'FLEX_FOOD',
+      'status': 'DELIVERED',
+      'store_name': 'Warung',
+    };
+    var retry = false;
+    api.clientOverride = MockClient((req) async {
+      if (req.url.path.endsWith('/food-2') && !retry) {
+        return http.Response('{"error":"Unavailable"}', 503);
+      }
+      return http.Response(
+        jsonEncode({
+          'orders': [order],
+          'order': {
+            ...order,
+            'rating_store_score': 4,
+            'rating_driver_score': 3,
+          },
+        }),
+        200,
+      );
+    });
+    await tester.pumpWidget(const MaterialApp(home: AktivitasScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Warung'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kirim Rating'), findsNothing);
+    retry = true;
+    await tester.tap(find.text('Muat ulang rating'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rating Driver Diberikan'), findsOneWidget);
+    expect(find.text('Kirim Rating'), findsNothing);
+  });
+
+  for (final conflict in [false, true]) {
+    testWidgets(
+      'Rating stays locked on reopening history (conflict $conflict)',
+      (tester) async {
+        var posts = 0;
+        final order = {
+          'id': 'food-1',
+          'service_type': 'FLEX_FOOD',
+          'status': 'COMPLETED',
+          'store_name': 'Tanyoe Corner',
+        };
+        api.clientOverride = MockClient((req) async {
+          if (req.method == 'POST') {
+            expect(req.url.path, '/v1/orders/food-1/rating');
+            posts++;
+            return conflict
+                ? http.Response('{"error":"Sudah dinilai"}', 409)
+                : http.Response('{"saved":true}', 201);
+          }
+          return http.Response(
+            jsonEncode({
+              'orders': [order],
+              'order': {
+                ...order,
+                if (posts > 0) 'rating_driver_score': conflict ? 3 : 5,
+                if (posts > 0) 'rating_store_score': conflict ? 4 : 5,
+              },
+            }),
+            200,
+          );
+        });
+        await tester.pumpWidget(const MaterialApp(home: AktivitasScreen()));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Tanyoe Corner'));
+        await tester.pumpAndSettle();
+        final button = find.byKey(const ValueKey('btn_submit_activity_rating'));
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(posts, 1);
+        expect(button, findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Tanyoe Corner'));
+        await tester.pumpAndSettle();
+        expect(button, findsNothing);
+        expect(find.text('Rating Driver Diberikan'), findsOneWidget);
+        expect(find.text('Rating Makanan Diberikan'), findsOneWidget);
+        expect(
+          find.byIcon(Icons.star_rounded),
+          findsNWidgets(conflict ? 7 : 10),
+        );
+      },
+    );
+  }
+
   testWidgets('Back keeps searching until confirmed and accepted by server', (
     tester,
   ) async {

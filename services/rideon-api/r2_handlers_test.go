@@ -23,6 +23,7 @@ type stubQueryRule struct {
 }
 
 type stubSQLState struct {
+	execErr  error
 	mu       sync.Mutex
 	queries  []stubQueryRule
 	queried  []string
@@ -42,6 +43,9 @@ func (c *stubConn) ExecContext(_ context.Context, query string, args []driver.Na
 	c.state.mu.Lock()
 	defer c.state.mu.Unlock()
 	c.state.executed = append(c.state.executed, query)
+	if c.state.execErr != nil {
+		return nil, c.state.execErr
+	}
 	vals := make([]driver.Value, len(args))
 	for i, a := range args {
 		vals[i] = a.Value
