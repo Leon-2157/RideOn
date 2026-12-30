@@ -53,49 +53,89 @@ class ActivityDeliveryDetails extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Column(
-              children: [
-                Image.asset(
-                  _pickupAsset,
-                  width: 18,
-                  height: 18,
-                  color: const Color(0xFFEB5757),
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Icon(
-                    Icons.place_rounded,
-                    size: 18,
-                    color: Color(0xFFEB5757),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: SizedBox(
-                    height: 28,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: List.generate(
-                        4,
-                        (_) => Container(
-                          width: 2,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF94A3B8),
-                            borderRadius: BorderRadius.circular(1),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: 20,
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 18,
+                      child: Center(
+                        child: Image.asset(
+                          _pickupAsset,
+                          width: 18,
+                          height: 18,
+                          color: AppColors.primary,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const Icon(
+                            Icons.place_rounded,
+                            size: 18,
+                            color: AppColors.primary,
                           ),
                         ),
                       ),
                     ),
+                    const SizedBox(height: 4),
+                    Expanded(
+                      child: SizedBox(
+                        width: 2,
+                        child: CustomPaint(
+                          painter: _DashedVerticalLinePainter(
+                            color: AppColors.primary.withValues(alpha: 0.35),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        pickupLabel ?? 'Alamat restoran / jemput',
+                        style: GoogleFonts.roboto(
+                          fontSize: 11,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        restaurantAddress,
+                        style: GoogleFonts.roboto(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.dark,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const Icon(
+              ),
+            ],
+          ),
+        ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(
+              width: 20,
+              height: 18,
+              child: Center(
+                child: Icon(
                   Icons.radio_button_checked_rounded,
                   size: 18,
-                  color: Color(0xFFEB5757),
+                  color: AppColors.primary,
                 ),
-              ],
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -103,34 +143,19 @@ class ActivityDeliveryDetails extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    pickupLabel ?? 'Alamat restoran / jemput',
-                    style: GoogleFonts.roboto(
-                      fontSize: 11,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                  Text(
-                    restaurantAddress,
-                    style: GoogleFonts.roboto(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF17152B),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
                     '${dropoffLabel ?? 'Alamat pengiriman'}$distSuffix',
                     style: GoogleFonts.roboto(
                       fontSize: 11,
                       color: AppColors.textMuted,
                     ),
                   ),
+                  const SizedBox(height: 2),
                   Text(
                     destinationAddress,
                     style: GoogleFonts.roboto(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF17152B),
+                      color: AppColors.dark,
                     ),
                   ),
                 ],
@@ -140,5 +165,52 @@ class ActivityDeliveryDetails extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+class _DashedVerticalLinePainter extends CustomPainter {
+  static const double _dashHeight = 4.0;
+  static const double _dashGap = 3.0;
+
+  final Color color;
+
+  const _DashedVerticalLinePainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.height <= 0 || size.width <= 0) return;
+
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    const step = _dashHeight + _dashGap;
+    final count = ((size.height + _dashGap) / step).floor();
+
+    if (count <= 0) {
+      final rect = Rect.fromLTWH(0, 0, size.width, size.height);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(size.width / 2)),
+        paint,
+      );
+      return;
+    }
+
+    final totalDrawnHeight = count * _dashHeight + (count - 1) * _dashGap;
+    final startY = (size.height - totalDrawnHeight) / 2;
+
+    for (var i = 0; i < count; i++) {
+      final top = startY + i * step;
+      final rect = Rect.fromLTWH(0, top, size.width, _dashHeight);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(size.width / 2)),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedVerticalLinePainter oldDelegate) {
+    return oldDelegate.color != color;
   }
 }
