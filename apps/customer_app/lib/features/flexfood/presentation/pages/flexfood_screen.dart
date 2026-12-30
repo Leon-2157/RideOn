@@ -376,8 +376,15 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
           ..hideCurrentSnackBar()
           ..showSnackBar(
             SnackBar(
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 84),
               content: Text(
-                'Ditambahkan ke keranjang (${_cart.totalQty} item, ${_cart.storeCount}/3 toko).',
+                'Ditambahkan (${_cart.totalQty} item, ${_cart.storeCount}/3 toko)',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               duration: const Duration(seconds: 2),
               action: SnackBarAction(
@@ -411,8 +418,48 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
     );
   }
 
+  bool get _canSystemPop =>
+      _currentState == FlexFoodState.grid ||
+      (_currentState == FlexFoodState.restaurant &&
+          widget.initialState == FlexFoodState.restaurant);
+
+  void _handleSystemBack() {
+    switch (_currentState) {
+      case FlexFoodState.tracking:
+        setState(() => _currentState = FlexFoodState.checkout);
+        break;
+      case FlexFoodState.checkout:
+        setState(() {
+          _currentState = _previousState == FlexFoodState.checkout
+              ? FlexFoodState.grid
+              : _previousState;
+        });
+        break;
+      case FlexFoodState.restaurant:
+        if (widget.initialState == FlexFoodState.restaurant) {
+          Navigator.of(context).maybePop();
+        } else {
+          setState(() => _currentState = FlexFoodState.grid);
+        }
+        break;
+      case FlexFoodState.grid:
+        Navigator.of(context).maybePop();
+        break;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: _canSystemPop,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleSystemBack();
+      },
+      child: _buildCurrentView(context),
+    );
+  }
+
+  Widget _buildCurrentView(BuildContext context) {
     switch (_currentState) {
       case FlexFoodState.grid:
         return FoodGridView(

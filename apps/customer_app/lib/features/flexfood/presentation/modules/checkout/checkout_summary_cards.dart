@@ -58,13 +58,25 @@ class CheckoutAddressCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AdaptiveScrollText(
-                  'Diantar ke: $deliveryLabel ($deliveryAddress)',
-                  maxVisibleLines: 2,
+                Text(
+                  'Diantar ke: $deliveryLabel',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
-                    fontSize: 12,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                     color: const Color(0xFF17152B),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  deliveryAddress,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.roboto(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF4A4660),
                   ),
                 ),
                 const SizedBox(height: 2),

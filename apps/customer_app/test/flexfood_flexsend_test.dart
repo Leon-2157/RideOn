@@ -68,7 +68,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // 4. Checkout Screen
-      expect(find.text('Diantar ke: Rumah (Jl. Brawl No. 77)'), findsOneWidget);
+      expect(find.text('Diantar ke: Rumah'), findsOneWidget);
+      expect(find.text('Jl. Brawl No. 77'), findsOneWidget);
       expect(find.text('Tunai / Cash Langsung'), findsOneWidget);
       expect(find.text('QRIS (Non-Tunai)'), findsOneWidget);
       expect(find.text('Rincian Pembayaran'), findsOneWidget);

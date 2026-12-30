@@ -215,6 +215,12 @@ class _SimulatedMapViewState extends State<SimulatedMapView>
     } catch (_) {}
   }
 
+  EdgeInsets _routeFitPadding(BuildContext context) {
+    final h = MediaQuery.sizeOf(context).height;
+    final bottomPad = (h * 0.50).clamp(160.0, 420.0);
+    return EdgeInsets.fromLTRB(48, 120, 48, bottomPad);
+  }
+
   void _fitRouteBounds(List<latlong.LatLng> pts) {
     if (pts.length < 2) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -224,7 +230,7 @@ class _SimulatedMapViewState extends State<SimulatedMapView>
         _mapController.fitCamera(
           CameraFit.bounds(
             bounds: bounds,
-            padding: const EdgeInsets.fromLTRB(48, 110, 48, 280),
+            padding: _routeFitPadding(context),
           ),
         );
       } catch (_) {}
@@ -275,7 +281,7 @@ class _SimulatedMapViewState extends State<SimulatedMapView>
             _mapController.fitCamera(
               CameraFit.bounds(
                 bounds: bounds,
-                padding: const EdgeInsets.fromLTRB(48, 120, 48, 420),
+                padding: _routeFitPadding(context),
               ),
             );
           } else {
