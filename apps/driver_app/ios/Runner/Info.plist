@@ -33,7 +33,7 @@
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>RideOn Driver membutuhkan akses lokasi latar belakang agar tetap dapat memperbarui status pesanan saat aplikasi berjalan di latar belakang.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>RideOn Driver membutuhkan akses kamera untuk mengambil foto bukti nota, belanjaan, atau dokumen verifikasi.</string>
+	<string>RideOn Driver membutuhkan akses kamera untuk mengambil foto chat pesanan, bukti nota, belanjaan, atau dokumen verifikasi.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>RideOn Driver membutuhkan akses galeri untuk memilih foto bukti nota, belanjaan, atau dokumen verifikasi.</string>
 	<key>UIBackgroundModes</key>

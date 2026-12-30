@@ -4,12 +4,34 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:order_chat/order_chat.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/features/aktivitas/presentation/pages/aktivitas_screen.dart';
 import 'package:rideon/features/chat/presentation/pages/chat_screen.dart';
 import 'package:rideon/features/flexfood/presentation/modules/tracking/food_tracking_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _Camera extends Fake implements ImagePicker {
+  @override
+  Future<XFile?> pickImage({
+    required ImageSource source,
+    double? maxWidth,
+    double? maxHeight,
+    int? imageQuality,
+    CameraDevice preferredCameraDevice = CameraDevice.rear,
+    bool requestFullMetadata = true,
+  }) async {
+    expect(source, ImageSource.camera);
+    return XFile.fromData(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      ),
+      path: 'kamera.png',
+      name: 'kamera.png',
+    );
+  }
+}
 
 void main() {
   final api = CustomerApiService();
@@ -129,12 +151,53 @@ void main() {
     expect(find.byTooltip('Rekam pesan suara'), findsOneWidget);
     await tester.tap(find.byTooltip('Tambah lampiran'));
     await tester.pumpAndSettle();
-    for (final label in ['Foto', 'Video', 'Dokumen PDF']) {
+    for (final label in ['Kamera', 'Foto', 'Video', 'Dokumen PDF']) {
       expect(find.text(label), findsOneWidget);
     }
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Halo'), findsOneWidget);
+  });
+
+  testWidgets('Camera previews before sending and respects cancellation', (
+    tester,
+  ) async {
+    var uploads = 0;
+    final sent = <Map<String, dynamic>>[];
+    final chat = OrderChat(
+      'abc',
+      (path) => 'https://example.test$path',
+      () async => 'token',
+      client: MockClient((req) async {
+        uploads++;
+        expect(req.url.path, '/v1/orders/abc/messages');
+        expect(req.bodyBytes, containsAllInOrder(utf8.encode('kamera.png')));
+        return http.Response(
+          '{"message":{"id":"photo","message":"Lampiran: kamera.png"}}',
+          201,
+        );
+      }),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ChatTools(chat: chat, camera: _Camera(), onSent: sent.add),
+        ),
+      ),
+    );
+    for (final action in ['Batal', 'Kirim']) {
+      await tester.tap(find.byTooltip('Tambah lampiran'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kamera'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kirim foto?'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      expect(uploads, 0);
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+    expect(uploads, 1);
+    expect(sent.single['id'], 'photo');
   });
 
   test(

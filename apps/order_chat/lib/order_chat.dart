@@ -6,6 +6,8 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -95,10 +97,18 @@ void _notice(BuildContext context, Object error) {
   );
 }
 
+enum _Source { camera, image, video, pdf }
+
 class ChatTools extends StatefulWidget {
   final OrderChat chat;
   final ValueChanged<Map<String, dynamic>> onSent;
-  const ChatTools({super.key, required this.chat, required this.onSent});
+  final ImagePicker? camera;
+  const ChatTools({
+    super.key,
+    required this.chat,
+    required this.onSent,
+    this.camera,
+  });
   @override
   State<ChatTools> createState() => _ChatToolsState();
 }
@@ -133,51 +143,101 @@ class _ChatToolsState extends State<ChatTools> {
           seconds: result.$2,
         );
       } else {
-        final type = await showModalBottomSheet<FileType>(
+        final type = await showModalBottomSheet<_Source>(
           context: context,
           showDragHandle: true,
+          isScrollControlled: true,
           builder: (sheet) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final entry in const [
-                  (FileType.image, Icons.photo_outlined, 'Foto'),
-                  (FileType.video, Icons.videocam_outlined, 'Video'),
-                  (FileType.custom, Icons.description_outlined, 'Dokumen PDF'),
-                ])
-                  ListTile(
-                    leading: Icon(entry.$2, color: _purple),
-                    title: Text(entry.$3),
-                    onTap: () => Navigator.pop(sheet, entry.$1),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final entry in const [
+                    (_Source.camera, Icons.photo_camera_outlined, 'Kamera'),
+                    (_Source.image, Icons.photo_outlined, 'Foto'),
+                    (_Source.video, Icons.videocam_outlined, 'Video'),
+                    (_Source.pdf, Icons.description_outlined, 'Dokumen PDF'),
+                  ])
+                    ListTile(
+                      leading: Icon(entry.$2, color: _purple),
+                      title: Text(entry.$3),
+                      onTap: () => Navigator.pop(sheet, entry.$1),
+                    ),
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text('Maksimal 12 MB per file'),
                   ),
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text('Maksimal 12 MB per file'),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
-        if (type == null || !mounted) return;
-        final picked = await FilePicker.pickFile(
-          type: type,
-          allowedExtensions: type == FileType.custom ? ['pdf'] : null,
-        );
-        if (picked == null || !mounted) return;
-        if (!_formats.contains(picked.name.split('.').last.toLowerCase())) {
+        if (type == null || !mounted || chat.orderId != widget.chat.orderId)
+          return;
+        final String name;
+        final int size;
+        final Stream<List<int>> Function() open;
+        Uint8List? preview;
+        if (type == _Source.camera) {
+          final XFile? photo;
+          try {
+            photo = await (widget.camera ?? ImagePicker()).pickImage(
+              source: ImageSource.camera,
+              maxWidth: 2048,
+              maxHeight: 2048,
+              imageQuality: 85,
+              requestFullMetadata: false,
+            );
+          } on PlatformException catch (e) {
+            throw FormatException(
+              e.code == 'camera_access_denied' ||
+                      e.code == 'camera_access_restricted'
+                  ? 'Izinkan akses kamera di pengaturan aplikasi.'
+                  : 'Kamera tidak dapat dibuka. Coba lagi.',
+            );
+          }
+          if (photo == null || !mounted) return;
+          name = photo.name;
+          size = await photo.length();
+          if (size <= _limit) preview = await photo.readAsBytes();
+          open = photo.openRead;
+        } else {
+          final picked = await FilePicker.pickFile(
+            type: switch (type) {
+              _Source.image => FileType.image,
+              _Source.video => FileType.video,
+              _ => FileType.custom,
+            },
+            allowedExtensions: type == _Source.pdf ? ['pdf'] : null,
+          );
+          if (picked == null || !mounted) return;
+          name = picked.name;
+          size = await picked.length();
+          open = () => picked.readAsByteStream();
+        }
+        if (!mounted || chat.orderId != widget.chat.orderId) return;
+        if (!_formats.contains(name.split('.').last.toLowerCase())) {
           throw const FormatException(
             'Gunakan JPG, PNG, WebP, MP4, MOV, atau PDF.',
           );
         }
-        final size = await picked.length();
-        if (!mounted) return;
+
         if (size > _limit)
           throw const FormatException('Ukuran file maksimal 12 MB.');
+        final image = preview;
         final ok = await showDialog<bool>(
           context: context,
           builder: (dialog) => AlertDialog(
-            title: const Text('Kirim lampiran?'),
-            content: Text('${picked.name}\n${(size / 1024).ceil()} KB'),
+            title: Text(image == null ? 'Kirim lampiran?' : 'Kirim foto?'),
+            scrollable: true,
+            content: image != null
+                ? Image.memory(
+                    image,
+                    height: 240,
+                    cacheWidth: 720,
+                    fit: BoxFit.contain,
+                  )
+                : Text('${name}\n${(size / 1024).ceil()} KB'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialog, false),
@@ -190,9 +250,10 @@ class _ChatToolsState extends State<ChatTools> {
             ],
           ),
         );
-        if (ok != true || !mounted) return;
+        if (ok != true || !mounted || chat.orderId != widget.chat.orderId)
+          return;
         setState(() => uploading = true);
-        sent = await chat.send(picked.readAsByteStream(), size, picked.name);
+        sent = await chat.send(open(), size, name);
       }
       if (mounted && chat.orderId == widget.chat.orderId) widget.onSent(sent);
     } catch (e) {
