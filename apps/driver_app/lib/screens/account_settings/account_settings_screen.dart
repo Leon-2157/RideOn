@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
 import '../../services/driver_api_service.dart';
 import '../../services/driver_service.dart';
 import '../../services/theme_service.dart';
+import '../../widgets/driver_avatar_image.dart';
 import '../login_screen.dart';
 import 'edit_profile_screen.dart';
 import 'driver_verification_screen.dart';
@@ -25,6 +27,7 @@ class AccountSettingsScreen extends StatefulWidget {
   final DriverService? driverService;
   final String initialDriverName;
   final String initialPlateNumber;
+  final String? initialAvatarUrl;
   final VoidCallback? onLogout;
 
   const AccountSettingsScreen({
@@ -32,6 +35,7 @@ class AccountSettingsScreen extends StatefulWidget {
     this.driverService,
     this.initialDriverName = 'Mitra Driver',
     this.initialPlateNumber = '-',
+    this.initialAvatarUrl,
     this.onLogout,
   });
 
@@ -42,6 +46,7 @@ class AccountSettingsScreen extends StatefulWidget {
 class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   late String _driverName;
   late String _plateNumber;
+  String? _avatarUrl;
   late AppThemeMode _currentTheme;
 
   DriverService? _driverServiceInstance;
@@ -51,16 +56,73 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _driverName = widget.initialDriverName;
-    _plateNumber = widget.initialPlateNumber;
+    _syncFromCachedSession();
     _currentTheme = ThemeService().currentTheme;
     ThemeService().addListener(_onThemeChanged);
+    DriverApiService().profileRevision.addListener(_onProfileChanged);
+    unawaited(_refreshProfileFromServer());
   }
 
   @override
   void dispose() {
     ThemeService().removeListener(_onThemeChanged);
+    DriverApiService().profileRevision.removeListener(_onProfileChanged);
     super.dispose();
+  }
+
+  void _syncFromCachedSession() {
+    final api = DriverApiService();
+    final cachedName = api.cachedUserName;
+    if (api.hasSession && cachedName != null && cachedName.isNotEmpty) {
+      _driverName = cachedName;
+    } else if (widget.initialDriverName != 'Mitra Driver' &&
+        widget.initialDriverName.isNotEmpty) {
+      _driverName = widget.initialDriverName;
+    } else {
+      _driverName = (cachedName != null && cachedName.isNotEmpty)
+          ? cachedName
+          : widget.initialDriverName;
+    }
+
+    final cachedPlate = api.cachedVehiclePlate;
+    if (api.hasSession && cachedPlate != null && cachedPlate.isNotEmpty) {
+      _plateNumber = cachedPlate;
+    } else if (widget.initialPlateNumber != '-' &&
+        widget.initialPlateNumber.isNotEmpty) {
+      _plateNumber = widget.initialPlateNumber;
+    } else {
+      _plateNumber = (cachedPlate != null && cachedPlate.isNotEmpty)
+          ? cachedPlate
+          : widget.initialPlateNumber;
+    }
+
+    final cachedAvatar = api.cachedAvatarUrl;
+    if (api.hasSession && cachedAvatar != null && cachedAvatar.isNotEmpty) {
+      _avatarUrl = cachedAvatar;
+    } else {
+      _avatarUrl = (widget.initialAvatarUrl != null &&
+              widget.initialAvatarUrl!.isNotEmpty)
+          ? widget.initialAvatarUrl
+          : cachedAvatar;
+    }
+  }
+
+  void _onProfileChanged() {
+    if (!mounted) return;
+    setState(_syncFromCachedSession);
+  }
+
+  Future<void> _refreshProfileFromServer() async {
+    final api = DriverApiService();
+    if (!api.hasSession) return;
+    try {
+      await api.getMe();
+      if (mounted) {
+        setState(_syncFromCachedSession);
+      }
+    } catch (_) {
+      // Tetap gunakan cache lokal jika offline
+    }
   }
 
   void _onThemeChanged() {
@@ -249,9 +311,9 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                             ),
                           ),
                           child: ClipOval(
-                            child: Image.asset(
-                              'assets/images/driver_avatar.png',
-                              fit: BoxFit.cover,
+                            child: DriverAvatarImage(
+                              avatarUrl: _avatarUrl,
+                              size: 52,
                             ),
                           ),
                         ),
@@ -373,12 +435,18 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                               MaterialPageRoute(
                                 builder: (context) => EditProfileScreen(
                                   initialName: _driverName,
+                                  initialAvatarUrl: _avatarUrl,
                                 ),
                               ),
                             );
-                            if (result is String && mounted) {
+                            if (mounted) {
                               setState(() {
-                                _driverName = result;
+                                _syncFromCachedSession();
+                                if (!DriverApiService().hasSession &&
+                                    result is String &&
+                                    result.isNotEmpty) {
+                                  _driverName = result;
+                                }
                               });
                             }
                           },
@@ -533,7 +601,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     final iconBoxBg = isDark
         ? const Color(0xFF38315E)
         : AppColors.white.withValues(alpha: 0.45);
-    final iconColor = isDark ? const Color(0xFFC6BCFF) : AppColors.white;
+    final iconColor = isDark ? AppColors.secondary : AppColors.primary;
     final itemTitleColor = isDark ? AppColors.white : AppColors.dark;
     final itemSubColor =
         isDark ? const Color(0xFFA59ACF) : const Color(0xFF4B5563);

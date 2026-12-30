@@ -12,6 +12,7 @@ import '../../services/app_update_service.dart';
 import '../../services/driver_service.dart';
 import '../../services/driver_api_service.dart';
 import '../../services/location_service.dart';
+import '../../widgets/driver_avatar_image.dart';
 import '../../widgets/driver_live_map.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
@@ -517,6 +518,25 @@ class _RadarScreenState extends State<RadarScreen>
     }
     unawaited(_loadIncomeStatsFromApi());
     unawaited(_checkAndResumeActiveOrder());
+    DriverApiService().profileRevision.addListener(_onProfileUpdated);
+    unawaited(_syncDriverProfileFromApi());
+  }
+
+  void _onProfileUpdated() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _syncDriverProfileFromApi() async {
+    final api = DriverApiService();
+    if (!api.hasSession) return;
+    try {
+      await api.getMe();
+      if (mounted) setState(() {});
+    } catch (_) {
+      // Tetap gunakan cache lokal jika offline
+    }
   }
 
   Future<void> _checkAndResumeActiveOrder() async {
@@ -597,25 +617,31 @@ class _RadarScreenState extends State<RadarScreen>
   }
 
   String get _effectiveDriverName {
-    if (widget.driverName != 'Mitra Driver' && widget.driverName.isNotEmpty) {
-      return widget.driverName;
-    }
     final cached = DriverApiService().cachedUserName;
     if (DriverApiService().hasSession && cached != null && cached.isNotEmpty) {
       return cached;
+    }
+    if (widget.driverName != 'Mitra Driver' && widget.driverName.isNotEmpty) {
+      return widget.driverName;
     }
     return widget.driverName;
   }
 
   String get _effectivePlateNumber {
-    if (widget.plateNumber != '-' && widget.plateNumber.isNotEmpty) {
-      return widget.plateNumber;
-    }
     final cached = DriverApiService().cachedVehiclePlate;
     if (DriverApiService().hasSession && cached != null && cached.isNotEmpty) {
       return cached;
     }
+    if (widget.plateNumber != '-' && widget.plateNumber.isNotEmpty) {
+      return widget.plateNumber;
+    }
     return widget.plateNumber;
+  }
+
+  String? get _effectiveAvatarUrl {
+    final cached = DriverApiService().cachedAvatarUrl;
+    if (cached != null && cached.isNotEmpty) return cached;
+    return null;
   }
 
   String? get _effectiveDriverId {
@@ -627,6 +653,7 @@ class _RadarScreenState extends State<RadarScreen>
 
   @override
   void dispose() {
+    DriverApiService().profileRevision.removeListener(_onProfileUpdated);
     _pulseController.dispose();
     _countdownTimer?.cancel();
     _autoOrderTimer?.cancel();
@@ -1373,12 +1400,19 @@ class _RadarScreenState extends State<RadarScreen>
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () {
-                Navigator.of(context).push(
+              onTap: () async {
+                await Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (context) => const AccountSettingsScreen(),
+                    builder: (context) => AccountSettingsScreen(
+                      initialDriverName: _effectiveDriverName,
+                      initialPlateNumber: _effectivePlateNumber,
+                      initialAvatarUrl: _effectiveAvatarUrl,
+                    ),
                   ),
                 );
+                if (mounted) {
+                  setState(() {});
+                }
               },
               borderRadius: BorderRadius.circular(30),
               child: Container(
@@ -1402,23 +1436,9 @@ class _RadarScreenState extends State<RadarScreen>
                     // Avatar Driver
                     ClipRRect(
                       borderRadius: BorderRadius.circular(20),
-                      child: Image.asset(
-                        'assets/images/driver_avatar.png',
-                        width: 40,
-                        height: 40,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Container(
-                            width: 40,
-                            height: 40,
-                            color: const Color(0xFF6B48FC),
-                            child: const Icon(
-                              Icons.person,
-                              color: Colors.white,
-                              size: 24,
-                            ),
-                          );
-                        },
+                      child: DriverAvatarImage(
+                        avatarUrl: _effectiveAvatarUrl,
+                        size: 40,
                       ),
                     ),
                     const SizedBox(width: 8),

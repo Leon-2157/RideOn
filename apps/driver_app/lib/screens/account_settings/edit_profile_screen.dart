@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
 import '../../services/driver_api_service.dart';
 import '../../services/image_picker_service.dart';
+import '../../widgets/driver_avatar_image.dart';
 
 /// [EditProfileScreen]
 /// Implementasi Layar Ubah Profil sesuai spesifikasi Figma:
@@ -13,6 +14,7 @@ import '../../services/image_picker_service.dart';
 class EditProfileScreen extends StatefulWidget {
   final String initialName;
   final String? initialPhotoAsset;
+  final String? initialAvatarUrl;
   final ValueChanged<String>? onNameSaved;
   final ImagePickerService? imagePickerService;
 
@@ -20,6 +22,7 @@ class EditProfileScreen extends StatefulWidget {
     super.key,
     this.initialName = '',
     this.initialPhotoAsset = 'assets/images/driver_avatar.png',
+    this.initialAvatarUrl,
     this.onNameSaved,
     this.imagePickerService,
   });
@@ -31,16 +34,27 @@ class EditProfileScreen extends StatefulWidget {
 class _EditProfileScreenState extends State<EditProfileScreen> {
   late TextEditingController _nameController;
   late String _photoAsset;
+  String? _avatarUrl;
   Uint8List? _photoBytes;
   String? _pickedFilePath;
+  String? _pickedFileName;
   bool _isSaving = false;
   late final ImagePickerService _pickerService;
 
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: widget.initialName);
+    final api = DriverApiService();
+    final cachedName = api.cachedUserName;
+    final resolvedInitialName = widget.initialName.isNotEmpty
+        ? widget.initialName
+        : (cachedName ?? '');
+    _nameController = TextEditingController(text: resolvedInitialName);
     _photoAsset = widget.initialPhotoAsset ?? 'assets/images/driver_avatar.png';
+    _avatarUrl = (widget.initialAvatarUrl != null &&
+            widget.initialAvatarUrl!.isNotEmpty)
+        ? widget.initialAvatarUrl
+        : api.cachedAvatarUrl;
     _pickerService = widget.imagePickerService ?? ImagePickerService();
   }
 
@@ -57,19 +71,28 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           : await _pickerService.pickImageFromGallery();
       if (file == null) return;
       final bytes = await _pickerService.readBytes(file);
-      if (mounted && bytes != null) {
-        setState(() {
-          _photoBytes = bytes;
-          _pickedFilePath = file.path;
-        });
+      if (!mounted) return;
+      if (bytes == null || bytes.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Foto profil berhasil dipilih!'),
-            backgroundColor: AppColors.primary,
-            duration: Duration(seconds: 1),
+            content: Text('Gagal membaca file foto yang dipilih.'),
+            backgroundColor: Colors.red,
           ),
         );
+        return;
       }
+      setState(() {
+        _photoBytes = bytes;
+        _pickedFilePath = file.path;
+        _pickedFileName = file.name;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Foto profil berhasil dipilih!'),
+          backgroundColor: AppColors.primary,
+          duration: Duration(seconds: 1),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -250,20 +273,42 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Future<void> _saveChanges() async {
     if (_isSaving) return;
     final newName = _nameController.text.trim();
-    if (newName.isEmpty) return;
+    if (newName.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nama lengkap tidak boleh kosong'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
 
     setState(() => _isSaving = true);
     try {
       final api = DriverApiService();
-      if (api.hasSession) {
+      final hasSession = api.hasSession ||
+          (widget.onNameSaved == null && await api.hasSavedSession());
+      if (hasSession) {
         String? uploadedUrl;
-        if (_pickedFilePath != null && _pickedFilePath!.isNotEmpty) {
+        final hasNewPhoto = _photoBytes != null ||
+            (_pickedFilePath != null && _pickedFilePath!.isNotEmpty);
+        if (hasNewPhoto) {
           uploadedUrl = await api.uploadDocument(
-            _pickedFilePath!,
+            _pickedFilePath ?? '',
             category: 'driver_profile',
+            bytes: _photoBytes,
+            filename: _pickedFileName,
           );
         }
-        await api.updateProfile(name: newName, avatarUrl: uploadedUrl);
+        final updatedUser = await api.updateProfile(
+          name: newName,
+          avatarUrl: uploadedUrl,
+        );
+        _avatarUrl = updatedUser.avatarUrl;
+      } else if (widget.onNameSaved == null) {
+        throw ApiException(
+          'Sesi login tidak aktif. Silakan masuk kembali untuk menyimpan perubahan.',
+        );
       }
 
       if (!mounted) return;
@@ -275,12 +320,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           duration: Duration(seconds: 2),
         ),
       );
-      Navigator.of(context).pop(newName);
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(newName);
+      }
     } catch (e) {
       if (!mounted) return;
+      final errorText = e is ApiException ? e.message : e.toString();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Gagal menyimpan profil: $e'),
+          content: Text('Gagal menyimpan profil: $errorText'),
           backgroundColor: Colors.red,
         ),
       );
@@ -385,15 +433,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               ],
                             ),
                             child: ClipOval(
-                              child: _photoBytes != null
-                                  ? Image.memory(
-                                      _photoBytes!,
-                                      fit: BoxFit.cover,
-                                    )
-                                  : Image.asset(
-                                      _photoAsset,
-                                      fit: BoxFit.cover,
-                                    ),
+                              child: DriverAvatarImage(
+                                memoryBytes: _photoBytes,
+                                avatarUrl: _avatarUrl,
+                                fallbackAsset: _photoAsset,
+                                size: 104,
+                              ),
                             ),
                           ),
                           Positioned(
@@ -475,21 +520,30 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             borderRadius: BorderRadius.circular(14),
                           ),
                         ),
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.save_outlined, size: 20),
-                            SizedBox(width: 8),
-                            Text(
-                              'SIMPAN PERUBAHAN',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.6,
+                        child: _isSaving
+                            ? const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: AppColors.white,
+                                ),
+                              )
+                            : const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.save_outlined, size: 20),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'SIMPAN PERUBAHAN',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.6,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                          ],
-                        ),
                       ),
                     ),
                   ],

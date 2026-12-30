@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -332,6 +333,114 @@ void main() {
       expect(qris.payableAmount, 50421);
       expect(reply, 'Siap membantu!');
       expect(paths, ['/v1/withdrawals', '/pay/qris/generate', '/ai/chat']);
+    });
+
+    test('uploadDocument and updateProfile persist name and avatar_url across cold restart', () async {
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/auth/login') {
+          return http.Response(
+            jsonEncode({
+              'token': 'jwt-profile-test',
+              'user': {
+                'id': 'usr-1',
+                'name': 'Nama Lama',
+                'email': 'driver@rideon.my.id',
+                'phone': '62852',
+                'role': 'DRIVER',
+                'status': 'ACTIVE',
+                'avatar_url': '',
+                'driver': {
+                  'id': 'drv-1',
+                  'vehicle_type': 'MOTOR',
+                  'vehicle_brand': 'Vario',
+                  'vehicle_plate': 'BL 1111 AA',
+                  'rating_avg': 5.0,
+                  'total_trips': 1,
+                  'is_online': false,
+                  'wallet_balance': 0,
+                  'cash_float_amount': 0,
+                },
+              },
+            }),
+            200,
+          );
+        }
+        if (req.url.path == '/v1/upload') {
+          expect(req.method, 'POST');
+          expect(req.headers['Authorization'], 'Bearer jwt-profile-test');
+          return http.Response(
+            jsonEncode({
+              'url': '/uploads/driver_profile/1735000000-abcd1234.jpg',
+              'full_url': 'http://127.0.0.1:8088/uploads/driver_profile/1735000000-abcd1234.jpg',
+            }),
+            201,
+          );
+        }
+        if (req.url.path == '/v1/auth/me' && req.method == 'PATCH') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          expect(body['name'], 'Nama Baru');
+          expect(body['avatar_url'], '/uploads/driver_profile/1735000000-abcd1234.jpg');
+          return http.Response(
+            jsonEncode({
+              'user': {
+                'id': 'usr-1',
+                'name': 'Nama Baru',
+                'email': 'driver@rideon.my.id',
+                'phone': '62852',
+                'role': 'DRIVER',
+                'status': 'ACTIVE',
+                'avatar_url': '/uploads/driver_profile/1735000000-abcd1234.jpg',
+                'driver': {
+                  'id': 'drv-1',
+                  'vehicle_type': 'MOTOR',
+                  'vehicle_brand': 'Vario',
+                  'vehicle_plate': 'BL 1111 AA',
+                  'rating_avg': 5.0,
+                  'total_trips': 1,
+                  'is_online': false,
+                  'wallet_balance': 0,
+                  'cash_float_amount': 0,
+                },
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final api = DriverApiService();
+      api.resetForTest(client: mock);
+
+      await api.login('driver@rideon.my.id', 'secret');
+      final uploadedUrl = await api.uploadDocument(
+        'photo.jpg',
+        category: 'driver_profile',
+        bytes: Uint8List.fromList([1, 2, 3, 4]),
+        filename: 'avatar.jpg',
+      );
+      expect(uploadedUrl, '/uploads/driver_profile/1735000000-abcd1234.jpg');
+
+      final updated = await api.updateProfile(
+        name: 'Nama Baru',
+        avatarUrl: uploadedUrl,
+      );
+      expect(updated.name, 'Nama Baru');
+      expect(updated.avatarUrl, '/uploads/driver_profile/1735000000-abcd1234.jpg');
+      expect(api.cachedUserName, 'Nama Baru');
+      expect(api.cachedAvatarUrl, '/uploads/driver_profile/1735000000-abcd1234.jpg');
+
+      // Simulasikan cold restart (memory direset, lalu restoreSession dari SharedPreferences)
+      api.resetForTest();
+      expect(api.cachedUserName, isNull);
+      expect(api.cachedAvatarUrl, isNull);
+
+      await api.restoreSession();
+      expect(api.hasSession, isTrue);
+      expect(api.cachedUserName, 'Nama Baru');
+      expect(api.cachedAvatarUrl, '/uploads/driver_profile/1735000000-abcd1234.jpg');
+      expect(await api.getSavedDriverName(), 'Nama Baru');
+      expect(await api.getSavedAvatarUrl(), '/uploads/driver_profile/1735000000-abcd1234.jpg');
     });
   });
 }
