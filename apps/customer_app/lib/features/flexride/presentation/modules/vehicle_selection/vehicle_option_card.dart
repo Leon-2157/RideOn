@@ -38,10 +38,8 @@ class VehicleOptionCard extends StatelessWidget {
           children: [
             Container(
               padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? const Color(0xFF6B48FC)
-                    : const Color(0xFF17152B),
+              decoration: const BoxDecoration(
+                color: Color(0xFF6B48FC),
                 shape: BoxShape.circle,
               ),
               child: Icon(icon, color: Colors.white, size: 18),

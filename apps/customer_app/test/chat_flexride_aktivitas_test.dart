@@ -80,6 +80,25 @@ void main() {
 
     expect(find.text('Flex Motor'), findsOneWidget);
     expect(find.text('Flex Mobil'), findsOneWidget);
+
+    void expectPurpleIcons() {
+      for (final icon in [Icons.two_wheeler_rounded, Icons.directions_car_rounded]) {
+        final circle = find.ancestor(
+          of: find.byIcon(icon),
+          matching: find.byWidgetPredicate((widget) =>
+              widget is Container &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).shape == BoxShape.circle),
+        );
+        final decoration = tester.widget<Container>(circle).decoration as BoxDecoration;
+        expect(decoration.color, const Color(0xFF6B48FC));
+      }
+    }
+
+    expectPurpleIcons();
+    await tester.tap(find.text('Flex Mobil'));
+    await tester.pumpAndSettle();
+    expectPurpleIcons();
   });
 
   testWidgets('MainScreen switches to Aktivitas and Chat tabs', (WidgetTester tester) async {
