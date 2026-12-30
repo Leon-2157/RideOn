@@ -448,16 +448,23 @@ class AttachmentBubble extends StatefulWidget {
   final OrderChat chat;
   final String messageId, text;
   final Color color;
+  final Widget? footer;
   const AttachmentBubble({
     super.key,
     required this.chat,
     required this.messageId,
     required this.text,
     required this.color,
+    this.footer,
   });
 
   static bool matches(String text) =>
       text.startsWith('Lampiran: ') || text.startsWith('Pesan suara: ');
+  static bool isPhoto(String text) {
+    if (!text.startsWith('Lampiran: ')) return false;
+    final ext = text.split('.').last.toLowerCase();
+    return const ['jpg', 'jpeg', 'webp', 'png'].contains(ext);
+  }
   @override
   State<AttachmentBubble> createState() => _AttachmentBubbleState();
 }
@@ -467,11 +474,56 @@ class _AttachmentBubbleState extends State<AttachmentBubble> {
   AudioPlayer? player;
   File? file;
   bool busy = false;
+  bool loadingThumb = false;
+  bool thumbFailed = false;
   bool playing = false;
   bool paused = false;
   bool get voice => widget.text.startsWith('Pesan suara: ');
   String get ext => voice ? 'm4a' : widget.text.split('.').last.toLowerCase();
   bool get photo => const ['jpg', 'jpeg', 'webp', 'png'].contains(ext);
+
+  @override
+  void initState() {
+    super.initState();
+    if (photo) {
+      unawaited(_loadPhotoPreview());
+    }
+  }
+
+  Future<void> _loadPhotoPreview() async {
+    if (loadingThumb) return;
+    setState(() {
+      loadingThumb = true;
+      thumbFailed = false;
+    });
+    try {
+      final cached = await _tryCachedFile();
+      final resolved = cached ?? await widget.chat.download(widget.messageId, ext);
+      if (!mounted) return;
+      setState(() {
+        file = resolved;
+        loadingThumb = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        thumbFailed = true;
+        loadingThumb = false;
+      });
+    }
+  }
+
+  Future<File?> _tryCachedFile() async {
+    if (!_formats.contains(ext) || !RegExp(r'^[a-f0-9-]{36}$').hasMatch(widget.messageId)) {
+      return null;
+    }
+    try {
+      final dir = await getTemporaryDirectory();
+      final f = File('${dir.path}/${widget.messageId}.$ext');
+      if (await f.exists() && await f.length() > 0) return f;
+    } catch (_) {}
+    return null;
+  }
 
   Future<void> _open() async {
     if (busy) return;
@@ -554,10 +606,116 @@ class _AttachmentBubbleState extends State<AttachmentBubble> {
 
   @override
   Widget build(BuildContext context) {
+    if (photo) {
+      return InkWell(
+        onTap: busy
+            ? null
+            : (file != null ? _open : _loadPhotoPreview),
+        borderRadius: BorderRadius.circular(12),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: file != null
+              ? ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: 235,
+                    minWidth: 140,
+                    maxHeight: 280,
+                  ),
+                  child: Stack(
+                    fit: StackFit.passthrough,
+                    children: [
+                      Image.file(
+                        file!,
+                        cacheWidth: 720,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(
+                          width: 190,
+                          height: 110,
+                          color: widget.color.withValues(alpha: 0.14),
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.broken_image_outlined, color: widget.color),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Foto tidak dapat ditampilkan',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: widget.color,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (widget.footer != null)
+                        Positioned(
+                          right: 6,
+                          bottom: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.48),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: widget.footer!,
+                          ),
+                        ),
+                    ],
+                  ),
+                )
+              : Container(
+                  width: 200,
+                  height: 130,
+                  color: widget.color.withValues(alpha: 0.14),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.all(12),
+                  child: loadingThumb
+                      ? SizedBox.square(
+                          dimension: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: widget.color,
+                          ),
+                        )
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              thumbFailed
+                                  ? Icons.refresh_rounded
+                                  : Icons.photo_outlined,
+                              size: 28,
+                              color: widget.color,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              thumbFailed
+                                  ? 'Gagal memuat foto. Ketuk untuk coba lagi.'
+                                  : 'Memuat foto…',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: widget.color,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+        ),
+      );
+    }
+
     final icon = voice
         ? (playing ? Icons.pause_circle : Icons.play_circle)
-        : photo
-        ? Icons.photo
         : ext == 'pdf'
         ? Icons.picture_as_pdf
         : Icons.movie;
