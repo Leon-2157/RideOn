@@ -228,7 +228,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verifikasi Layar Pengantaran (pengataran.png)
-      expect(find.text('Lokasi pengataran'), findsOneWidget);
+      expect(find.text('Lokasi pengantaran'), findsOneWidget);
       expect(find.text('Jl. Dumai, ARUN No. 101 (Fikri)'), findsOneWidget);
       expect(
         find.text(
