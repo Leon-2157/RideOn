@@ -296,6 +296,136 @@ func (s *Server) handleAdminOrders(w http.ResponseWriter, r *http.Request) {
 	s.handleListOrders(w, r)
 }
 
+func (s *Server) handleAdminCleanupStaleOrders(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})
+		return
+	}
+	claims, err := s.extractClaims(r)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return
+	}
+	var body struct {
+		OlderThanMinutes int      `json:"older_than_minutes"`
+		OrderCodes       []string `json:"order_codes"`
+		OrderIDs         []string `json:"order_ids"`
+		Reason           string   `json:"reason"`
+		IncludeWaiting   bool     `json:"include_waiting_store_confirm"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.OlderThanMinutes <= 0 {
+		body.OlderThanMinutes = s.getOrderSearchTimeoutMinutes(r.Context())
+	}
+	reason := strings.TrimSpace(body.Reason)
+	if reason == "" {
+		reason = "Pesanan terbengkalai dibersihkan oleh Admin (tidak ada kurir yang mengambil)"
+	}
+
+	type targetOrder struct {
+		id   string
+		code string
+	}
+	var targets []targetOrder
+
+	if len(body.OrderCodes) > 0 || len(body.OrderIDs) > 0 {
+		var conds []string
+		var args []any
+		for _, code := range body.OrderCodes {
+			c := strings.TrimSpace(code)
+			if c != "" {
+				conds = append(conds, "o.order_code = ?")
+				args = append(args, c)
+			}
+		}
+		for _, id := range body.OrderIDs {
+			oid := strings.TrimSpace(id)
+			if oid != "" {
+				conds = append(conds, "o.id = ?")
+				args = append(args, oid)
+			}
+		}
+		if len(conds) > 0 {
+			rows, qErr := s.db.QueryContext(r.Context(), `
+				SELECT o.id, o.order_code FROM orders o
+				WHERE o.status IN ('CREATED', 'WAITING_STORE_CONFIRM', 'STORE_PREPARING', 'SEARCHING_DRIVER')
+				  AND o.driver_id IS NULL
+				  AND (`+strings.Join(conds, " OR ")+`)
+			`, args...)
+			if qErr != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": qErr.Error()})
+				return
+			}
+			for rows.Next() {
+				var t targetOrder
+				if rows.Scan(&t.id, &t.code) == nil {
+					targets = append(targets, t)
+				}
+			}
+			rows.Close()
+		}
+	} else {
+		statuses := "'SEARCHING_DRIVER'"
+		if body.IncludeWaiting {
+			statuses = "'CREATED', 'WAITING_STORE_CONFIRM', 'STORE_PREPARING', 'SEARCHING_DRIVER'"
+		}
+		rows, qErr := s.db.QueryContext(r.Context(), `
+			SELECT o.id, o.order_code
+			FROM orders o
+			WHERE o.status IN (`+statuses+`)
+			  AND o.driver_id IS NULL
+			  AND COALESCE(o.searching_started_at, o.created_at) < DATE_SUB(NOW(), INTERVAL ? MINUTE)
+			ORDER BY o.created_at ASC
+			LIMIT 200
+		`, body.OlderThanMinutes)
+		if qErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": qErr.Error()})
+			return
+		}
+		for rows.Next() {
+			var t targetOrder
+			if rows.Scan(&t.id, &t.code) == nil {
+				targets = append(targets, t)
+			}
+		}
+		rows.Close()
+	}
+
+	cleaned := []map[string]any{}
+	failed := []map[string]any{}
+	for _, t := range targets {
+		res, _, cErr := s.cancelAndRefundOrderTx(
+			r.Context(),
+			t.id,
+			reason,
+			claims.UserID,
+			claims.Role,
+			claims.Name,
+			[]string{"CREATED", "WAITING_STORE_CONFIRM", "STORE_PREPARING", "SEARCHING_DRIVER"},
+		)
+		if cErr != nil {
+			failed = append(failed, map[string]any{"id": t.id, "order_code": t.code, "error": cErr.Error()})
+			continue
+		}
+		if res != nil {
+			cleaned = append(cleaned, map[string]any{
+				"id":             res.OrderID,
+				"order_code":     res.OrderCode,
+				"payment_status": res.PaymentStatus,
+				"refunded":       res.Refunded,
+				"refund_amount":  res.RefundAmount,
+			})
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":            true,
+		"cleaned_count": len(cleaned),
+		"cleaned":       cleaned,
+		"failed":        failed,
+	})
+}
+
 func (s *Server) handleAdminDrivers(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "Method not allowed"})

@@ -182,6 +182,7 @@ func main() {
 	mux.HandleFunc("/v1/admin/registrations", srv.requireAdmin(srv.handleAdminRegistrations))
 	mux.HandleFunc("/v1/admin/registrations/", srv.requireAdmin(srv.handleAdminRegistrationAction))
 	mux.HandleFunc("/v1/admin/orders", srv.requireAdmin(srv.handleAdminOrders))
+	mux.HandleFunc("/v1/admin/orders/cleanup-stale", srv.requireAdmin(srv.handleAdminCleanupStaleOrders))
 	mux.HandleFunc("/v1/admin/drivers", srv.requireAdmin(srv.handleAdminDrivers))
 	mux.HandleFunc("/v1/admin/drivers/", srv.requireAdmin(srv.handleAdminDriverAction))
 	mux.HandleFunc("/v1/admin/stores", srv.requireAdmin(srv.handleAdminStores))
@@ -196,6 +197,8 @@ func main() {
 	mux.HandleFunc("/v1/admin/support-tickets/", srv.requireAdmin(srv.handleAdminSupportTicketReply))
 	mux.HandleFunc("/v1/admin/tourism", srv.requireAdmin(srv.handleAdminTourism))
 	mux.HandleFunc("/v1/admin/tourism/", srv.requireAdmin(srv.handleAdminTourismByID))
+
+	srv.startOrderDispatchWorker()
 
 	log.Printf("[RIDEON-API] listening on 0.0.0.0:%s", port)
 	if err := http.ListenAndServe("0.0.0.0:"+port, corsMiddleware(mux)); err != nil {

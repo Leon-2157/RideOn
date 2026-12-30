@@ -746,6 +746,33 @@ class TokoApiService {
     _decodeOrThrow(res);
   }
 
+  /// Triggers an immediate re-broadcast of a SEARCHING_DRIVER order to nearby drivers.
+  Future<Map<String, dynamic>> rebroadcastOrder(String orderId) async {
+    final res = await _requestWithFallback(
+      (base, headers) => _client.post(
+        Uri.parse('$base/v1/orders/$orderId/rebroadcast'),
+        headers: headers,
+        body: jsonEncode({}),
+      ),
+    );
+    return _decodeOrThrow(res);
+  }
+
+  /// Safely cancels an order still waiting for confirmation or courier pickup (with QRIS refund).
+  Future<Map<String, dynamic>> cancelOrder(
+    String orderId, {
+    String reason = 'Pesanan dibatalkan oleh toko karena belum ada kurir',
+  }) async {
+    final res = await _requestWithFallback(
+      (base, headers) => _client.post(
+        Uri.parse('$base/v1/orders/$orderId/store-cancel'),
+        headers: headers,
+        body: jsonEncode({'reason': reason}),
+      ),
+    );
+    return _decodeOrThrow(res);
+  }
+
   /// Triggers an incoming call ring/end push notification to the order's driver.
   Future<Map<String, dynamic>> sendCallRing(
     String orderId, {

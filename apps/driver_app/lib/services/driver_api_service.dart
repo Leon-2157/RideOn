@@ -262,6 +262,15 @@ class DriverApiService {
     }
   }
 
+  Future<void> clearRejectedOrders() async {
+    if (_rejectedOrderIds.isEmpty) return;
+    _rejectedOrderIds = [];
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kRejectedOrderIds);
+    } catch (_) {}
+  }
+
   Future<void> logout() async {
     _evictImageFromCache(_avatarUrl);
     _token = null;
@@ -719,12 +728,37 @@ class DriverApiService {
         .toList();
   }
 
-  Future<List<OrderModel>> getAvailableOrders({String? vehicleType}) {
-    return getOrders(
-      status: 'SEARCHING_DRIVER',
-      available: true,
-      vehicleType: vehicleType,
+  Future<({
+    List<OrderModel> orders,
+    bool hasActiveOrder,
+    String? activeOrderId,
+    bool isVerified,
+  })> getAvailableOrdersDetailed({String? vehicleType}) async {
+    final params = <String, String>{
+      'status': 'SEARCHING_DRIVER',
+      'available': 'true',
+    };
+    if (vehicleType != null && vehicleType.isNotEmpty) {
+      params['vehicle_type'] = vehicleType;
+    }
+    final query = Uri(queryParameters: params).query;
+    final data = await _requestJson('GET', '/v1/orders?$query');
+    final raw = data['orders'] as List? ?? [];
+    final orders = raw
+        .whereType<Map<String, dynamic>>()
+        .map(OrderModel.fromJson)
+        .toList();
+    return (
+      orders: orders,
+      hasActiveOrder: data['has_active_order'] == true,
+      activeOrderId: data['active_order_id']?.toString(),
+      isVerified: data['is_verified'] != false,
     );
+  }
+
+  Future<List<OrderModel>> getAvailableOrders({String? vehicleType}) async {
+    final res = await getAvailableOrdersDetailed(vehicleType: vehicleType);
+    return res.orders;
   }
 
   Future<List<OrderModel>> getDriverHistoryOrders(

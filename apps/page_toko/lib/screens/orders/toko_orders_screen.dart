@@ -139,12 +139,15 @@ class _TokoOrdersScreenState extends State<TokoOrdersScreen> {
                             ],
                           ),
                         )
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(20, 6, 20, 100),
-                          itemCount: activeList.length,
-                          itemBuilder: (context, index) {
-                            return _buildOrderItem(order: activeList[index]);
-                          },
+                      : RefreshIndicator(
+                          onRefresh: _fetchOrders,
+                          child: ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(20, 6, 20, 100),
+                            itemCount: activeList.length,
+                            itemBuilder: (context, index) {
+                              return _buildOrderItem(order: activeList[index]);
+                            },
+                          ),
                         ),
                 ),
               ],
@@ -334,6 +337,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   int _selectedMinutes = 35;
   Timer? _countdownTimer;
   int _remainingSeconds = 271;
+  bool _isActionLoading = false;
 
   @override
   void initState() {
@@ -456,10 +460,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   Widget _buildTimerBanner() {
-    final tab = widget.order['tab'] as String? ?? 'diproses';
-    final status = widget.order['status'] as String? ?? 'Diproses';
-    final statusBg = (widget.order['statusBg'] as Color?) ?? AppColors.primarySoft;
-    final statusColor = (widget.order['statusColor'] as Color?) ?? AppColors.primary;
+    final liveOrder = _currentOrder;
+    final tab = liveOrder['tab'] as String? ?? 'diproses';
+    final status = liveOrder['status'] as String? ?? 'Diproses';
+    final rawStatus = (liveOrder['rawStatus'] as String? ?? '').toUpperCase();
+    final hasDriver = (liveOrder['driverName'] as String? ?? '').trim().isNotEmpty;
+    final isSearchingCourier =
+        tab == 'diproses' && rawStatus == 'SEARCHING_DRIVER' && !hasDriver;
+    final statusBg = (liveOrder['statusBg'] as Color?) ?? AppColors.primarySoft;
+    final statusColor = (liveOrder['statusColor'] as Color?) ?? AppColors.primary;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -506,7 +515,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   Text(
                     tab == 'baru'
                         ? 'Batas Konfirmasi'
-                        : (tab == 'diproses' ? 'Status Masak' : 'Status Akhir'),
+                        : (isSearchingCourier
+                            ? 'Mencari Kurir'
+                            : (tab == 'diproses' ? 'Status Masak' : 'Status Akhir')),
                     style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   ),
                 ],
@@ -524,7 +535,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     Text(
                       tab == 'baru'
                           ? 'Pesanan Masuk'
-                          : (tab == 'diproses' ? 'Pesanan Diproses' : status),
+                          : (isSearchingCourier
+                              ? 'Pesanan Siap — Sedang Mencari Kurir Terdekat'
+                              : (tab == 'diproses' ? 'Pesanan Diproses' : status)),
                       style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
@@ -533,7 +546,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      widget.order['driverStatus'] as String? ?? 'Status terkini pesanan',
+                      liveOrder['driverStatus'] as String? ?? 'Status terkini pesanan',
                       style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],
@@ -1034,9 +1047,151 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     );
   }
 
+  Future<void> _refreshStoreOrdersList() async {
+    final api = TokoApiService();
+    final storeId = TokoState.storeId;
+    if (!api.hasSession || storeId == null || storeId.isEmpty) return;
+    try {
+      final list = await api.getStoreOrders(storeId);
+      if (mounted) {
+        TokoState.orders.value = list.map((o) => o.toScreenMap()).toList();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handleRebroadcastCourier(String orderId, String? apiId) async {
+    if (_isActionLoading) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final api = TokoApiService();
+    setState(() => _isActionLoading = true);
+    try {
+      if (api.hasSession && apiId != null && apiId.isNotEmpty) {
+        final res = await api.rebroadcastOrder(apiId);
+        await _refreshStoreOrdersList();
+        if (!mounted) return;
+        final count = (res['eligible_drivers_count'] as num?)?.toInt() ?? 0;
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              count > 0
+                  ? 'Pencarian kurir diulang untuk $orderId ($count driver online diberitahu).'
+                  : 'Pencarian kurir diulang untuk $orderId. Belum ada driver online yang cocok saat ini.',
+            ),
+            backgroundColor: count > 0 ? AppColors.primary : const Color(0xFFD97706),
+          ),
+        );
+      } else {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Mencari ulang kurir terdekat untuk $orderId...')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Gagal mencari ulang kurir: $e'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isActionLoading = false);
+    }
+  }
+
+  Future<void> _handleCancelSearchingOrder(String orderId, String? apiId) async {
+    if (_isActionLoading) return;
+    final reasonController = TextEditingController(
+      text: 'Belum ada kurir yang mengambil pesanan terlalu lama',
+    );
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Batalkan Pesanan?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Pesanan $orderId akan dibatalkan. Jika pelanggan membayar via QRIS, dana otomatis dikembalikan ke saldo pelanggan.',
+              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Alasan pembatalan',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Tutup'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Ya, Batalkan'),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonController.text.trim().isNotEmpty
+        ? reasonController.text.trim()
+        : 'Pesanan dibatalkan oleh toko karena belum ada kurir';
+    reasonController.dispose();
+    if (confirmed != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final api = TokoApiService();
+    setState(() => _isActionLoading = true);
+    try {
+      bool refunded = false;
+      if (api.hasSession && apiId != null && apiId.isNotEmpty) {
+        final res = await api.cancelOrder(apiId, reason: reason);
+        refunded = res['refunded'] == true;
+        await _refreshStoreOrdersList();
+      } else {
+        TokoState.rejectOrder(orderId);
+      }
+      if (!mounted) return;
+      nav.pop();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            refunded
+                ? 'Pesanan $orderId dibatalkan & dana QRIS dikembalikan ke pelanggan.'
+                : 'Pesanan $orderId telah dibatalkan.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Gagal membatalkan pesanan: $e'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isActionLoading = false);
+    }
+  }
+
   Widget _buildActionButtons() {
-    final tab = widget.order['tab'] as String? ?? 'diproses';
-    final orderId = widget.order['id'] as String? ?? '';
+    final liveOrder = _currentOrder;
+    final tab = liveOrder['tab'] as String? ?? 'diproses';
+    final orderId = liveOrder['id'] as String? ?? '';
+    final apiId = liveOrder['apiId'] as String?;
+    final rawStatus = (liveOrder['rawStatus'] as String? ?? '').toUpperCase();
+    final hasDriver = (liveOrder['driverName'] as String? ?? '').trim().isNotEmpty;
 
     if (tab == 'baru') {
       return Row(
@@ -1046,7 +1201,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             child: OutlinedButton(
               onPressed: () async {
                 final api = TokoApiService();
-                final apiId = widget.order['apiId'] as String?;
                 if (api.hasSession && apiId != null && apiId.isNotEmpty) {
                   try {
                     await api.rejectOrder(apiId);
@@ -1080,7 +1234,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             child: ElevatedButton(
               onPressed: () async {
                 final api = TokoApiService();
-                final apiId = widget.order['apiId'] as String?;
                 if (api.hasSession && apiId != null && apiId.isNotEmpty) {
                   try {
                     await api.confirmOrder(apiId);
@@ -1116,6 +1269,63 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       );
     }
 
+    if (tab == 'diproses' && rawStatus == 'SEARCHING_DRIVER' && !hasDriver) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ElevatedButton.icon(
+            key: const Key('btn_rebroadcast_courier'),
+            onPressed: _isActionLoading
+                ? null
+                : () => _handleRebroadcastCourier(orderId, apiId),
+            icon: _isActionLoading
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.refresh_rounded, size: 20),
+            label: const Text(
+              'Cari Ulang Kurir',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const Key('btn_cancel_searching_order'),
+            onPressed: _isActionLoading
+                ? null
+                : () => _handleCancelSearchingOrder(orderId, apiId),
+            icon: const Icon(Icons.cancel_outlined, size: 20),
+            label: const Text(
+              'Batalkan Pesanan',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.danger,
+              side: const BorderSide(color: Color(0xFFFECDD3)),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     if (tab == 'diproses') {
       return SizedBox(
         width: double.infinity,
@@ -1123,7 +1333,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           onPressed: () async {
             final messenger = ScaffoldMessenger.of(context);
             final nav = Navigator.of(context);
-            final apiId = widget.order['apiId'] as String?;
             final isLiveOrder =
                 TokoApiService().hasSession && apiId != null && apiId.isNotEmpty;
             if (isLiveOrder) {
@@ -1159,16 +1368,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       );
     }
 
+    final cancelReason = (liveOrder['cancelReason'] as String? ?? '').trim();
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 14),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
       decoration: BoxDecoration(
         color: tab == 'selesai' ? AppColors.successLight : const Color(0xFFFEE2E2),
         borderRadius: BorderRadius.circular(14),
       ),
       alignment: Alignment.center,
       child: Text(
-        tab == 'selesai' ? 'Pesanan Telah Selesai' : 'Pesanan Telah Dibatalkan',
+        tab == 'selesai'
+            ? 'Pesanan Telah Selesai'
+            : (cancelReason.isNotEmpty
+                ? 'Pesanan Dibatalkan: $cancelReason'
+                : 'Pesanan Telah Dibatalkan'),
+        textAlign: TextAlign.center,
         style: TextStyle(
           color: tab == 'selesai' ? AppColors.success : AppColors.danger,
           fontWeight: FontWeight.bold,

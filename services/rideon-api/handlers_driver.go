@@ -161,18 +161,30 @@ func (s *Server) handleUpdateDriverStatus(w http.ResponseWriter, r *http.Request
 		}
 		curCashFloat = *body.CashFloatAmount
 	}
+	hasLocationUpdate := false
 	if body.LastLat != nil {
 		curLat = *body.LastLat
+		hasLocationUpdate = true
 	}
 	if body.LastLng != nil {
 		curLng = *body.LastLng
+		hasLocationUpdate = true
 	}
 
-	_, err = s.db.ExecContext(r.Context(), `
-		UPDATE drivers
-		SET is_online = ?, cash_float_amount = ?, last_lat = ?, last_lng = ?
-		WHERE id = ?
-	`, isOnlineVal, curCashFloat, curLat, curLng, resolvedDriverID)
+	if hasLocationUpdate || isOnlineVal == 1 {
+		_, err = s.db.ExecContext(r.Context(), `
+			UPDATE drivers
+			SET is_online = ?, cash_float_amount = ?, last_lat = ?, last_lng = ?,
+			    location_updated_at = IF(?, NOW(), COALESCE(location_updated_at, NOW()))
+			WHERE id = ?
+		`, isOnlineVal, curCashFloat, curLat, curLng, hasLocationUpdate, resolvedDriverID)
+	} else {
+		_, err = s.db.ExecContext(r.Context(), `
+			UPDATE drivers
+			SET is_online = ?, cash_float_amount = ?, last_lat = ?, last_lng = ?
+			WHERE id = ?
+		`, isOnlineVal, curCashFloat, curLat, curLng, resolvedDriverID)
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -207,6 +219,11 @@ func (s *Server) handleUpdateDriverStatus(w http.ResponseWriter, r *http.Request
 		}(resolvedDriverID, name, vehicleType, vehiclePlate, isOnlineVal == 1, curLat, curLng)
 	}
 
+	openOrdersCount := 0
+	if isOnlineVal == 1 {
+		openOrdersCount = s.pushOpenOrdersToDriverAsync(resolvedDriverID)
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":                resolvedDriverID,
 		"is_online":         isOnlineVal == 1,
@@ -214,6 +231,7 @@ func (s *Server) handleUpdateDriverStatus(w http.ResponseWriter, r *http.Request
 		"last_lat":          curLat,
 		"last_lng":          curLng,
 		"status":            userStatus,
+		"open_orders_count": openOrdersCount,
 	})
 }
 

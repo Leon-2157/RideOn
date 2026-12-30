@@ -169,6 +169,10 @@ func ensureSchemaMigrations(db *sql.DB) {
 			PRIMARY KEY (id),
 			KEY idx_tourism_reviews_place (place_id, created_at)
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`ALTER TABLE orders ADD COLUMN searching_started_at TIMESTAMP NULL DEFAULT NULL AFTER offer_expires_at`,
+		`ALTER TABLE orders ADD COLUMN last_broadcast_at TIMESTAMP NULL DEFAULT NULL AFTER searching_started_at`,
+		`ALTER TABLE orders ADD COLUMN re_broadcast_count INT NOT NULL DEFAULT 0 AFTER last_broadcast_at`,
+		`ALTER TABLE drivers ADD COLUMN location_updated_at TIMESTAMP NULL DEFAULT NULL AFTER last_lng`,
 	}
 
 	for _, stmt := range alterStmts {
@@ -179,6 +183,13 @@ func ensureSchemaMigrations(db *sql.DB) {
 			}
 		}
 	}
+
+	// Backfill searching_started_at for existing SEARCHING_DRIVER orders so timeout and radar listing stay accurate.
+	_, _ = db.ExecContext(ctx, `
+		UPDATE orders
+		SET searching_started_at = COALESCE(offer_expires_at, updated_at, created_at)
+		WHERE status = 'SEARCHING_DRIVER' AND searching_started_at IS NULL
+	`)
 
 	// Upgrade legacy default seeder rows only when still untouched (platform_fee_fixed = 0),
 	// so any custom rates saved via Web Admin remain intact.

@@ -150,7 +150,8 @@ class _RadarScreenState extends State<RadarScreen>
   bool _isPendingApproval = false;
   OrderModel? _liveIncomingOrder;
   OrderModel? _activeLiveOrder;
-  final Set<String> _rejectedOrderIds = {};
+  final Map<String, ({DateTime until, String broadcastKey})> _orderCooldowns = {};
+  DateTime? _lastBackendLocationSyncAt;
   Map<String, dynamic>? _lastCompletionResult;
   WebRtcCallService? _incomingCallWatcher;
   String? _watchedCallOrderId;
@@ -478,7 +479,8 @@ class _RadarScreenState extends State<RadarScreen>
       if (mounted) AppUpdateService().checkAndPromptUpdate(context);
     });
     _currentOrderIndex = widget.initialOrderIndex % _mockOrders.length;
-    _rejectedOrderIds.addAll(DriverApiService().cachedRejectedOrderIds);
+    // Clear legacy permanently-cached rejections so active/rebroadcasted orders are never hidden forever.
+    unawaited(DriverApiService().clearRejectedOrders());
     _isPendingApproval = widget.userStatus == 'PENDING_APPROVAL' ||
         DriverApiService().cachedUserStatus == 'PENDING_APPROVAL';
     _isOnline = _isPendingApproval ? false : widget.initialIsOnline;
@@ -512,10 +514,11 @@ class _RadarScreenState extends State<RadarScreen>
         true,
         driverId: widget.driverId ?? DriverApiService().cachedDriverId,
       );
+      unawaited(_apiToggleOnline(true));
       _startLocationTracking();
     }
 
-    if (_isOnline && _orderState == RadarOrderState.searching) {
+    if (_isOnline) {
       _scheduleNextAutoOrder();
       _startPolling();
       _subscribeRtdbOffers();
@@ -727,11 +730,30 @@ class _RadarScreenState extends State<RadarScreen>
           .listen((event) {
         if (event.snapshot.value != null &&
             _isOnline &&
-            _orderState == RadarOrderState.searching) {
+            (_orderState == RadarOrderState.searching ||
+                _orderState == RadarOrderState.dashboard)) {
           unawaited(_pollAvailableOrdersOnce());
         }
       });
     } catch (_) {}
+  }
+
+  String _broadcastKeyFor(OrderModel order) =>
+      '${order.reBroadcastCount}|${order.lastBroadcastAt}';
+
+  bool _isOrderInCooldown(OrderModel order) {
+    final entry = _orderCooldowns[order.id];
+    if (entry == null) return false;
+    // If store/backend re-broadcasted this order, bypass previous cooldown immediately.
+    if (entry.broadcastKey != _broadcastKeyFor(order)) {
+      _orderCooldowns.remove(order.id);
+      return false;
+    }
+    if (DateTime.now().isAfter(entry.until)) {
+      _orderCooldowns.remove(order.id);
+      return false;
+    }
+    return true;
   }
 
   Future<void> _pollAvailableOrdersOnce() async {
@@ -741,12 +763,13 @@ class _RadarScreenState extends State<RadarScreen>
     }
     if (!DriverApiService().hasSession ||
         !_isOnline ||
-        _orderState != RadarOrderState.searching) {
+        (_orderState != RadarOrderState.searching &&
+            _orderState != RadarOrderState.dashboard)) {
       return;
     }
     try {
       final vehicleType = await DriverApiService().getSavedVehicleType();
-      final orders = await DriverApiService().getAvailableOrders(
+      final result = await DriverApiService().getAvailableOrdersDetailed(
         vehicleType: (vehicleType != null &&
                 (vehicleType.toUpperCase() == 'MOTOR' ||
                     vehicleType.toUpperCase() == 'MOBIL'))
@@ -755,11 +778,16 @@ class _RadarScreenState extends State<RadarScreen>
       );
       if (!mounted ||
           !_isOnline ||
-          _orderState != RadarOrderState.searching) {
+          (_orderState != RadarOrderState.searching &&
+              _orderState != RadarOrderState.dashboard)) {
         return;
       }
-      final candidate = orders
-          .where((o) => !_rejectedOrderIds.contains(o.id))
+      if (result.hasActiveOrder) {
+        unawaited(_checkAndResumeActiveOrder());
+        return;
+      }
+      final candidate = result.orders
+          .where((o) => !_isOrderInCooldown(o))
           .cast<OrderModel?>()
           .firstWhere((o) => o != null, orElse: () => null);
       if (candidate != null) {
@@ -767,6 +795,9 @@ class _RadarScreenState extends State<RadarScreen>
           _liveIncomingOrder = candidate;
           _orderState = RadarOrderState.incoming;
         });
+        if (widget.enableRadarAnimation) {
+          _pulseController.repeat();
+        }
         _startCountdown();
       }
     } catch (e) {
@@ -831,6 +862,25 @@ class _RadarScreenState extends State<RadarScreen>
           isOnline: _isOnline,
           serviceType: _currentOrder.serviceType,
         );
+        final now = DateTime.now();
+        final dId = _effectiveDriverId;
+        if (_isOnline &&
+            DriverApiService().hasSession &&
+            dId != null &&
+            dId.isNotEmpty &&
+            (_lastBackendLocationSyncAt == null ||
+                now.difference(_lastBackendLocationSyncAt!).inSeconds >= 30)) {
+          _lastBackendLocationSyncAt = now;
+          unawaited(
+            DriverApiService()
+                .updateDriverStatus(
+                  dId,
+                  lastLat: position.latitude,
+                  lastLng: position.longitude,
+                )
+                .then((_) {}, onError: (_) {}),
+          );
+        }
       },
     );
   }
@@ -856,9 +906,28 @@ class _RadarScreenState extends State<RadarScreen>
         });
       } else {
         timer.cancel();
-        _rejectOrder();
+        _handleOfferTimeout();
       }
     });
+  }
+
+  void _handleOfferTimeout() {
+    _countdownTimer?.cancel();
+    _autoOrderTimer?.cancel();
+    final live = _liveIncomingOrder;
+    if (live != null) {
+      // Short 20s in-memory cooldown only; never permanently blacklist missed offers.
+      _orderCooldowns[live.id] = (
+        until: DateTime.now().add(const Duration(seconds: 20)),
+        broadcastKey: _broadcastKeyFor(live),
+      );
+    }
+    setState(() {
+      _liveIncomingOrder = null;
+      _orderState = RadarOrderState.searching;
+      _currentOrderIndex = (_currentOrderIndex + 1) % _mockOrders.length;
+    });
+    _scheduleNextAutoOrder();
   }
 
   void _toggleOnlineStatus(bool value) {
@@ -908,11 +977,9 @@ class _RadarScreenState extends State<RadarScreen>
         if (shouldTrack) {
           _startLocationTracking();
         }
-        if (_orderState == RadarOrderState.searching) {
-          _scheduleNextAutoOrder();
-          _startPolling();
-          _subscribeRtdbOffers();
-        }
+        _scheduleNextAutoOrder();
+        _startPolling();
+        _subscribeRtdbOffers();
       }
     });
   }
@@ -933,9 +1000,9 @@ class _RadarScreenState extends State<RadarScreen>
         _liveIncomingOrder = null;
       } on ApiException catch (e) {
         if (!mounted) return;
-        _rejectedOrderIds.add(live.id);
-        unawaited(
-          DriverApiService().markOrderRejected(live.id).catchError((_) {}),
+        _orderCooldowns[live.id] = (
+          until: DateTime.now().add(const Duration(minutes: 2)),
+          broadcastKey: _broadcastKeyFor(live),
         );
         setState(() {
           _liveIncomingOrder = null;
@@ -981,10 +1048,16 @@ class _RadarScreenState extends State<RadarScreen>
         if (mounted) {
           setState(() {
             _activeLiveOrder = null;
-            _orderState = RadarOrderState.searching;
+            _orderState =
+                _isOnline ? RadarOrderState.searching : RadarOrderState.dashboard;
             _currentOrderIndex = (_currentOrderIndex + 1) % _mockOrders.length;
           });
           _scheduleNextAutoOrder();
+          if (_isOnline) {
+            _startPolling();
+            _subscribeRtdbOffers();
+          }
+          unawaited(_loadIncomeStatsFromApi());
         }
       });
       return;
@@ -1007,10 +1080,16 @@ class _RadarScreenState extends State<RadarScreen>
         if (mounted) {
           setState(() {
             _activeLiveOrder = null;
-            _orderState = RadarOrderState.searching;
+            _orderState =
+                _isOnline ? RadarOrderState.searching : RadarOrderState.dashboard;
             _currentOrderIndex = (_currentOrderIndex + 1) % _mockOrders.length;
           });
           _scheduleNextAutoOrder();
+          if (_isOnline) {
+            _startPolling();
+            _subscribeRtdbOffers();
+          }
+          unawaited(_loadIncomeStatsFromApi());
         }
       });
       return;
@@ -1027,9 +1106,10 @@ class _RadarScreenState extends State<RadarScreen>
     _autoOrderTimer?.cancel();
     final live = _liveIncomingOrder;
     if (live != null && DriverApiService().hasSession) {
-      _rejectedOrderIds.add(live.id);
-      unawaited(
-        DriverApiService().markOrderRejected(live.id).catchError((_) {}),
+      // Explicit SKIP pauses this order for 2 minutes unless re-broadcasted or refreshed manually.
+      _orderCooldowns[live.id] = (
+        until: DateTime.now().add(const Duration(minutes: 2)),
+        broadcastKey: _broadcastKeyFor(live),
       );
       unawaited(DriverApiService().rejectOrder(live.id).catchError((_) {}));
     }
@@ -1163,11 +1243,18 @@ class _RadarScreenState extends State<RadarScreen>
                       setState(() {
                         _activeLiveOrder = null;
                         _lastCompletionResult = null;
-                        _orderState = RadarOrderState.searching;
+                        _orderState = _isOnline
+                            ? RadarOrderState.searching
+                            : RadarOrderState.dashboard;
                         _currentOrderIndex =
                             (_currentOrderIndex + 1) % _mockOrders.length;
                       });
                       _scheduleNextAutoOrder();
+                      if (_isOnline) {
+                        _startPolling();
+                        _subscribeRtdbOffers();
+                      }
+                      unawaited(_loadIncomeStatsFromApi());
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.dark,
@@ -2784,6 +2871,7 @@ class _RadarScreenState extends State<RadarScreen>
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: GestureDetector(
         onTap: () {
+          _orderCooldowns.clear();
           unawaited(_pollAvailableOrdersOnce());
         },
         child: Container(
@@ -2829,6 +2917,12 @@ class _RadarScreenState extends State<RadarScreen>
                     color: AppColors.dark,
                   ),
                 ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.refresh_rounded,
+                size: 18,
+                color: Color(0xFF6B48FC),
               ),
             ],
           ),

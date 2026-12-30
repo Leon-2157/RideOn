@@ -285,21 +285,44 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 			storeID = ""
 			availableOnly = false
 		} else if strings.EqualFold(claims.Role, "DRIVER") && availableOnly {
-			var myDriverID string
-			_ = s.db.QueryRowContext(r.Context(), `SELECT id FROM drivers WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&myDriverID)
-			if myDriverID != "" {
-				var activeCount int
-				_ = s.db.QueryRowContext(r.Context(), `
-					SELECT COUNT(*) FROM orders
-					WHERE driver_id = ?
-					  AND status IN ('DRIVER_ASSIGNED', 'DRIVER_AT_PICKUP', 'IN_TRANSIT', 'DELIVERED')
-				`, myDriverID).Scan(&activeCount)
-				if activeCount > 0 {
+			var (
+				myDriverID, drvUserStatus, drvVehicleType string
+				drvCashFloat, drvBalance                  int64
+			)
+			drvErr := s.db.QueryRowContext(r.Context(), `
+				SELECT drv.id, usr.status, drv.vehicle_type, drv.cash_float_amount, COALESCE(w.balance, 0)
+				FROM drivers AS drv
+				JOIN users AS usr ON usr.id = drv.user_id
+				LEFT JOIN wallets AS w ON w.owner_type = 'DRIVER' AND w.owner_id = drv.id
+				WHERE drv.user_id = ?
+				LIMIT 1
+			`, claims.UserID).Scan(&myDriverID, &drvUserStatus, &drvVehicleType, &drvCashFloat, &drvBalance)
+			if drvErr == nil && myDriverID != "" {
+				if drvUserStatus != "ACTIVE" {
 					writeJSON(w, http.StatusOK, map[string]any{
-						"orders":           []map[string]any{},
-						"has_active_order": true,
+						"orders":      []map[string]any{},
+						"is_verified": false,
 					})
 					return
+				}
+				var activeOrderID, activeOrderCode string
+				if aErr := s.db.QueryRowContext(r.Context(), `
+					SELECT id, order_code FROM orders
+					WHERE driver_id = ?
+					  AND status IN ('DRIVER_ASSIGNED', 'DRIVER_AT_PICKUP', 'IN_TRANSIT', 'DELIVERED')
+					ORDER BY created_at DESC
+					LIMIT 1
+				`, myDriverID).Scan(&activeOrderID, &activeOrderCode); aErr == nil && activeOrderID != "" {
+					writeJSON(w, http.StatusOK, map[string]any{
+						"orders":            []map[string]any{},
+						"has_active_order":  true,
+						"active_order_id":   activeOrderID,
+						"active_order_code": activeOrderCode,
+					})
+					return
+				}
+				if vehicleType == "" && drvVehicleType != "" {
+					vehicleType = strings.ToUpper(strings.TrimSpace(drvVehicleType))
 				}
 			}
 		} else if strings.EqualFold(claims.Role, "DRIVER") && !availableOnly {
@@ -335,7 +358,8 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		       o.distance_km, o.duration_min, o.delivery_fee, o.items_subtotal,
 		       o.talangan_est_amount, o.talangan_actual_amount, o.parking_fee, o.discount_amount,
 		       o.platform_commission_driver, o.platform_commission_store, o.total_customer_pay,
-		       o.offer_expires_at, o.created_at
+		       COALESCE(o.cancel_reason, ''), o.offer_expires_at, o.searching_started_at, o.last_broadcast_at,
+		       COALESCE(o.re_broadcast_count, 0), o.created_at
 		FROM orders o
 		JOIN users u ON u.id = o.customer_id
 		LEFT JOIN drivers d ON d.id = o.driver_id
@@ -377,16 +401,38 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		args = append(args, vehicleType)
 	}
 	if availableOnly {
-		query += ` AND o.status = 'SEARCHING_DRIVER' AND o.driver_id IS NULL AND COALESCE(o.offer_expires_at, o.created_at) >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)`
+		searchTimeoutMin := s.getOrderSearchTimeoutMinutes(r.Context())
+		query += ` AND o.status = 'SEARCHING_DRIVER' AND o.driver_id IS NULL AND COALESCE(o.searching_started_at, o.created_at) >= DATE_SUB(NOW(), INTERVAL ? MINUTE)`
+		args = append(args, searchTimeoutMin)
+		if strings.EqualFold(claims.Role, "DRIVER") {
+			query += ` AND o.customer_id <> ?`
+			args = append(args, claims.UserID)
+
+			var dCashFloat, dBal int64
+			if err := s.db.QueryRowContext(r.Context(), `
+				SELECT drv.cash_float_amount, COALESCE(w.balance, 0)
+				FROM drivers AS drv
+				LEFT JOIN wallets AS w ON w.owner_type = 'DRIVER' AND w.owner_id = drv.id
+				WHERE drv.user_id = ? LIMIT 1
+			`, claims.UserID).Scan(&dCashFloat, &dBal); err == nil {
+				query += ` AND o.talangan_est_amount <= ?`
+				args = append(args, dCashFloat)
+				negLimit := s.getInt64Setting(r.Context(), "driver_negative_balance_limit", s.negativeBalanceLimit)
+				if dBal <= -negLimit {
+					query += ` AND o.payment_method <> 'CASH'`
+				}
+			}
+		}
 	}
-	callerRole := ""
-	if claims, cErr := s.extractClaims(r); cErr == nil && claims != nil {
-		callerRole = strings.ToUpper(strings.TrimSpace(claims.Role))
-	}
+	callerRole := strings.ToUpper(strings.TrimSpace(claims.Role))
 	if storeID != "" || driverID != "" || availableOnly || callerRole == "STORE" || callerRole == "DRIVER" {
 		query += ` AND NOT (o.payment_method = 'QRIS' AND o.payment_status <> 'PAID' AND o.status = 'CREATED')`
 	}
-	query += ` ORDER BY o.created_at DESC LIMIT 100`
+	if availableOnly {
+		query += ` ORDER BY COALESCE(o.searching_started_at, o.created_at) ASC LIMIT 100`
+	} else {
+		query += ` ORDER BY o.created_at DESC LIMIT 100`
+	}
 
 	rows, err := s.db.QueryContext(r.Context(), query, args...)
 	if err != nil {
@@ -400,23 +446,30 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var (
 			id, code, sType, cID, cName, cPhone, dID, dName, dUID, dPlate, stID, stName, stAddr, vType, st, pMethod, pStat string
-			pAddr, dAddr                                                                                                   string
+			pAddr, dAddr, cancelReason                                                                                     string
 			pLat, pLng, dLat, dLng, distKm                                                                                 float64
-			durMin                                                                                                         int
+			durMin, reBroadcastCount                                                                                       int
 			delFee, itSub, talEst, talAct, parkFee, disc, commDrv, commSt, totalPay                                        int64
-			offerExp                                                                                                       sql.NullTime
+			offerExp, searchStart, lastBroadcast                                                                           sql.NullTime
 			createdAt                                                                                                      time.Time
 		)
 		if err := rows.Scan(
 			&id, &code, &sType, &cID, &cName, &cPhone, &dID, &dName, &dUID, &dPlate, &stID, &stName, &stAddr, &vType, &st, &pMethod, &pStat,
 			&pAddr, &pLat, &pLng, &dAddr, &dLat, &dLng, &distKm, &durMin, &delFee, &itSub,
-			&talEst, &talAct, &parkFee, &disc, &commDrv, &commSt, &totalPay, &offerExp, &createdAt,
+			&talEst, &talAct, &parkFee, &disc, &commDrv, &commSt, &totalPay,
+			&cancelReason, &offerExp, &searchStart, &lastBroadcast, &reBroadcastCount, &createdAt,
 		); err != nil {
 			continue
 		}
-		var offerExpStr any
+		var offerExpStr, searchStartStr, lastBroadcastStr any
 		if offerExp.Valid {
 			offerExpStr = offerExp.Time.Format(time.RFC3339)
+		}
+		if searchStart.Valid {
+			searchStartStr = searchStart.Time.Format(time.RFC3339)
+		}
+		if lastBroadcast.Valid {
+			lastBroadcastStr = lastBroadcast.Time.Format(time.RFC3339)
 		}
 		orderIDs = append(orderIDs, id)
 		list = append(list, map[string]any{
@@ -454,7 +507,11 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 			"platform_commission_driver": commDrv,
 			"platform_commission_store":  commSt,
 			"total_customer_pay":         totalPay,
+			"cancel_reason":              cancelReason,
 			"offer_expires_at":           offerExpStr,
+			"searching_started_at":       searchStartStr,
+			"last_broadcast_at":          lastBroadcastStr,
+			"re_broadcast_count":         reBroadcastCount,
 			"created_at":                 createdAt.Format(time.RFC3339),
 		})
 	}
@@ -869,6 +926,13 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var searchingStartedAt, lastBroadcastAt any
+	if initialStatus == "SEARCHING_DRIVER" {
+		now := time.Now()
+		searchingStartedAt = now
+		lastBroadcastAt = now
+	}
+
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -884,8 +948,8 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 			distance_km, duration_min, delivery_fee, items_subtotal,
 			talangan_est_amount, discount_amount,
 			platform_commission_driver, platform_commission_store, total_customer_pay,
-			notes, promo_code, offer_expires_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			notes, promo_code, offer_expires_at, searching_started_at, last_broadcast_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
 		orderID, orderCode, idempVal, serviceType, customerID, storeIDVal, vehicleType,
 		initialStatus, payMethod, payStatus,
@@ -893,7 +957,7 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		distanceKm, durationMin, deliveryFee, itemsSubtotal,
 		req.TalanganEstAmount, discount,
 		split.DriverCommission, split.StoreCommission, totalCustomerPay,
-		req.Notes, strings.ToUpper(strings.TrimSpace(req.PromoCode)), offerExpiresAt,
+		req.Notes, strings.ToUpper(strings.TrimSpace(req.PromoCode)), offerExpiresAt, searchingStartedAt, lastBroadcastAt,
 	)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to create order: " + err.Error()})
@@ -954,7 +1018,10 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 	// Eligible candidate drivers are only broadcast immediately when the order is ready for dispatch.
 	eligibleDrivers := []string{}
 	if initialStatus == "SEARCHING_DRIVER" {
-		eligibleDrivers = s.findEligibleDrivers(r.Context(), vehicleType, payMethod, req.TalanganEstAmount)
+		eligibleDrivers = s.findEligibleDriversForOrder(
+			r.Context(), orderCode, serviceType, vehicleType, payMethod, req.TalanganEstAmount,
+			customerID, req.PickupLat, req.PickupLng,
+		)
 	}
 
 	resp := map[string]any{
@@ -1131,7 +1198,7 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
 					return
 				}
-				if !strings.EqualFold(claims.Role, "ADMIN") && claims.UserID != participants.StoreUserID {
+				if !strings.EqualFold(claims.Role, "ADMIN") && !participants.hasStoreUser(claims.UserID) {
 					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
 					return
 				}
@@ -1142,11 +1209,67 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
 					return
 				}
-				if !strings.EqualFold(claims.Role, "ADMIN") && claims.UserID != participants.StoreUserID {
+				if !strings.EqualFold(claims.Role, "ADMIN") && !participants.hasStoreUser(claims.UserID) {
 					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
 					return
 				}
 				s.handleStoreRejectOrder(w, r, orderID)
+			case "rebroadcast", "retry-search", "search-courier":
+				participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
+				if pErr != nil {
+					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
+					return
+				}
+				if !strings.EqualFold(claims.Role, "ADMIN") &&
+					!participants.hasStoreUser(claims.UserID) &&
+					claims.UserID != participants.CustomerUserID {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
+				s.handleRebroadcastOrder(w, r, orderID)
+			case "store-cancel", "cancel":
+				participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
+				if pErr != nil {
+					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
+					return
+				}
+				if !strings.EqualFold(claims.Role, "ADMIN") &&
+					!participants.hasStoreUser(claims.UserID) &&
+					claims.UserID != participants.CustomerUserID {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
+				var body struct {
+					Reason string `json:"reason"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				reason := strings.TrimSpace(body.Reason)
+				if reason == "" {
+					if participants.hasStoreUser(claims.UserID) {
+						reason = "Pesanan dibatalkan oleh toko (belum ada kurir yang mengambil)"
+					} else {
+						reason = "Pesanan dibatalkan"
+					}
+				}
+				allowed := []string{"CREATED", "WAITING_STORE_CONFIRM", "STORE_PREPARING", "SEARCHING_DRIVER"}
+				if strings.EqualFold(claims.Role, "ADMIN") {
+					allowed = []string{"CREATED", "WAITING_STORE_CONFIRM", "STORE_PREPARING", "SEARCHING_DRIVER", "DRIVER_ASSIGNED", "DRIVER_AT_PICKUP", "IN_TRANSIT", "DELIVERED"}
+				}
+				res, stCode, cErr := s.cancelAndRefundOrderTx(r.Context(), orderID, reason, claims.UserID, claims.Role, claims.Name, allowed)
+				if cErr != nil {
+					writeJSON(w, stCode, map[string]any{"error": cErr.Error()})
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{
+					"ok":            true,
+					"id":            res.OrderID,
+					"order_code":    res.OrderCode,
+					"status":        "CANCELLED",
+					"payment_status": res.PaymentStatus,
+					"refunded":      res.Refunded,
+					"refund_amount": res.RefundAmount,
+					"cancel_reason": reason,
+				})
 			case "accept-driver", "driver-accept":
 				if !strings.EqualFold(claims.Role, "ADMIN") && !strings.EqualFold(claims.Role, "DRIVER") {
 					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
@@ -1294,10 +1417,11 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 	var (
 		id, code, sType, cID, cName, cPhone, dID, dName, dPhone, dAvatar, dPlate, dBrand string
 		stID, stName, vType, st, pMethod, pStat                                          string
-		pAddr, dAddr, rPhoto, pPhoto, notes                                              string
+		pAddr, dAddr, rPhoto, pPhoto, notes, cancelReason                                string
 		pLat, pLng, dLat, dLng, distKm, dRating                                          float64
-		durMin                                                                           int
+		durMin, reBroadcastCount                                                         int
 		delFee, itSub, talEst, talAct, parkFee, disc, cDrv, cSt, tot                     int64
+		searchStart, lastBroadcast                                                       sql.NullTime
 	)
 	err := s.db.QueryRowContext(r.Context(), `
 		SELECT o.id, o.order_code, o.service_type, o.customer_id, COALESCE(u.name, ''), COALESCE(u.phone, ''),
@@ -1309,7 +1433,8 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 		       o.distance_km, o.duration_min, o.delivery_fee, o.items_subtotal,
 		       o.talangan_est_amount, o.talangan_actual_amount, o.parking_fee, o.discount_amount,
 		       o.platform_commission_driver, o.platform_commission_store, o.total_customer_pay,
-		       COALESCE(o.receipt_photo_url, ''), COALESCE(o.parking_photo_url, ''), COALESCE(o.notes, '')
+		       COALESCE(o.receipt_photo_url, ''), COALESCE(o.parking_photo_url, ''), COALESCE(o.notes, ''),
+		       COALESCE(o.cancel_reason, ''), o.searching_started_at, o.last_broadcast_at, COALESCE(o.re_broadcast_count, 0)
 		FROM orders o
 		LEFT JOIN users u ON u.id = o.customer_id
 		LEFT JOIN drivers d ON d.id = o.driver_id
@@ -1322,6 +1447,7 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 		&stID, &stName, &vType, &st, &pMethod, &pStat,
 		&pAddr, &pLat, &pLng, &dAddr, &dLat, &dLng, &distKm, &durMin, &delFee, &itSub,
 		&talEst, &talAct, &parkFee, &disc, &cDrv, &cSt, &tot, &rPhoto, &pPhoto, &notes,
+		&cancelReason, &searchStart, &lastBroadcast, &reBroadcastCount,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Order not found"})
@@ -1336,6 +1462,13 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 	items := itemsMap[id]
 	if items == nil {
 		items = []map[string]any{}
+	}
+	var searchStartStr, lastBroadcastStr any
+	if searchStart.Valid {
+		searchStartStr = searchStart.Time.Format(time.RFC3339)
+	}
+	if lastBroadcast.Valid {
+		lastBroadcastStr = lastBroadcast.Time.Format(time.RFC3339)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1379,6 +1512,10 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 			"receipt_photo_url":          rPhoto,
 			"parking_photo_url":          pPhoto,
 			"notes":                      notes,
+			"cancel_reason":              cancelReason,
+			"searching_started_at":       searchStartStr,
+			"last_broadcast_at":          lastBroadcastStr,
+			"re_broadcast_count":         reBroadcastCount,
 			"items":                      items,
 		},
 	})
@@ -1390,7 +1527,10 @@ func (s *Server) handleStoreConfirmOrder(w http.ResponseWriter, r *http.Request,
 
 	res, err := s.db.ExecContext(r.Context(), `
 		UPDATE orders
-		SET status = 'SEARCHING_DRIVER', offer_expires_at = ?
+		SET status = 'SEARCHING_DRIVER',
+		    offer_expires_at = ?,
+		    searching_started_at = COALESCE(searching_started_at, NOW()),
+		    last_broadcast_at = NOW()
 		WHERE id = ? AND status IN ('CREATED', 'WAITING_STORE_CONFIRM', 'STORE_PREPARING')
 		  AND NOT (payment_method = 'QRIS' AND payment_status <> 'PAID')
 	`, offerExpiresAt, orderID)
@@ -1403,16 +1543,13 @@ func (s *Server) handleStoreConfirmOrder(w http.ResponseWriter, r *http.Request,
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "Order tidak dalam status menunggu konfirmasi toko"})
 		return
 	}
-	var vType, pMethod, pAddr, dAddr string
-	var talEst, totalPay int64
-	_ = s.db.QueryRowContext(r.Context(), `SELECT vehicle_type, payment_method, talangan_est_amount, pickup_address, dropoff_address, total_customer_pay FROM orders WHERE id = ?`, orderID).
-		Scan(&vType, &pMethod, &talEst, &pAddr, &dAddr, &totalPay)
-	eligibleDrivers := s.findEligibleDrivers(r.Context(), vType, pMethod, talEst)
-	s.pingOrderRTDBAsync(orderID, "SEARCHING_DRIVER", "", pAddr, dAddr, totalPay, eligibleDrivers)
+	eligibleDrivers, _, _ := s.broadcastOrderToDrivers(r.Context(), orderID, false, true)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":               orderID,
-		"status":           "SEARCHING_DRIVER",
-		"offer_expires_at": offerExpiresAt.Format(time.RFC3339),
+		"id":                     orderID,
+		"status":                 "SEARCHING_DRIVER",
+		"offer_expires_at":       offerExpiresAt.Format(time.RFC3339),
+		"eligible_driver_ids":    eligibleDrivers,
+		"eligible_drivers_count": len(eligibleDrivers),
 	})
 }
 
@@ -1424,14 +1561,32 @@ func (s *Server) handleStoreRejectOrder(w http.ResponseWriter, r *http.Request, 
 	if strings.TrimSpace(body.Reason) == "" {
 		body.Reason = "Stok menu sedang habis di toko"
 	}
-	_, err := s.db.ExecContext(r.Context(), `
-		UPDATE orders SET status = 'CANCELLED', cancel_reason = ? WHERE id = ?
-	`, body.Reason, orderID)
+	claims, _ := s.extractClaims(r)
+	actorID, actorRole, actorName := "", "STORE", "Mitra Toko"
+	if claims != nil {
+		actorID, actorRole, actorName = claims.UserID, claims.Role, claims.Name
+	}
+	res, statusCode, err := s.cancelAndRefundOrderTx(
+		r.Context(),
+		orderID,
+		body.Reason,
+		actorID,
+		actorRole,
+		actorName,
+		[]string{"CREATED", "WAITING_STORE_CONFIRM", "STORE_PREPARING", "SEARCHING_DRIVER"},
+	)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		writeJSON(w, statusCode, map[string]any{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": orderID, "status": "CANCELLED", "cancel_reason": body.Reason})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":             orderID,
+		"status":         "CANCELLED",
+		"payment_status": res.PaymentStatus,
+		"refunded":       res.Refunded,
+		"refund_amount":  res.RefundAmount,
+		"cancel_reason":  body.Reason,
+	})
 }
 
 // handleAcceptDriverOrder enforces an Atomic Conditional UPDATE in MySQL InnoDB
@@ -1466,13 +1621,14 @@ func (s *Server) handleAcceptDriverOrder(w http.ResponseWriter, r *http.Request,
 	}
 
 	var (
+		orderCustomerID  string
 		orderVehicleType string
 		paymentMethod    string
 		talanganEst      int64
 	)
 	err := s.db.QueryRowContext(r.Context(), `
-		SELECT vehicle_type, payment_method, talangan_est_amount FROM orders WHERE id = ?
-	`, orderID).Scan(&orderVehicleType, &paymentMethod, &talanganEst)
+		SELECT customer_id, vehicle_type, payment_method, talangan_est_amount FROM orders WHERE id = ?
+	`, orderID).Scan(&orderCustomerID, &orderVehicleType, &paymentMethod, &talanganEst)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Order not found"})
 		return
@@ -1482,24 +1638,30 @@ func (s *Server) handleAcceptDriverOrder(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// Verify driver vehicle match, cash float, and negative balance tolerance
+	// Verify driver vehicle match, self-order guard, cash float, and negative balance tolerance
 	var (
+		driverUserID  string
 		driverVehicle string
 		cashFloat     int64
 		walletBalance int64
 	)
 	err = s.db.QueryRowContext(r.Context(), `
-		SELECT d.vehicle_type, d.cash_float_amount, COALESCE(w.balance, 0)
+		SELECT d.user_id, d.vehicle_type, d.cash_float_amount, COALESCE(w.balance, 0)
 		FROM drivers d
 		LEFT JOIN wallets w ON w.owner_type = 'DRIVER' AND w.owner_id = d.id
 		WHERE d.id = ?
-	`, driverID).Scan(&driverVehicle, &cashFloat, &walletBalance)
+	`, driverID).Scan(&driverUserID, &driverVehicle, &cashFloat, &walletBalance)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Driver profile not found"})
 		return
 	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+
+	if orderCustomerID != "" && driverUserID == orderCustomerID {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Driver tidak dapat mengambil pesanan miliknya sendiri"})
 		return
 	}
 
@@ -1632,7 +1794,7 @@ func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request,
 	if !allowed && claims.UserID == participants.CustomerUserID && st == "CANCELLED" {
 		allowed = true
 	}
-	if !allowed && claims.UserID == participants.StoreUserID {
+	if !allowed && participants.hasStoreUser(claims.UserID) {
 		if st == "STORE_PREPARING" || st == "SEARCHING_DRIVER" || st == "CANCELLED" {
 			allowed = true
 		}
@@ -1644,6 +1806,51 @@ func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request,
 	}
 	if !allowed {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: status transition not allowed for role"})
+		return
+	}
+	if st == "CANCELLED" {
+		reason := strings.TrimSpace(body.CancelReason)
+		if reason == "" {
+			reason = "Pesanan dibatalkan"
+		}
+		allowedCancel := []string{"CREATED", "WAITING_STORE_CONFIRM", "STORE_PREPARING", "SEARCHING_DRIVER", "DRIVER_ASSIGNED", "DRIVER_AT_PICKUP"}
+		if strings.EqualFold(claims.Role, "ADMIN") {
+			allowedCancel = append(allowedCancel, "IN_TRANSIT", "DELIVERED")
+		}
+		res, stCode, cErr := s.cancelAndRefundOrderTx(r.Context(), orderID, reason, claims.UserID, claims.Role, claims.Name, allowedCancel)
+		if cErr != nil {
+			writeJSON(w, stCode, map[string]any{"error": cErr.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id":             res.OrderID,
+			"status":         "CANCELLED",
+			"payment_status": res.PaymentStatus,
+			"refunded":       res.Refunded,
+			"refund_amount":  res.RefundAmount,
+			"cancel_reason":  reason,
+		})
+		return
+	}
+	if st == "SEARCHING_DRIVER" {
+		_, err := s.db.ExecContext(r.Context(), `
+			UPDATE orders
+			SET status = 'SEARCHING_DRIVER',
+			    searching_started_at = COALESCE(searching_started_at, NOW()),
+			    cancel_reason = COALESCE(NULLIF(?, ''), cancel_reason)
+			WHERE id = ? AND driver_id IS NULL
+		`, body.CancelReason, orderID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		eligible, seq, _ := s.broadcastOrderToDrivers(r.Context(), orderID, true, true)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id":                     orderID,
+			"status":                 st,
+			"eligible_drivers_count": len(eligible),
+			"re_broadcast_count":     seq,
+		})
 		return
 	}
 	_, err := s.db.ExecContext(r.Context(), `
@@ -2178,7 +2385,13 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string, ju
 		if serviceType != "FLEX_FOOD" && currentStatus == "SEARCHING_DRIVER" {
 			offerSec := s.getIntSetting(ctx, "driver_offer_seconds", s.offerSeconds)
 			offerExpiresAt := time.Now().Add(time.Duration(offerSec) * time.Second)
-			_, _ = s.db.ExecContext(ctx, `UPDATE orders SET offer_expires_at = COALESCE(offer_expires_at, ?) WHERE id = ?`, offerExpiresAt, orderID)
+			_, _ = s.db.ExecContext(ctx, `
+				UPDATE orders
+				SET offer_expires_at = COALESCE(offer_expires_at, ?),
+				    searching_started_at = COALESCE(searching_started_at, NOW()),
+				    last_broadcast_at = NOW()
+				WHERE id = ?
+			`, offerExpiresAt, orderID)
 
 			eligibleDrivers := s.findEligibleDrivers(ctx, vehicleType, "QRIS", talanganEst)
 			if s.firebase != nil {
@@ -2262,7 +2475,12 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string, ju
 	offerExpiresAt := time.Now().Add(time.Duration(offerSec) * time.Second)
 	_, err = s.db.ExecContext(ctx, `
 		UPDATE orders
-		SET status = 'SEARCHING_DRIVER', payment_status = 'PAID', payment_method = 'QRIS', offer_expires_at = ?
+		SET status = 'SEARCHING_DRIVER',
+		    payment_status = 'PAID',
+		    payment_method = 'QRIS',
+		    offer_expires_at = ?,
+		    searching_started_at = COALESCE(searching_started_at, NOW()),
+		    last_broadcast_at = NOW()
 		WHERE id = ? AND status = 'CREATED'
 	`, offerExpiresAt, orderID)
 	if err != nil {

@@ -96,6 +96,8 @@ class OrderModel {
   final int talanganActualAmount;
   final int parkingFee;
   final String createdAt;
+  final String lastBroadcastAt;
+  final int reBroadcastCount;
   final List<OrderItem> items;
   final List<OrderPickupStop> pickupStops;
 
@@ -125,6 +127,8 @@ class OrderModel {
     this.talanganActualAmount = 0,
     this.parkingFee = 0,
     required this.createdAt,
+    this.lastBroadcastAt = '',
+    this.reBroadcastCount = 0,
     this.items = const [],
     this.pickupStops = const [],
   });
@@ -182,6 +186,8 @@ class OrderModel {
           (j['talangan_actual_amount'] as num?)?.toInt() ?? 0,
       parkingFee: (j['parking_fee'] as num?)?.toInt() ?? 0,
       createdAt: (j['created_at'] ?? '').toString(),
+      lastBroadcastAt: (j['last_broadcast_at'] ?? '').toString(),
+      reBroadcastCount: (j['re_broadcast_count'] as num?)?.toInt() ?? 0,
       items: rawItems
           .whereType<Map<String, dynamic>>()
           .map(OrderItem.fromJson)
@@ -219,6 +225,8 @@ class OrderModel {
         'talangan_actual_amount': talanganActualAmount,
         'parking_fee': parkingFee,
         'created_at': createdAt,
+        'last_broadcast_at': lastBroadcastAt,
+        're_broadcast_count': reBroadcastCount,
         'items': items.map((e) => e.toJson()).toList(),
         'pickup_stops': pickupStops.map((e) => e.toJson()).toList(),
       };

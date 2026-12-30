@@ -57,6 +57,8 @@ class StoreOrderModel {
   final int deliveryFee;
   final int totalCustomerPay;
   final int platformCommissionStore;
+  final String cancelReason;
+  final String searchingStartedAt;
   final String createdAt;
   final List<StoreOrderItem> items;
 
@@ -78,6 +80,8 @@ class StoreOrderModel {
     required this.deliveryFee,
     required this.totalCustomerPay,
     required this.platformCommissionStore,
+    this.cancelReason = '',
+    this.searchingStartedAt = '',
     required this.createdAt,
     required this.items,
   });
@@ -118,6 +122,8 @@ class StoreOrderModel {
       deliveryFee: (json['delivery_fee'] as num?)?.toInt() ?? 0,
       totalCustomerPay: (json['total_customer_pay'] as num?)?.toInt() ?? 0,
       platformCommissionStore: (json['platform_commission_store'] as num?)?.toInt() ?? 0,
+      cancelReason: (json['cancel_reason'] ?? '').toString(),
+      searchingStartedAt: (json['searching_started_at'] ?? '').toString(),
       createdAt: (json['created_at'] ?? '').toString(),
       items: rawItems
           .whereType<Map<String, dynamic>>()
@@ -144,6 +150,8 @@ class StoreOrderModel {
         'delivery_fee': deliveryFee,
         'total_customer_pay': totalCustomerPay,
         'platform_commission_store': platformCommissionStore,
+        'cancel_reason': cancelReason,
+        'searching_started_at': searchingStartedAt,
         'created_at': createdAt,
         'items': items.map((e) => e.toJson()).toList(),
       };
@@ -172,18 +180,21 @@ class StoreOrderModel {
     String driverNote = 'Menunggu konfirmasi toko';
 
     if (tab == 'diproses') {
-      if (status == 'IN_TRANSIT') {
+      final upper = status.toUpperCase();
+      if (upper == 'IN_TRANSIT') {
         statusLabel = 'Dalam Pengantaran';
-      } else if (status == 'SEARCHING_DRIVER') {
+      } else if (upper == 'SEARCHING_DRIVER') {
         statusLabel = driverName.isNotEmpty ? 'Kurir Menuju Toko' : 'Mencari Kurir';
-      } else if (status == 'COOKING' || status == 'PREPARING' || status == 'CONFIRMED') {
+      } else if (upper == 'COOKING' || upper == 'PREPARING' || upper == 'CONFIRMED' || upper == 'STORE_PREPARING') {
         statusLabel = 'Sedang Disiapkan';
       } else {
         statusLabel = 'Siap Diambil';
       }
       statusColor = AppColors.primary;
       statusBg = AppColors.primarySoft;
-      driverNote = driverName.isNotEmpty ? 'Kurir: $driverName' : 'Mencari driver terdekat';
+      driverNote = driverName.isNotEmpty
+          ? 'Kurir: $driverName'
+          : 'Pesanan Siap — Sedang Mencari Kurir Terdekat';
     } else if (tab == 'selesai') {
       statusLabel = 'Pesanan Selesai';
       statusColor = AppColors.success;
@@ -193,7 +204,13 @@ class StoreOrderModel {
       statusLabel = 'Dibatalkan';
       statusColor = AppColors.danger;
       statusBg = AppColors.dangerLight;
-      driverNote = 'Pesanan dibatalkan';
+      if (cancelReason.isNotEmpty) {
+        driverNote = cancelReason;
+      } else if (paymentStatus.toUpperCase() == 'REFUNDED') {
+        driverNote = 'Dibatalkan • Dana QRIS dikembalikan ke saldo pelanggan';
+      } else {
+        driverNote = 'Pesanan dibatalkan';
+      }
     }
 
     final displayAmount = itemsSubtotal > 0 ? itemsSubtotal : totalCustomerPay;
@@ -212,6 +229,9 @@ class StoreOrderModel {
       'customerName': customerName,
       'buyerNote': items.map((e) => e.notes).where((n) => n.isNotEmpty).join('; '),
       'payment': paymentMethod == 'QRIS' ? 'QRIS ($paymentStatus)' : 'Tunai / COD',
+      'paymentStatus': paymentStatus,
+      'cancelReason': cancelReason,
+      'searchingStartedAt': searchingStartedAt,
     };
     if (driverName.isNotEmpty) {
       map['driverName'] = driverName;
