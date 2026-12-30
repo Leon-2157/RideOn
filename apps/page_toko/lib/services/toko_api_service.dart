@@ -746,6 +746,29 @@ class TokoApiService {
     _decodeOrThrow(res);
   }
 
+  /// Triggers an incoming call ring/end push notification to the order's driver.
+  Future<Map<String, dynamic>> sendCallRing(
+    String orderId, {
+    String action = 'RING',
+    String targetRole = 'DRIVER',
+  }) async {
+    if (!hasSession || orderId.trim().isEmpty) return <String, dynamic>{};
+    final res = await _requestWithFallback(
+      (base, headers) => _client.post(
+        Uri.parse('$base/v1/orders/${orderId.trim()}/call-ring'),
+        headers: headers,
+        body: jsonEncode({
+          'action': action,
+          'target_role': targetRole,
+          'caller_role': 'STORE',
+          'room_id': orderId.trim(),
+          if (_userId != null && _userId!.isNotEmpty) 'caller_id': _userId,
+        }),
+      ),
+    );
+    return _decodeOrThrow(res);
+  }
+
   Future<StoreWalletModel> getStoreWallet(String storeId) async {
     final res = await _requestWithFallback(
       (base, headers) => _client.get(Uri.parse('$base/v1/wallets/STORE/$storeId'), headers: headers),

@@ -328,7 +328,8 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 
 	query := `
 		SELECT o.id, o.order_code, o.service_type, o.customer_id, u.name AS customer_name, COALESCE(u.phone, ''),
-		       COALESCE(o.driver_id, ''), COALESCE(du.name, ''), COALESCE(o.store_id, ''), COALESCE(st.store_name, ''), COALESCE(st.address, ''),
+		       COALESCE(o.driver_id, ''), COALESCE(du.name, ''), COALESCE(d.user_id, ''), COALESCE(d.vehicle_plate, ''),
+		       COALESCE(o.store_id, ''), COALESCE(st.store_name, ''), COALESCE(st.address, ''),
 		       o.vehicle_type, o.status, o.payment_method, o.payment_status,
 		       o.pickup_address, o.pickup_lat, o.pickup_lng, o.dropoff_address, o.dropoff_lat, o.dropoff_lng,
 		       o.distance_km, o.duration_min, o.delivery_fee, o.items_subtotal,
@@ -398,16 +399,16 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 	var orderIDs []string
 	for rows.Next() {
 		var (
-			id, code, sType, cID, cName, cPhone, dID, dName, stID, stName, stAddr, vType, st, pMethod, pStat string
-			pAddr, dAddr                                                                                     string
-			pLat, pLng, dLat, dLng, distKm                                                                   float64
-			durMin                                                                                           int
-			delFee, itSub, talEst, talAct, parkFee, disc, commDrv, commSt, totalPay                          int64
-			offerExp                                                                                         sql.NullTime
-			createdAt                                                                                        time.Time
+			id, code, sType, cID, cName, cPhone, dID, dName, dUID, dPlate, stID, stName, stAddr, vType, st, pMethod, pStat string
+			pAddr, dAddr                                                                                                   string
+			pLat, pLng, dLat, dLng, distKm                                                                                 float64
+			durMin                                                                                                         int
+			delFee, itSub, talEst, talAct, parkFee, disc, commDrv, commSt, totalPay                                        int64
+			offerExp                                                                                                       sql.NullTime
+			createdAt                                                                                                      time.Time
 		)
 		if err := rows.Scan(
-			&id, &code, &sType, &cID, &cName, &cPhone, &dID, &dName, &stID, &stName, &stAddr, &vType, &st, &pMethod, &pStat,
+			&id, &code, &sType, &cID, &cName, &cPhone, &dID, &dName, &dUID, &dPlate, &stID, &stName, &stAddr, &vType, &st, &pMethod, &pStat,
 			&pAddr, &pLat, &pLng, &dAddr, &dLat, &dLng, &distKm, &durMin, &delFee, &itSub,
 			&talEst, &talAct, &parkFee, &disc, &commDrv, &commSt, &totalPay, &offerExp, &createdAt,
 		); err != nil {
@@ -427,6 +428,8 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 			"customer_phone":             cPhone,
 			"driver_id":                  dID,
 			"driver_name":                dName,
+			"driver_user_id":             dUID,
+			"driver_vehicle_plate":       dPlate,
 			"store_id":                   stID,
 			"store_name":                 stName,
 			"store_address":              stAddr,
@@ -1202,33 +1205,59 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				var body struct {
-					Action string `json:"action"` // RING | END
+					Action     string `json:"action"` // RING | END
+					TargetRole string `json:"target_role"`
 				}
 				_ = json.NewDecoder(r.Body).Decode(&body)
 				action := strings.ToUpper(strings.TrimSpace(body.Action))
 				if action == "" {
 					action = "RING"
 				}
+				targetRole := strings.ToUpper(strings.TrimSpace(body.TargetRole))
 				var targetUserID string
 				callerRole := strings.ToUpper(strings.TrimSpace(claims.Role))
-				if claims.UserID == participants.CustomerUserID {
-					targetUserID = participants.DriverUserID
+				switch {
+				case claims.UserID == participants.CustomerUserID:
 					callerRole = "CUSTOMER"
-				} else {
-					targetUserID = participants.CustomerUserID
+					if targetRole == "STORE" && participants.StoreUserID != "" {
+						targetUserID = participants.StoreUserID
+					} else {
+						targetUserID = participants.DriverUserID
+					}
+				case participants.hasStoreUser(claims.UserID) || callerRole == "STORE" || callerRole == "MERCHANT":
+					callerRole = "STORE"
+					if targetRole == "CUSTOMER" && participants.CustomerUserID != "" {
+						targetUserID = participants.CustomerUserID
+					} else {
+						targetUserID = participants.DriverUserID
+					}
+				default:
 					callerRole = "DRIVER"
+					if targetRole == "STORE" && participants.StoreUserID != "" {
+						targetUserID = participants.StoreUserID
+					} else {
+						targetUserID = participants.CustomerUserID
+					}
 				}
 				var callerName string
-				_ = s.db.QueryRowContext(r.Context(), `SELECT COALESCE(name, '') FROM users WHERE id = ? LIMIT 1`, claims.UserID).Scan(&callerName)
+				if callerRole == "STORE" {
+					_ = s.db.QueryRowContext(r.Context(), `SELECT COALESCE(store_name, '') FROM stores WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&callerName)
+				}
 				if strings.TrimSpace(callerName) == "" {
-					if callerRole == "DRIVER" {
+					_ = s.db.QueryRowContext(r.Context(), `SELECT COALESCE(name, '') FROM users WHERE id = ? LIMIT 1`, claims.UserID).Scan(&callerName)
+				}
+				if strings.TrimSpace(callerName) == "" {
+					switch callerRole {
+					case "DRIVER":
 						callerName = "Mitra Driver RideOn"
-					} else {
+					case "STORE":
+						callerName = "Mitra Toko RideOn"
+					default:
 						callerName = "Pelanggan RideOn"
 					}
 				}
 				if targetUserID != "" && s.firebase != nil {
-					go func(uid, oid, cName, cRole, act string) {
+					go func(uid, oid, cID, cName, cRole, act string) {
 						ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 						defer cancel()
 						var tok sql.NullString
@@ -1238,13 +1267,20 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 								"type":        "INCOMING_CALL",
 								"action":      act,
 								"order_id":    oid,
+								"room_id":     oid,
+								"caller_id":   cID,
 								"caller_name": cName,
 								"caller_role": cRole,
 							})
 						}
-					}(targetUserID, orderID, callerName, callerRole, action)
+					}(targetUserID, orderID, claims.UserID, callerName, callerRole, action)
 				}
-				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "action": action, "target_user_id": targetUserID})
+				writeJSON(w, http.StatusOK, map[string]any{
+					"ok":             true,
+					"action":         action,
+					"caller_role":    callerRole,
+					"target_user_id": targetUserID,
+				})
 			default:
 				writeJSON(w, http.StatusNotFound, map[string]any{"error": "Unknown order action"})
 			}
@@ -2303,6 +2339,7 @@ type orderParticipants struct {
 	CustomerUserID string
 	DriverUserID   string
 	StoreUserID    string
+	StoreUserIDs   []string
 }
 
 func (s *Server) resolveOrderParticipants(ctx context.Context, orderID string) (*orderParticipants, int, error) {
@@ -2325,19 +2362,63 @@ func (s *Server) resolveOrderParticipants(ctx context.Context, orderID string) (
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
+	var storeUIDs []string
+	if strUID.Valid && strings.TrimSpace(strUID.String) != "" {
+		storeUIDs = append(storeUIDs, strings.TrimSpace(strUID.String))
+	}
+	if rows, sErr := s.db.QueryContext(ctx, `
+		SELECT DISTINCT st.user_id
+		FROM order_store_stops oss
+		JOIN stores st ON st.id = oss.store_id
+		WHERE oss.order_id = ? AND st.user_id IS NOT NULL AND st.user_id <> ''
+	`, orderID); sErr == nil {
+		for rows.Next() {
+			var uid string
+			if rows.Scan(&uid) == nil && strings.TrimSpace(uid) != "" {
+				uid = strings.TrimSpace(uid)
+				found := false
+				for _, existing := range storeUIDs {
+					if existing == uid {
+						found = true
+						break
+					}
+				}
+				if !found {
+					storeUIDs = append(storeUIDs, uid)
+				}
+			}
+		}
+		rows.Close()
+	}
 	return &orderParticipants{
 		OrderCode:      code,
 		CustomerUserID: custID,
 		DriverUserID:   drvUID.String,
 		StoreUserID:    strUID.String,
+		StoreUserIDs:   storeUIDs,
 	}, http.StatusOK, nil
+}
+
+func (p *orderParticipants) hasStoreUser(userID string) bool {
+	if userID == "" {
+		return false
+	}
+	if userID == p.StoreUserID {
+		return true
+	}
+	for _, uid := range p.StoreUserIDs {
+		if uid == userID {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *orderParticipants) allowsUser(userID, role string) bool {
 	if strings.EqualFold(role, "ADMIN") {
 		return true
 	}
-	return userID != "" && (userID == p.CustomerUserID || userID == p.DriverUserID || userID == p.StoreUserID)
+	return userID != "" && (userID == p.CustomerUserID || userID == p.DriverUserID || p.hasStoreUser(userID))
 }
 
 func (s *Server) handleGetOrderMessages(w http.ResponseWriter, r *http.Request, orderID string) {

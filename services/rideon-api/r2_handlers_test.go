@@ -295,10 +295,86 @@ func TestOrderParticipantsAllowsOnlyParticipantsOrAdmin(t *testing.T) {
 	if !p.allowsUser("drv-1", "DRIVER") {
 		t.Fatal("expected driver participant to be allowed")
 	}
+	if !p.allowsUser("str-1", "STORE") {
+		t.Fatal("expected store participant to be allowed")
+	}
 	if !p.allowsUser("admin-9", "ADMIN") {
 		t.Fatal("expected admin to be allowed")
 	}
 	if p.allowsUser("other-user", "CUSTOMER") {
 		t.Fatal("expected unrelated user to be denied")
+	}
+}
+
+func TestOrderCallRingRoutesStoreToDriverAndCustomerToDriver(t *testing.T) {
+	secret := "test-rideon-jwt-secret-32-characters"
+	db, _ := openStubDB(t, []stubQueryRule{
+		{
+			match:   "SELECT o.order_code, o.customer_id, d.user_id, st.user_id",
+			columns: []string{"order_code", "customer_id", "driver_user_id", "store_user_id"},
+			rows:    [][]driver.Value{{"FD-8821", "cust-u-1", "drv-u-1", "store-u-1"}},
+		},
+		{
+			match:   "SELECT COALESCE(store_name, '') FROM stores",
+			columns: []string{"store_name"},
+			rows:    [][]driver.Value{{"Warung Taufiq"}},
+		},
+	})
+	s := &Server{db: db, jwtSecret: secret}
+
+	// 1. STORE calls DRIVER
+	storeTok, err := auth.GenerateJWT(secret, 24, "store-u-1", "STORE", "ACTIVE", "toko@rideon.my.id", "Taufiq")
+	if err != nil {
+		t.Fatalf("generate store jwt: %v", err)
+	}
+	reqStore := httptest.NewRequest(http.MethodPost, "/v1/orders/ord-food-1/call-ring", strings.NewReader(`{"action":"RING","target_role":"DRIVER"}`))
+	reqStore.Header.Set("Authorization", "Bearer "+storeTok)
+	recStore := httptest.NewRecorder()
+	s.handleOrderSubtree(recStore, reqStore)
+	if recStore.Code != http.StatusOK {
+		t.Fatalf("STORE call-ring status = %d: %s", recStore.Code, recStore.Body.String())
+	}
+	var storeResp map[string]any
+	if err := json.Unmarshal(recStore.Body.Bytes(), &storeResp); err != nil {
+		t.Fatalf("decode store call-ring resp: %v", err)
+	}
+	if storeResp["target_user_id"] != "drv-u-1" || storeResp["caller_role"] != "STORE" {
+		t.Fatalf("unexpected STORE call-ring routing: %v", storeResp)
+	}
+
+	// 2. CUSTOMER calls DRIVER (must remain intact)
+	custTok, err := auth.GenerateJWT(secret, 24, "cust-u-1", "CUSTOMER", "ACTIVE", "cust@rideon.my.id", "Siti")
+	if err != nil {
+		t.Fatalf("generate customer jwt: %v", err)
+	}
+	reqCust := httptest.NewRequest(http.MethodPost, "/v1/orders/ord-food-1/call-ring", strings.NewReader(`{"action":"RING"}`))
+	reqCust.Header.Set("Authorization", "Bearer "+custTok)
+	recCust := httptest.NewRecorder()
+	s.handleOrderSubtree(recCust, reqCust)
+	if recCust.Code != http.StatusOK {
+		t.Fatalf("CUSTOMER call-ring status = %d: %s", recCust.Code, recCust.Body.String())
+	}
+	var custResp map[string]any
+	_ = json.Unmarshal(recCust.Body.Bytes(), &custResp)
+	if custResp["target_user_id"] != "drv-u-1" || custResp["caller_role"] != "CUSTOMER" {
+		t.Fatalf("unexpected CUSTOMER call-ring routing: %v", custResp)
+	}
+
+	// 3. DRIVER calls CUSTOMER
+	drvTok, err := auth.GenerateJWT(secret, 24, "drv-u-1", "DRIVER", "ACTIVE", "drv@rideon.my.id", "Joni")
+	if err != nil {
+		t.Fatalf("generate driver jwt: %v", err)
+	}
+	reqDrv := httptest.NewRequest(http.MethodPost, "/v1/orders/ord-food-1/call-ring", strings.NewReader(`{"action":"RING"}`))
+	reqDrv.Header.Set("Authorization", "Bearer "+drvTok)
+	recDrv := httptest.NewRecorder()
+	s.handleOrderSubtree(recDrv, reqDrv)
+	if recDrv.Code != http.StatusOK {
+		t.Fatalf("DRIVER call-ring status = %d: %s", recDrv.Code, recDrv.Body.String())
+	}
+	var drvResp map[string]any
+	_ = json.Unmarshal(recDrv.Body.Bytes(), &drvResp)
+	if drvResp["target_user_id"] != "cust-u-1" || drvResp["caller_role"] != "DRIVER" {
+		t.Fatalf("unexpected DRIVER call-ring routing: %v", drvResp)
 	}
 }

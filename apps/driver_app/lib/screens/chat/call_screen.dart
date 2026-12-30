@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
+import '../../services/driver_call_manager.dart';
 import '../../services/webrtc_call_service.dart';
 import 'chat_detail_screen.dart';
 
@@ -64,6 +65,7 @@ class _CallScreenState extends State<CallScreen> {
   void initState() {
     super.initState();
     _durationSeconds = widget.initialDurationSeconds;
+    DriverCallManager.instance.markCallScreenOpened(widget.orderId);
     if (widget.existingService != null) {
       _webrtcService = widget.existingService;
       _isMuted = _webrtcService!.isMuted;
@@ -88,7 +90,7 @@ class _CallScreenState extends State<CallScreen> {
             return;
           }
           if (upper == 'CONNECTED' ||
-              upper == 'RTCPeerConnectionStateConnected'.toUpperCase()) {
+              upper == 'RTCPEERCONNECTIONSTATECONNECTED') {
             setState(() => _callStatusText = 'Terhubung');
             _startDurationTimer();
           } else if (upper == 'UNAVAILABLE') {
@@ -96,7 +98,10 @@ class _CallScreenState extends State<CallScreen> {
                 'Panggilan gagal (periksa izin mikrofon & jaringan)');
           } else if (upper == 'LOCAL_ONLY') {
             setState(() => _callStatusText = 'Layanan panggilan belum aktif');
-          } else if (upper == 'DISCONNECTED' || upper == 'FAILED') {
+          } else if (upper == 'DISCONNECTED' ||
+              upper == 'FAILED' ||
+              upper == 'RTCPEERCONNECTIONSTATEDISCONNECTED' ||
+              upper == 'RTCPEERCONNECTIONSTATEFAILED') {
             setState(() => _callStatusText = 'Koneksi terputus');
           }
         },
@@ -118,6 +123,7 @@ class _CallScreenState extends State<CallScreen> {
   void dispose() {
     _callTimer?.cancel();
     if (!_handedOffToMiniBar) {
+      DriverCallManager.instance.markCallScreenClosed(widget.orderId);
       unawaited(_webrtcService?.endCall());
     }
     super.dispose();

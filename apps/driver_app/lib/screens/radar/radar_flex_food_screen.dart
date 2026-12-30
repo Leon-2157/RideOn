@@ -6,10 +6,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/driver_api_service.dart';
+import '../../services/driver_call_manager.dart';
 import '../../services/webrtc_call_service.dart';
 import '../../widgets/driver_avatar_image.dart';
 import '../../widgets/driver_live_map.dart';
-import '../../widgets/incoming_call_dialog.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
 import '../chat/call_screen.dart';
@@ -200,22 +200,35 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     if (oid.isEmpty || Firebase.apps.isEmpty) return;
     _incomingCallWatcher?.stopListeningIncomingCalls();
     _incomingCallWatcher = WebRtcCallService();
+    String? incomingCallerRole;
+    String? incomingCallerName;
     _incomingCallWatcher!.listenIncomingCalls(
       orderId: oid,
       selfRole: 'DRIVER',
-      onIncomingCall: (_) {
+      onIncomingCallData: (data) {
+        incomingCallerRole = (data['caller_role'] ?? '').toString().toUpperCase();
+        incomingCallerName = (data['caller_name'] ?? '').toString().trim();
+      },
+      onIncomingCall: (callerRole) {
         if (!mounted || _incomingCallDialogOpen) return;
         _incomingCallDialogOpen = true;
-        final caller = widget.liveOrder?.customerName.trim().isNotEmpty == true
-            ? widget.liveOrder!.customerName.trim()
-            : 'Pelanggan RideOn';
-        showDriverIncomingCallDialog(
-          context,
-          orderId: oid,
-          callerName: caller,
-        ).whenComplete(() {
-          _incomingCallDialogOpen = false;
-        });
+        final role = (incomingCallerRole ?? callerRole).toUpperCase();
+        final caller = DriverCallManager.resolveCallerName(
+          callerRole: role,
+          rawCallerName: incomingCallerName,
+          storeName: widget.liveOrder?.storeName,
+          customerName: widget.liveOrder?.customerName,
+        );
+        DriverCallManager.instance
+            .showIncomingCallDialogIfIdle(
+              context,
+              orderId: oid,
+              callerName: caller,
+              callerRole: role,
+            )
+            .whenComplete(() {
+              _incomingCallDialogOpen = false;
+            });
       },
       onCallEnded: () {
         if (_incomingCallDialogOpen && mounted) {

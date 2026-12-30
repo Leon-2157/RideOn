@@ -11,7 +11,9 @@ import '../../models/order_model.dart';
 import '../../services/app_update_service.dart';
 import '../../services/driver_service.dart';
 import '../../services/driver_api_service.dart';
+import '../../services/driver_call_manager.dart';
 import '../../services/location_service.dart';
+import '../../services/webrtc_call_service.dart';
 import '../../widgets/driver_avatar_image.dart';
 import '../../widgets/driver_live_map.dart';
 import '../account_settings/account_settings_screen.dart';
@@ -150,6 +152,8 @@ class _RadarScreenState extends State<RadarScreen>
   OrderModel? _activeLiveOrder;
   final Set<String> _rejectedOrderIds = {};
   Map<String, dynamic>? _lastCompletionResult;
+  WebRtcCallService? _incomingCallWatcher;
+  String? _watchedCallOrderId;
 
   late AnimationController _pulseController;
 
@@ -610,6 +614,7 @@ class _RadarScreenState extends State<RadarScreen>
         setState(() {
           _orderState = RadarOrderState.accepted;
         });
+        _ensureIncomingCallWatcherForOrder(active);
       }
     } catch (e) {
       debugPrint('[RadarScreen] checkAndResumeActiveOrder error: $e');
@@ -651,9 +656,56 @@ class _RadarScreenState extends State<RadarScreen>
     return (cached != null && cached.isNotEmpty) ? cached : null;
   }
 
+  void _ensureIncomingCallWatcherForOrder(OrderModel? order) {
+    final oid = (order?.id ?? '').trim();
+    if (oid.isEmpty || Firebase.apps.isEmpty) {
+      _stopIncomingCallWatcher();
+      return;
+    }
+    if (_watchedCallOrderId == oid && _incomingCallWatcher != null) return;
+    _stopIncomingCallWatcher();
+    _watchedCallOrderId = oid;
+    _incomingCallWatcher = WebRtcCallService();
+    String? incomingRole;
+    String? incomingName;
+    _incomingCallWatcher!.listenIncomingCalls(
+      orderId: oid,
+      selfRole: 'DRIVER',
+      onIncomingCallData: (data) {
+        incomingRole = (data['caller_role'] ?? '').toString().toUpperCase();
+        incomingName = (data['caller_name'] ?? '').toString().trim();
+      },
+      onIncomingCall: (callerRole) {
+        if (!mounted) return;
+        final role = (incomingRole ?? callerRole).toUpperCase();
+        final caller = DriverCallManager.resolveCallerName(
+          callerRole: role,
+          rawCallerName: incomingName,
+          storeName: order?.storeName,
+          customerName: order?.customerName,
+        );
+        unawaited(
+          DriverCallManager.instance.showIncomingCallDialogIfIdle(
+            context,
+            orderId: oid,
+            callerName: caller,
+            callerRole: role,
+          ),
+        );
+      },
+    );
+  }
+
+  void _stopIncomingCallWatcher() {
+    _watchedCallOrderId = null;
+    unawaited(_incomingCallWatcher?.stopListeningIncomingCalls());
+    _incomingCallWatcher = null;
+  }
+
   @override
   void dispose() {
     DriverApiService().profileRevision.removeListener(_onProfileUpdated);
+    _stopIncomingCallWatcher();
     _pulseController.dispose();
     _countdownTimer?.cancel();
     _autoOrderTimer?.cancel();
@@ -967,6 +1019,7 @@ class _RadarScreenState extends State<RadarScreen>
     setState(() {
       _orderState = RadarOrderState.accepted;
     });
+    _ensureIncomingCallWatcherForOrder(_activeLiveOrder);
   }
 
   void _rejectOrder() {

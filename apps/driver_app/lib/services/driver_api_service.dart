@@ -471,13 +471,18 @@ class DriverApiService {
   Future<void> sendCallRing(
     String orderId, {
     String action = 'RING',
+    String? targetRole,
   }) async {
     if (!hasSession || orderId.isEmpty) return;
     try {
       await _requestJson(
         'POST',
         '/v1/orders/$orderId/call-ring',
-        body: {'action': action},
+        body: {
+          'action': action,
+          if (targetRole != null && targetRole.isNotEmpty)
+            'target_role': targetRole,
+        },
       );
     } catch (_) {}
   }

@@ -4,6 +4,7 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
 import '../../services/driver_api_service.dart';
+import '../../services/driver_call_manager.dart';
 import '../../services/webrtc_call_service.dart';
 import 'call_screen.dart';
 
@@ -84,6 +85,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   WebRtcCallService? _incomingCallWatcher;
   WebRtcCallService? _activeCallService;
   bool _hasIncomingCall = false;
+  String _incomingCallerLabel = '';
+  String _incomingCallerInitials = '';
 
   String _callStatus = 'Menghubungi...';
   bool _isInCall = false;
@@ -152,12 +155,29 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       } catch (_) {}
 
       _incomingCallWatcher = WebRtcCallService();
+      String? incomingRole;
+      String? incomingName;
       _incomingCallWatcher!.listenIncomingCalls(
         orderId: orderId,
         selfRole: 'DRIVER',
-        onIncomingCall: (_) {
+        onIncomingCallData: (data) {
+          incomingRole = (data['caller_role'] ?? '').toString().toUpperCase();
+          incomingName = (data['caller_name'] ?? '').toString().trim();
+        },
+        onIncomingCall: (callerRole) {
           if (mounted) {
-            setState(() => _hasIncomingCall = true);
+            final role = (incomingRole ?? callerRole).toUpperCase();
+            final resolved = DriverCallManager.resolveCallerName(
+              callerRole: role,
+              rawCallerName: incomingName,
+              customerName: widget.customerName,
+            );
+            setState(() {
+              _hasIncomingCall = true;
+              _incomingCallerLabel = resolved;
+              _incomingCallerInitials =
+                  DriverCallManager.computeInitials(resolved, callerRole: role);
+            });
           }
         },
         onCallEnded: () {
@@ -379,7 +399,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Panggilan suara masuk dari ${widget.customerName}',
+                          'Panggilan suara masuk dari ${_incomingCallerLabel.isNotEmpty ? _incomingCallerLabel : widget.customerName}',
                           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
                         ),
                       ),
@@ -393,12 +413,18 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00A859)),
                         onPressed: () {
+                          final callerName = _incomingCallerLabel.isNotEmpty
+                              ? _incomingCallerLabel
+                              : widget.customerName;
+                          final callerInitials = _incomingCallerInitials.isNotEmpty
+                              ? _incomingCallerInitials
+                              : widget.avatarInitials;
                           setState(() => _hasIncomingCall = false);
                           Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (_) => CallScreen(
-                                customerName: widget.customerName,
-                                avatarInitials: widget.avatarInitials,
+                                customerName: callerName,
+                                avatarInitials: callerInitials,
                                 orderId: widget.orderId,
                                 isIncoming: true,
                               ),

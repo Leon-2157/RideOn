@@ -3,6 +3,7 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import '../../data/toko_state.dart';
 import '../../services/toko_api_service.dart';
+import '../../services/webrtc_call_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_image.dart';
 
@@ -316,8 +317,14 @@ class _TokoOrdersScreenState extends State<TokoOrdersScreen> {
 
 class OrderDetailScreen extends StatefulWidget {
   final Map<String, dynamic> order;
+  final WebRtcCallService Function({void Function(String status)? onStatusChanged})
+      createCallService;
 
-  const OrderDetailScreen({super.key, required this.order});
+  const OrderDetailScreen({
+    super.key,
+    required this.order,
+    this.createCallService = WebRtcCallService.new,
+  });
 
   @override
   State<OrderDetailScreen> createState() => _OrderDetailScreenState();
@@ -353,15 +360,41 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   void _showDriverCallDialog() {
-    final driverName = widget.order['driverName'] as String? ?? 'Kurir Mitra';
+    final liveOrder = _currentOrder;
+    final driverName = liveOrder['driverName'] as String? ?? 'Kurir Mitra';
+    final apiId = (liveOrder['apiId'] as String? ?? '').trim();
+    final targetDriverId = (liveOrder['driverId'] as String? ?? '').trim();
+    final targetDriverUserId = (liveOrder['driverUserId'] as String? ?? '').trim();
     showDialog(
       context: context,
-      barrierDismissible: true,
+      barrierDismissible: false,
       builder: (ctx) => _DriverCallOverlay(
+        orderId: apiId,
         driverName: '$driverName (Driver)',
-        onHangup: () => Navigator.pop(ctx),
+        targetDriverId: targetDriverId,
+        targetDriverUserId: targetDriverUserId,
+        createCallService: widget.createCallService,
+        onHangup: () {
+          if (Navigator.of(ctx).canPop()) {
+            Navigator.of(ctx).pop();
+          }
+        },
       ),
     );
+  }
+
+  Map<String, dynamic> get _currentOrder {
+    final apiId = (widget.order['apiId'] as String? ?? '').trim();
+    final displayId = (widget.order['id'] as String? ?? '').trim();
+    for (final o in TokoState.orders.value) {
+      if (apiId.isNotEmpty && (o['apiId'] as String? ?? '').trim() == apiId) {
+        return o;
+      }
+      if (displayId.isNotEmpty && (o['id'] as String? ?? '').trim() == displayId) {
+        return o;
+      }
+    }
+    return widget.order;
   }
 
   @override
@@ -384,34 +417,40 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           ),
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildTimerBanner(),
-            const SizedBox(height: 18),
-            _buildCustomerCard(),
-            const SizedBox(height: 16),
-            _buildBadgesRow(),
-            if ((widget.order['buyerNote'] as String?)?.isNotEmpty ?? false) ...[
-              const SizedBox(height: 14),
-              _buildBuyerNote(),
-            ],
-            const SizedBox(height: 22),
-            _buildMenuItemsSection(),
-            if (widget.order['tab'] == 'baru') ...[
-              const SizedBox(height: 22),
-              _buildCookingTimeEstimation(),
-            ],
-            if (widget.order['driverName'] != null) ...[
-              const SizedBox(height: 24),
-              _buildCourierCallCard(),
-            ],
-            const SizedBox(height: 20),
-            _buildActionButtons(),
-          ],
-        ),
+      body: ValueListenableBuilder<List<Map<String, dynamic>>>(
+        valueListenable: TokoState.orders,
+        builder: (context, _, _) {
+          final liveOrder = _currentOrder;
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildTimerBanner(),
+                const SizedBox(height: 18),
+                _buildCustomerCard(),
+                const SizedBox(height: 16),
+                _buildBadgesRow(),
+                if ((liveOrder['buyerNote'] as String?)?.isNotEmpty ?? false) ...[
+                  const SizedBox(height: 14),
+                  _buildBuyerNote(),
+                ],
+                const SizedBox(height: 22),
+                _buildMenuItemsSection(),
+                if (liveOrder['tab'] == 'baru') ...[
+                  const SizedBox(height: 22),
+                  _buildCookingTimeEstimation(),
+                ],
+                if (liveOrder['driverName'] != null) ...[
+                  const SizedBox(height: 24),
+                  _buildCourierCallCard(liveOrder),
+                ],
+                const SizedBox(height: 20),
+                _buildActionButtons(),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -537,14 +576,19 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'PIN Ambil Pesanan',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textSecondary,
+                  const Expanded(
+                    child: Text(
+                      'PIN Ambil Pesanan',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     _derivePickupPin(
                       (widget.order['orderCode'] as String?) ??
@@ -931,9 +975,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     );
   }
 
-  Widget _buildCourierCallCard() {
-    final driverName = widget.order['driverName'] as String? ?? 'Kurir Mitra';
-    final rawPlat = (widget.order['driverPlat'] as String? ?? '').trim();
+  Widget _buildCourierCallCard(Map<String, dynamic> orderData) {
+    final driverName = orderData['driverName'] as String? ?? 'Kurir Mitra';
+    final rawPlat = (orderData['driverPlat'] as String? ?? '').trim();
     final driverPlat = rawPlat.isNotEmpty ? rawPlat : 'Kurir Mitra RideOn';
 
     return Container(
@@ -1135,11 +1179,20 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 }
 
 class _DriverCallOverlay extends StatefulWidget {
+  final String orderId;
   final String driverName;
+  final String targetDriverId;
+  final String targetDriverUserId;
+  final WebRtcCallService Function({void Function(String status)? onStatusChanged})
+      createCallService;
   final VoidCallback onHangup;
 
   const _DriverCallOverlay({
+    required this.orderId,
     required this.driverName,
+    this.targetDriverId = '',
+    this.targetDriverUserId = '',
+    this.createCallService = WebRtcCallService.new,
     required this.onHangup,
   });
 
@@ -1147,20 +1200,204 @@ class _DriverCallOverlay extends StatefulWidget {
   State<_DriverCallOverlay> createState() => _DriverCallOverlayState();
 }
 
+enum _TokoCallPhase {
+  connecting,
+  ringing,
+  audioConnecting,
+  connected,
+  ended,
+  error,
+}
+
 class _DriverCallOverlayState extends State<_DriverCallOverlay> {
   bool _isSpeakerOn = false;
   bool _isMuted = false;
+  _TokoCallPhase _phase = _TokoCallPhase.connecting;
+  String _statusLabel = 'Menghubungi...';
+  int _durationSeconds = 0;
+  Timer? _durationTimer;
+  Timer? _ringTimeoutTimer;
+  WebRtcCallService? _webrtcService;
+  bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initCall();
+  }
+
+  void _initCall() {
+    final oid = widget.orderId.trim();
+    if (oid.isEmpty) {
+      _phase = _TokoCallPhase.error;
+      _statusLabel = 'Panggilan hanya tersedia untuk pesanan aktif';
+      return;
+    }
+
+    _webrtcService = widget.createCallService(
+      onStatusChanged: (status) {
+        if (!mounted || _closed) return;
+        final upper = status.toUpperCase();
+        switch (upper) {
+          case 'CALLING':
+            setState(() {
+              _phase = _TokoCallPhase.connecting;
+              _statusLabel = 'Menghubungi...';
+            });
+            break;
+          case 'RINGING':
+            setState(() {
+              _phase = _TokoCallPhase.ringing;
+              _statusLabel = 'Berdering...';
+            });
+            _startRingTimeout();
+            break;
+          case 'CONNECTING':
+            _ringTimeoutTimer?.cancel();
+            setState(() {
+              _phase = _TokoCallPhase.audioConnecting;
+              _statusLabel = 'Menyambungkan audio...';
+            });
+            break;
+          case 'CONNECTED':
+          case 'RTCPEERCONNECTIONSTATECONNECTED':
+            _ringTimeoutTimer?.cancel();
+            setState(() {
+              _phase = _TokoCallPhase.connected;
+            });
+            _startDurationTimer();
+            break;
+          case 'REJECTED':
+            _handleTerminalStatus('Panggilan ditolak oleh driver');
+            break;
+          case 'ENDED':
+            _handleTerminalStatus('Panggilan berakhir');
+            break;
+          case 'MIC_PERMISSION_DENIED':
+            _ringTimeoutTimer?.cancel();
+            setState(() {
+              _phase = _TokoCallPhase.error;
+              _statusLabel = 'Izin mikrofon ditolak';
+            });
+            break;
+          case 'LOCAL_ONLY':
+            _ringTimeoutTimer?.cancel();
+            setState(() {
+              _phase = _TokoCallPhase.error;
+              _statusLabel = 'Layanan panggilan belum aktif';
+            });
+            break;
+          case 'FAILED':
+          case 'DISCONNECTED':
+            _ringTimeoutTimer?.cancel();
+            _durationTimer?.cancel();
+            setState(() {
+              _phase = _TokoCallPhase.error;
+              _statusLabel = 'Koneksi audio terputus';
+            });
+            break;
+          case 'UNAVAILABLE':
+            _ringTimeoutTimer?.cancel();
+            setState(() {
+              _phase = _TokoCallPhase.error;
+              _statusLabel = 'Gagal menyambungkan panggilan';
+            });
+            break;
+        }
+      },
+    );
+
+    unawaited(
+      _webrtcService!.startCall(
+        orderId: oid,
+        callerRole: 'STORE',
+        callerName: TokoState.storeName.value.trim().isNotEmpty
+            ? TokoState.storeName.value.trim()
+            : 'Mitra Toko RideOn',
+        targetDriverId: widget.targetDriverId,
+        targetUserId: widget.targetDriverUserId,
+      ),
+    );
+  }
+
+  void _startRingTimeout() {
+    _ringTimeoutTimer?.cancel();
+    _ringTimeoutTimer = Timer(const Duration(seconds: 45), () {
+      if (!mounted || _closed) return;
+      if (_phase == _TokoCallPhase.ringing || _phase == _TokoCallPhase.connecting) {
+        _handleTerminalStatus('Driver tidak menjawab');
+      }
+    });
+  }
+
+  void _startDurationTimer() {
+    if (_durationTimer != null) return;
+    _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || _closed) return;
+      setState(() {
+        _durationSeconds++;
+      });
+    });
+  }
+
+  void _handleTerminalStatus(String message) {
+    _ringTimeoutTimer?.cancel();
+    _durationTimer?.cancel();
+    if (!mounted || _closed) return;
+    setState(() {
+      _phase = _TokoCallPhase.ended;
+      _statusLabel = message;
+    });
+    unawaited(_webrtcService?.endCall());
+    Future.delayed(const Duration(milliseconds: 900), () {
+      if (mounted && !_closed) {
+        _closed = true;
+        widget.onHangup();
+      }
+    });
+  }
+
+  void _hangupNow() {
+    if (_closed) return;
+    _closed = true;
+    _ringTimeoutTimer?.cancel();
+    _durationTimer?.cancel();
+    unawaited(_webrtcService?.endCall());
+    widget.onHangup();
+  }
+
+  @override
+  void dispose() {
+    _ringTimeoutTimer?.cancel();
+    _durationTimer?.cancel();
+    if (!_closed) {
+      _closed = true;
+      unawaited(_webrtcService?.endCall());
+    }
+    super.dispose();
+  }
+
+  String _formatDuration(int seconds) {
+    final mins = (seconds ~/ 60).toString().padLeft(2, '0');
+    final secs = (seconds % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
 
   @override
   Widget build(BuildContext context) {
-    String callStatus = 'Menghubungkan suara...';
-    if (_isMuted && _isSpeakerOn) {
-      callStatus = 'Speaker aktif • Mikrofon dibisukan';
-    } else if (_isMuted) {
-      callStatus = 'Mikrofon dibisukan';
-    } else if (_isSpeakerOn) {
-      callStatus = 'Speaker aktif';
-    }
+    final String primaryStatus = _phase == _TokoCallPhase.connected
+        ? 'Terhubung ${_formatDuration(_durationSeconds)}'
+        : _statusLabel;
+    final Color statusColor = _phase == _TokoCallPhase.connected
+        ? const Color(0xFF4ADE80)
+        : (_phase == _TokoCallPhase.error || _phase == _TokoCallPhase.ended)
+            ? const Color(0xFFFCA5A5)
+            : AppColors.primaryLight;
+
+    final List<String> audioFlags = [
+      if (_isSpeakerOn) 'Speaker aktif',
+      if (_isMuted) 'Mikrofon dibisukan',
+    ];
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -1182,6 +1419,7 @@ class _DriverCallOverlayState extends State<_DriverCallOverlay> {
           children: [
             Text(
               widget.driverName,
+              textAlign: TextAlign.center,
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 18,
@@ -1190,12 +1428,25 @@ class _DriverCallOverlayState extends State<_DriverCallOverlay> {
             ),
             const SizedBox(height: 6),
             Text(
-              callStatus,
-              style: const TextStyle(
-                color: AppColors.primaryLight,
+              primaryStatus,
+              key: const Key('txt_toko_call_status'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: statusColor,
                 fontSize: 13,
+                fontWeight: FontWeight.w600,
               ),
             ),
+            if (audioFlags.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                audioFlags.join(' • '),
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.72),
+                  fontSize: 11,
+                ),
+              ),
+            ],
             const SizedBox(height: 28),
             Container(
               width: 90,
@@ -1212,22 +1463,33 @@ class _DriverCallOverlayState extends State<_DriverCallOverlay> {
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 _callActionButton(
+                  key: const Key('btn_toko_call_speaker'),
                   icon: _isSpeakerOn ? Icons.volume_up_rounded : Icons.volume_down_rounded,
                   color: _isSpeakerOn ? AppColors.primary : Colors.white.withValues(alpha: 0.2),
                   iconColor: Colors.white,
-                  onTap: () => setState(() => _isSpeakerOn = !_isSpeakerOn),
+                  onTap: () {
+                    final next = !_isSpeakerOn;
+                    setState(() => _isSpeakerOn = next);
+                    unawaited(_webrtcService?.toggleSpeaker(next));
+                  },
                 ),
                 _callActionButton(
+                  key: const Key('btn_toko_call_mute'),
                   icon: _isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
                   color: _isMuted ? AppColors.danger : Colors.white.withValues(alpha: 0.2),
                   iconColor: Colors.white,
-                  onTap: () => setState(() => _isMuted = !_isMuted),
+                  onTap: () {
+                    final next = !_isMuted;
+                    setState(() => _isMuted = next);
+                    unawaited(_webrtcService?.toggleMute(next));
+                  },
                 ),
                 _callActionButton(
+                  key: const Key('btn_toko_call_hangup'),
                   icon: Icons.call_end_rounded,
                   color: AppColors.danger,
                   iconColor: Colors.white,
-                  onTap: widget.onHangup,
+                  onTap: _hangupNow,
                 ),
               ],
             ),
@@ -1238,12 +1500,14 @@ class _DriverCallOverlayState extends State<_DriverCallOverlay> {
   }
 
   Widget _callActionButton({
+    Key? key,
     required IconData icon,
     required Color color,
     required Color iconColor,
     required VoidCallback onTap,
   }) {
     return GestureDetector(
+      key: key,
       onTap: onTap,
       child: Container(
         width: 58,
