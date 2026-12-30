@@ -12,6 +12,7 @@ import '../../../flexsend/presentation/pages/flexsend_screen.dart';
 import '../../../home/presentation/pages/beranda_screen.dart';
 import '../../../home/presentation/pages/global_search_screen.dart';
 import '../../../pengaturan/presentation/pages/pengaturan_akun_screen.dart';
+import '../../../wallet/presentation/pages/dompet_screen.dart';
 import '../modules/navigation/custom_bottom_nav_bar.dart';
 
 export '../modules/navigation/custom_bottom_nav_bar.dart';
@@ -40,6 +41,7 @@ class _MainScreenState extends State<MainScreen> {
   String? _userName;
   String? _photoUrl;
   int _favoritRefreshTick = 0;
+  int _dompetRefreshTick = 0;
   int _aktivitasRefreshTick = 0;
   int _chatRefreshTick = 0;
   bool _isRedirectingUnauthorized = false;
@@ -248,6 +250,10 @@ class _MainScreenState extends State<MainScreen> {
               );
             },
           ),
+          DompetScreen(
+            refreshTick: _dompetRefreshTick,
+            onBack: () => setState(() => _currentIndex = 0),
+          ),
           AktivitasScreen(
             refreshTick: _aktivitasRefreshTick,
             onBack: () => setState(() => _currentIndex = 0),
@@ -266,8 +272,9 @@ class _MainScreenState extends State<MainScreen> {
           setState(() {
             _currentIndex = index;
             if (index == 1) _favoritRefreshTick++;
-            if (index == 2) _aktivitasRefreshTick++;
-            if (index == 3) _chatRefreshTick++;
+            if (index == 2) _dompetRefreshTick++;
+            if (index == 3) _aktivitasRefreshTick++;
+            if (index == 4) _chatRefreshTick++;
           });
         },
       ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../data/toko_state.dart';
 import '../../services/toko_api_service.dart';
 import '../../theme/app_colors.dart';
@@ -327,6 +328,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   int _selectedMinutes = 35;
   Timer? _countdownTimer;
   int _remainingSeconds = 271;
+  final TextEditingController _pickupPinController = TextEditingController();
+  String? _pickupPinError;
+  bool _isPickupPinVerified = false;
 
   @override
   void initState() {
@@ -349,7 +353,43 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   @override
   void dispose() {
     _countdownTimer?.cancel();
+    _pickupPinController.dispose();
     super.dispose();
+  }
+
+  void _verifyPickupPin() {
+    final input = _pickupPinController.text.trim();
+    if (!RegExp(r'^\d{4}$').hasMatch(input)) {
+      setState(() {
+        _pickupPinError = 'Masukkan 4 digit angka PIN dari aplikasi kurir';
+      });
+      return;
+    }
+    final seed = (widget.order['orderCode'] as String?) ??
+        (widget.order['id'] as String?) ??
+        '';
+    final derivedPin = _derivePickupPin(seed);
+    final fallbackPin = (widget.order['pin'] as String? ?? '').trim();
+    final isMatch =
+        input == derivedPin || (fallbackPin.isNotEmpty && input == fallbackPin);
+    if (!isMatch) {
+      setState(() {
+        _pickupPinError =
+            'PIN tidak cocok. Pastikan 4 angka sesuai di aplikasi kurir.';
+      });
+      return;
+    }
+    setState(() {
+      _pickupPinError = null;
+      _isPickupPinVerified = true;
+    });
+    FocusScope.of(context).unfocus();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('PIN kurir terverifikasi! Silakan serahkan pesanan.'),
+        backgroundColor: AppColors.success,
+      ),
+    );
   }
 
   void _showDriverCallDialog() {
@@ -524,43 +564,158 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
             ],
           ),
-          if (tab == 'baru' || tab == 'diproses') ...[
+          if (tab == 'diproses') ...[
             const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.primaryLight),
+            if (_isPickupPinVerified)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: AppColors.successLight,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.verified_rounded, color: AppColors.success, size: 22),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'PIN Kurir Terverifikasi',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.success,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Pesanan siap diserahkan ke kurir.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.primaryLight),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Verifikasi PIN Ambil Kurir',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Minta kurir menyebutkan 4 angka PIN dari aplikasinya sebelum pesanan diserahkan.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const Key('input_pickup_pin'),
+                            controller: _pickupPinController,
+                            keyboardType: TextInputType.number,
+                            maxLength: 4,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 6,
+                              color: AppColors.textPrimary,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: '• • • •',
+                              hintStyle: const TextStyle(
+                                color: AppColors.textMuted,
+                                letterSpacing: 6,
+                              ),
+                              counterText: '',
+                              errorText: _pickupPinError,
+                              errorMaxLines: 2,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              filled: true,
+                              fillColor: AppColors.background,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(color: AppColors.borderLight),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(color: AppColors.borderLight),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                              ),
+                            ),
+                            onChanged: (_) {
+                              if (_pickupPinError != null) {
+                                setState(() => _pickupPinError = null);
+                              }
+                            },
+                            onSubmitted: (_) => _verifyPickupPin(),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          height: 44,
+                          child: ElevatedButton(
+                            key: const Key('btn_verify_pickup_pin'),
+                            onPressed: _verifyPickupPin,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            child: const Text(
+                              'Verifikasi',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'PIN Ambil Pesanan',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  Text(
-                    _derivePickupPin(
-                      (widget.order['orderCode'] as String?) ??
-                          (widget.order['id'] as String?) ??
-                          '',
-                    ),
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 4,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ],
         ],
       ),
@@ -1073,15 +1228,176 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
 
     if (tab == 'diproses') {
+      final apiId = widget.order['apiId'] as String?;
+      final isLiveOrder =
+          TokoApiService().hasSession && apiId != null && apiId.isNotEmpty;
+      final rawStatus =
+          (widget.order['rawStatus'] as String? ?? '').toUpperCase();
+      final isWaitingCourier = isLiveOrder && rawStatus == 'SEARCHING_DRIVER';
+      final isCourierAssigned = isLiveOrder &&
+          (rawStatus == 'DRIVER_ASSIGNED' ||
+              rawStatus == 'DRIVER_AT_PICKUP' ||
+              rawStatus == 'IN_TRANSIT');
+
+      if (isCourierAssigned) {
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: _isPickupPinVerified
+                ? AppColors.successLight
+                : AppColors.primarySoft,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            _isPickupPinVerified
+                ? 'PIN Terverifikasi — Serahkan Pesanan ke Kurir'
+                : 'Kurir Menuju/Di Toko — Verifikasi PIN Kurir di Atas',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color:
+                  _isPickupPinVerified ? AppColors.success : AppColors.primary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        );
+      }
+
+      if (isWaitingCourier) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: AppColors.primarySoft,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              alignment: Alignment.center,
+              child: const Text(
+                'Pesanan Siap — Sedang Mencari Kurir Terdekat (Auto-batal 10 mnt)',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: AppColors.primary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('btn_toko_rebroadcast_order'),
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      try {
+                        final res = await TokoApiService().rebroadcastOrder(apiId);
+                        final count = (res['eligible_drivers'] ?? 0).toString();
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text('Mencari ulang kurir ($count kurir online dipanggil)...'),
+                            backgroundColor: AppColors.primary,
+                          ),
+                        );
+                      } catch (e) {
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text('Gagal mencari ulang kurir: $e'),
+                            backgroundColor: AppColors.danger,
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Cari Ulang', style: TextStyle(fontWeight: FontWeight.bold)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      side: const BorderSide(color: AppColors.primary),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    key: const Key('btn_toko_cancel_no_courier'),
+                    onPressed: () async {
+                      final confirm = await showDialog<bool>(
+                        context: context,
+                        builder: (dCtx) => AlertDialog(
+                          title: const Text('Batalkan Pesanan?'),
+                          content: const Text(
+                            'Jika kurir tidak tersedia, pesanan akan dibatalkan. Untuk pembayaran QRIS yang sudah lunas, dana otomatis dikembalikan ke Saldo Dompet customer.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dCtx, false),
+                              child: const Text('Kembali'),
+                            ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.danger,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: () => Navigator.pop(dCtx, true),
+                              child: const Text('Ya, Batalkan'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirm != true || !mounted) return;
+                      final messenger = ScaffoldMessenger.of(context);
+                      final nav = Navigator.of(context);
+                      try {
+                        await TokoApiService().updateOrderStatus(
+                          apiId,
+                          'CANCELLED',
+                          cancelReason: 'Tidak ada kurir yang tersedia',
+                        );
+                        nav.pop();
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text('Pesanan dibatalkan. Jika QRIS sudah lunas, dana otomatis direfund ke Dompet customer.'),
+                            backgroundColor: AppColors.success,
+                          ),
+                        );
+                      } catch (e) {
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text('Gagal membatalkan pesanan: $e'),
+                            backgroundColor: AppColors.danger,
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.cancel_outlined, size: 18),
+                    label: const Text('Batalkan', style: TextStyle(fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.danger,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      }
+
       return SizedBox(
         width: double.infinity,
         child: ElevatedButton.icon(
           onPressed: () async {
             final messenger = ScaffoldMessenger.of(context);
             final nav = Navigator.of(context);
-            final apiId = widget.order['apiId'] as String?;
-            final isLiveOrder =
-                TokoApiService().hasSession && apiId != null && apiId.isNotEmpty;
             if (isLiveOrder) {
               try {
                 await TokoApiService()

@@ -13,6 +13,7 @@ class FoodTrackingMap extends StatelessWidget {
   final double? dropoffLng;
   final double? driverLat;
   final double? driverLng;
+  final double? driverHeading;
 
   const FoodTrackingMap({
     super.key,
@@ -26,6 +27,7 @@ class FoodTrackingMap extends StatelessWidget {
     this.dropoffLng,
     this.driverLat,
     this.driverLng,
+    this.driverHeading,
   });
 
   bool _hasValidCoord(double? lat, double? lng) =>
@@ -49,6 +51,7 @@ class FoodTrackingMap extends StatelessWidget {
         dropoffLng: dropoffLng,
         driverLat: driverLat,
         driverLng: driverLng,
+        driverHeading: driverHeading,
         driverLabel: driverMarkerLabel,
       );
     }

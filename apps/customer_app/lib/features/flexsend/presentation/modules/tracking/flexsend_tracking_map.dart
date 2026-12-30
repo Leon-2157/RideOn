@@ -11,6 +11,7 @@ class FlexSendTrackingMap extends StatelessWidget {
   final double? dropoffLng;
   final double? driverLat;
   final double? driverLng;
+  final double? driverHeading;
   final String? driverLabel;
   final bool isArrived;
 
@@ -22,6 +23,7 @@ class FlexSendTrackingMap extends StatelessWidget {
     this.dropoffLng,
     this.driverLat,
     this.driverLng,
+    this.driverHeading,
     this.driverLabel,
     this.isArrived = false,
   });
@@ -47,6 +49,7 @@ class FlexSendTrackingMap extends StatelessWidget {
         dropoffLng: dropoffLng,
         driverLat: driverLat,
         driverLng: driverLng,
+        driverHeading: driverHeading,
         driverLabel: driverLabel,
       );
     }

@@ -197,6 +197,7 @@ func main() {
 	mux.HandleFunc("/v1/admin/tourism", srv.requireAdmin(srv.handleAdminTourism))
 	mux.HandleFunc("/v1/admin/tourism/", srv.requireAdmin(srv.handleAdminTourismByID))
 
+	go srv.startSearchingOrderTimeoutWorker()
 	log.Printf("[RIDEON-API] listening on 0.0.0.0:%s", port)
 	if err := http.ListenAndServe("0.0.0.0:"+port, corsMiddleware(mux)); err != nil {
 		log.Fatalf("[RIDEON-API] server stopped: %v", err)

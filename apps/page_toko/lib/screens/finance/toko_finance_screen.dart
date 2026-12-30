@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../data/toko_state.dart';
+import '../../models/store_wallet_model.dart';
 import '../../services/toko_api_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/qris_matrix_image.dart';
 import '../../widgets/toko_ai_cs_sheet.dart';
 
 class TokoFinanceScreen extends StatefulWidget {
@@ -13,6 +16,7 @@ class TokoFinanceScreen extends StatefulWidget {
 
 class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
   String _activeFilter = 'Semua';
+  String _reportPeriod = 'Harian';
   bool _loadingInsight = false;
   String? _aiSalesInsight;
 
@@ -244,6 +248,286 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
     );
   }
 
+  void _showTopUpQrisDialog() {
+    final presets = [10000, 20000, 50000, 100000, 200000];
+    int selectedAmount = 50000;
+    final customController = TextEditingController();
+    bool creating = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          return Container(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              16,
+              20,
+              MediaQuery.of(ctx).viewInsets.bottom + 24,
+            ),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Top Up Saldo via QRIS',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(sheetCtx),
+                      ),
+                    ],
+                  ),
+                  const Text(
+                    'Pilih nominal atau masukkan jumlah top up saldo toko.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: presets.map((amt) {
+                      final isSel = selectedAmount == amt &&
+                          customController.text.trim().isEmpty;
+                      return ChoiceChip(
+                        label: Text('Rp ${_formatRp(amt)}'),
+                        selected: isSel,
+                        selectedColor: AppColors.primary,
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: isSel ? Colors.white : AppColors.textPrimary,
+                        ),
+                        onSelected: (_) {
+                          setSheetState(() {
+                            selectedAmount = amt;
+                            customController.clear();
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: customController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(
+                      labelText: 'Nominal lain (min. Rp 10.000)',
+                      prefixText: 'Rp ',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onChanged: (v) {
+                      final parsed = int.tryParse(v.trim());
+                      if (parsed != null && parsed > 0) {
+                        setSheetState(() => selectedAmount = parsed);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      key: const Key('btn_toko_generate_qris'),
+                      onPressed: creating
+                          ? null
+                          : () async {
+                              if (selectedAmount < 10000) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Minimal top up Rp 10.000'),
+                                    backgroundColor: AppColors.danger,
+                                  ),
+                                );
+                                return;
+                              }
+                              setSheetState(() => creating = true);
+                              try {
+                                final qris = await TokoApiService()
+                                    .generateTopUpQris(
+                                  baseAmount: selectedAmount,
+                                );
+                                if (!sheetCtx.mounted || !mounted) return;
+                                Navigator.pop(sheetCtx);
+                                _showQrisPaymentDialog(qris);
+                              } catch (e) {
+                                if (!ctx.mounted) return;
+                                setSheetState(() => creating = false);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Gagal membuat QRIS Top Up: $e'),
+                                    backgroundColor: AppColors.danger,
+                                  ),
+                                );
+                              }
+                            },
+                      icon: creating
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.qr_code_2_rounded),
+                      label: Text(
+                        creating ? 'Membuat QRIS...' : 'Buat Kode QRIS',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _showQrisPaymentDialog(QrisTopUpResult initialQris) {
+    var currentQris = initialQris;
+    var checking = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            title: const Text(
+              'Top Up QRIS Dinamis',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Nominal Dasar: Rp ${_formatRp(currentQris.baseAmount)}'),
+                  Text('Kode Unik: +${currentQris.uniqueCode}'),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Total Transfer Tepat: Rp ${_formatRp(currentQris.payableAmount)}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text('Status: ${currentQris.status}'),
+                  const SizedBox(height: 12),
+                  Center(
+                    child: TokoQrisMatrixImage(
+                      qrSvg: currentQris.qrSvg,
+                      size: 185,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF6F5FB),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: SelectableText(
+                      currentQris.qrisPayload,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton.icon(
+                    onPressed: () {
+                      Clipboard.setData(
+                        ClipboardData(text: currentQris.qrisPayload),
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Payload QRIS disalin')),
+                      );
+                    },
+                    icon: const Icon(Icons.copy, size: 16),
+                    label: const Text('Salin Payload QRIS'),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Tutup'),
+              ),
+              ElevatedButton(
+                onPressed: checking
+                    ? null
+                    : () async {
+                        setDialogState(() => checking = true);
+                        try {
+                          final latest = await TokoApiService()
+                              .getQrisStatus(currentQris.referenceId);
+                          if (!ctx.mounted) return;
+                          setDialogState(() {
+                            currentQris = latest;
+                            checking = false;
+                          });
+                          if (latest.status.toUpperCase() == 'PAID') {
+                            Navigator.of(dialogCtx).pop();
+                            await _loadWallet();
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Top Up QRIS Rp ${_formatRp(latest.payableAmount)} berhasil!',
+                                ),
+                                backgroundColor: AppColors.success,
+                              ),
+                            );
+                          }
+                        } catch (_) {
+                          if (ctx.mounted) {
+                            setDialogState(() => checking = false);
+                          }
+                        }
+                      },
+                child: Text(checking ? 'Memeriksa...' : 'Cek Status Pembayaran'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   void _showAddBankSheet() {
     showModalBottomSheet(
       context: context,
@@ -280,6 +564,13 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
           ],
         ),
         actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogCtx);
+              _showAddBankSheet();
+            },
+            child: const Text('Ubah Rekening'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('Tutup'),
@@ -358,6 +649,8 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
                   _buildBalanceCard(formattedBalance),
                   const SizedBox(height: 14),
                   _buildAiInsightCard(),
+                  const SizedBox(height: 14),
+                  _buildSalesReportCard(),
                   const SizedBox(height: 22),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -569,14 +862,260 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: IconButton(
-                  icon: const Icon(Icons.add, color: Colors.white),
-                  onPressed: _showAddBankSheet,
+                  key: const Key('btn_toko_topup_qris'),
+                  tooltip: 'Top Up Saldo via QRIS',
+                  icon: const Icon(Icons.qr_code_2_rounded, color: Colors.white),
+                  onPressed: _showTopUpQrisDialog,
                 ),
               ),
             ],
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSalesReportCard() {
+    return ValueListenableBuilder<List<Map<String, dynamic>>>(
+      valueListenable: TokoState.orders,
+      builder: (context, orders, _) {
+        final completed = orders.where((o) {
+          final tab = (o['tab'] ?? '').toString();
+          final raw = (o['rawStatus'] ?? '').toString().toUpperCase();
+          return tab == 'selesai' || raw == 'COMPLETED' || raw == 'DELIVERED';
+        }).toList();
+
+        int parsePrice(dynamic raw) {
+          final digits = (raw ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+          return int.tryParse(digits) ?? 0;
+        }
+
+        final now = DateTime.now();
+        final int bucketCount = _reportPeriod == 'Harian'
+            ? 7
+            : (_reportPeriod == 'Mingguan' ? 4 : 6);
+        final labels = List<String>.generate(bucketCount, (i) {
+          if (_reportPeriod == 'Harian') {
+            final d = now.subtract(Duration(days: bucketCount - 1 - i));
+            return '${d.day}/${d.month}';
+          } else if (_reportPeriod == 'Mingguan') {
+            return 'M-${bucketCount - i}';
+          } else {
+            final m = DateTime(now.year, now.month - (bucketCount - 1 - i), 1);
+            const names = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+            return names[(m.month - 1).clamp(0, 11)];
+          }
+        });
+        final values = List<int>.filled(bucketCount, 0);
+        final menuCounts = <String, int>{};
+
+        for (final o in completed) {
+          final price = parsePrice(o['price']);
+          final createdStr = (o['createdAt'] ?? '').toString();
+          final dt = DateTime.tryParse(createdStr) ?? now;
+          int idx = bucketCount - 1;
+          if (_reportPeriod == 'Harian') {
+            final diff = DateTime(now.year, now.month, now.day)
+                .difference(DateTime(dt.year, dt.month, dt.day))
+                .inDays;
+            idx = bucketCount - 1 - diff;
+          } else if (_reportPeriod == 'Mingguan') {
+            final diff = now.difference(dt).inDays ~/ 7;
+            idx = bucketCount - 1 - diff;
+          } else {
+            final diff = (now.year - dt.year) * 12 + (now.month - dt.month);
+            idx = bucketCount - 1 - diff;
+          }
+          if (idx >= 0 && idx < bucketCount) {
+            values[idx] += price;
+          }
+
+          final details = o['itemDetails'] as List<dynamic>?;
+          if (details != null && details.isNotEmpty) {
+            for (final it in details) {
+              if (it is Map) {
+                final name = (it['name'] ?? '').toString().trim();
+                final qty = (it['qty'] as num?)?.toInt() ?? 1;
+                if (name.isNotEmpty) {
+                  menuCounts[name] = (menuCounts[name] ?? 0) + qty;
+                }
+              }
+            }
+          } else {
+            final fallbackName = (o['items'] ?? '').toString().trim();
+            if (fallbackName.isNotEmpty) {
+              menuCounts[fallbackName] = (menuCounts[fallbackName] ?? 0) + 1;
+            }
+          }
+        }
+
+        final totalRevenue = values.fold<int>(0, (a, b) => a + b);
+        final maxVal = values.fold<int>(0, (a, b) => a > b ? a : b);
+        final topMenus = menuCounts.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.borderLight),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Laporan Penjualan',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'Rp ${_formatRp(totalRevenue)}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: ['Harian', 'Mingguan', 'Bulanan'].map((p) {
+                  final sel = _reportPeriod == p;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(
+                        p,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: sel ? Colors.white : AppColors.textPrimary,
+                        ),
+                      ),
+                      selected: sel,
+                      selectedColor: AppColors.primary,
+                      backgroundColor: AppColors.background,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => _reportPeriod = p),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                height: 110,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: List.generate(bucketCount, (i) {
+                    final ratio = maxVal > 0 ? values[i] / maxVal : 0.0;
+                    return Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 300),
+                            width: 18,
+                            height: (ratio * 78).clamp(4.0, 78.0),
+                            decoration: BoxDecoration(
+                              color: values[i] > 0
+                                  ? AppColors.primary
+                                  : AppColors.borderLight,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            labels[i],
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Menu Terlaris',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (topMenus.isEmpty)
+                const Text(
+                  'Belum ada data penjualan menu selesai.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                )
+              else
+                ...topMenus.take(3).toList().asMap().entries.map((entry) {
+                  final rank = entry.key + 1;
+                  final m = entry.value;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 20,
+                          height: 20,
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(
+                            color: AppColors.primarySoft,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Text(
+                            '$rank',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            m.key,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${m.value}x terjual',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        );
+      },
     );
   }
 

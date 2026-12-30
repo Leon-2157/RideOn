@@ -1355,6 +1355,7 @@ class _RadarScreenState extends State<RadarScreen>
     return DriverLiveMap(
       driverLat: _currentPosition?.latitude,
       driverLng: _currentPosition?.longitude,
+      driverHeading: _currentPosition?.heading,
       pickupLat: live?.pickupLat,
       pickupLng: live?.pickupLng,
       dropoffLat: live?.dropoffLat,

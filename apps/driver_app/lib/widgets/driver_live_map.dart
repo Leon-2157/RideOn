@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -9,6 +10,7 @@ import 'package:latlong2/latlong.dart' as latlong;
 class DriverLiveMap extends StatefulWidget {
   final double? driverLat;
   final double? driverLng;
+  final double? driverHeading;
   final double? pickupLat;
   final double? pickupLng;
   final double? dropoffLat;
@@ -19,6 +21,7 @@ class DriverLiveMap extends StatefulWidget {
     super.key,
     this.driverLat,
     this.driverLng,
+    this.driverHeading,
     this.pickupLat,
     this.pickupLng,
     this.dropoffLat,
@@ -30,19 +33,91 @@ class DriverLiveMap extends StatefulWidget {
   State<DriverLiveMap> createState() => _DriverLiveMapState();
 }
 
-class _DriverLiveMapState extends State<DriverLiveMap> {
+class _DriverLiveMapState extends State<DriverLiveMap>
+    with SingleTickerProviderStateMixin {
   final MapController _mapController = MapController();
   List<latlong.LatLng> _osrmRoutePoints = const [];
   String _lastRouteKey = '';
 
-  bool _isValidCoord(double? lat, double? lng) =>
-      lat != null && lng != null && (lat != 0.0 || lng != 0.0);
+  late final AnimationController _driverAnimController;
+  latlong.LatLng? _animFromDriver;
+  latlong.LatLng? _animToDriver;
+  double _animFromHeading = 0.0;
+  double _animToHeading = 0.0;
+
+  double _normalizeHeading(double deg) {
+    final m = deg % 360.0;
+    return m < 0 ? m + 360.0 : m;
+  }
+
+  double _shortestAngleDelta(double fromDeg, double toDeg) {
+    double diff = (toDeg - fromDeg) % 360.0;
+    if (diff > 180.0) diff -= 360.0;
+    if (diff < -180.0) diff += 360.0;
+    return diff;
+  }
+
+  latlong.LatLng? _interpolatedDriverPoint() {
+    if (_animToDriver == null) return null;
+    if (_animFromDriver == null) return _animToDriver;
+    final t = Curves.easeInOut.transform(_driverAnimController.value);
+    final lat = _animFromDriver!.latitude +
+        (_animToDriver!.latitude - _animFromDriver!.latitude) * t;
+    final lng = _animFromDriver!.longitude +
+        (_animToDriver!.longitude - _animFromDriver!.longitude) * t;
+    return latlong.LatLng(lat, lng);
+  }
+
+  double _interpolatedHeading() {
+    final t = Curves.easeInOut.transform(_driverAnimController.value);
+    final delta = _shortestAngleDelta(_animFromHeading, _animToHeading);
+    return _animFromHeading + delta * t;
+  }
+
+  void _syncDriverAnimation({bool animate = true}) {
+    if (!_isValidCoord(widget.driverLat, widget.driverLng)) return;
+    final target = latlong.LatLng(widget.driverLat!, widget.driverLng!);
+    final targetHeading = widget.driverHeading != null &&
+            widget.driverHeading!.isFinite &&
+            widget.driverHeading! >= 0
+        ? _normalizeHeading(widget.driverHeading!)
+        : _animToHeading;
+
+    if (!animate || _animToDriver == null) {
+      _animFromDriver = target;
+      _animToDriver = target;
+      _animFromHeading = targetHeading;
+      _animToHeading = targetHeading;
+      _driverAnimController.value = 1.0;
+      return;
+    }
+
+    _animFromDriver = _interpolatedDriverPoint() ?? _animToDriver;
+    _animToDriver = target;
+    _animFromHeading = _interpolatedHeading();
+    _animToHeading = targetHeading;
+    _driverAnimController.forward(from: 0.0);
+  }
 
   @override
   void initState() {
     super.initState();
+    _driverAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 650),
+    );
+    _syncDriverAnimation(animate: false);
     _maybeFetchOsrmRoute();
   }
+
+  @override
+  void dispose() {
+    _driverAnimController.dispose();
+    super.dispose();
+  }
+
+  bool _isValidCoord(double? lat, double? lng) =>
+      lat != null && lng != null && (lat != 0.0 || lng != 0.0);
 
   Future<void> _maybeFetchOsrmRoute() async {
     if (!widget.showRoute) return;
@@ -101,11 +176,16 @@ class _DriverLiveMapState extends State<DriverLiveMap> {
   void didUpdateWidget(covariant DriverLiveMap oldWidget) {
     super.didUpdateWidget(oldWidget);
     final driverChanged = widget.driverLat != oldWidget.driverLat ||
-        widget.driverLng != oldWidget.driverLng;
+        widget.driverLng != oldWidget.driverLng ||
+        widget.driverHeading != oldWidget.driverHeading;
     final pickupChanged = widget.pickupLat != oldWidget.pickupLat ||
         widget.pickupLng != oldWidget.pickupLng;
     final dropoffChanged = widget.dropoffLat != oldWidget.dropoffLat ||
         widget.dropoffLng != oldWidget.dropoffLng;
+
+    if (driverChanged) {
+      _syncDriverAnimation(animate: true);
+    }
 
     if (driverChanged || pickupChanged || dropoffChanged) {
       if (pickupChanged || dropoffChanged) {
@@ -200,39 +280,52 @@ class _DriverLiveMapState extends State<DriverLiveMap> {
                   ),
                 ],
               ),
-            MarkerLayer(
-              markers: [
-                if (pickupPoint != null)
-                  Marker(
-                    point: pickupPoint,
-                    width: 40,
-                    height: 40,
-                    child: _buildPin(
-                      icon: Icons.storefront_rounded,
-                      color: const Color(0xFFFF6D00),
-                    ),
-                  ),
-                if (dropoffPoint != null)
-                  Marker(
-                    point: dropoffPoint,
-                    width: 40,
-                    height: 40,
-                    child: _buildPin(
-                      icon: Icons.location_on_rounded,
-                      color: const Color(0xFF16A34A),
-                    ),
-                  ),
-                if (driverPoint != null)
-                  Marker(
-                    point: driverPoint,
-                    width: 44,
-                    height: 44,
-                    child: _buildPin(
-                      icon: Icons.two_wheeler_rounded,
-                      color: const Color(0xFF6B48FC),
-                    ),
-                  ),
-              ],
+            AnimatedBuilder(
+              animation: _driverAnimController,
+              builder: (context, _) {
+                final animatedDriver =
+                    _interpolatedDriverPoint() ?? driverPoint;
+                final headingDeg = _interpolatedHeading();
+                return MarkerLayer(
+                  markers: [
+                    if (pickupPoint != null)
+                      Marker(
+                        point: pickupPoint,
+                        width: 40,
+                        height: 40,
+                        child: _buildPin(
+                          icon: Icons.storefront_rounded,
+                          color: const Color(0xFFFF6D00),
+                        ),
+                      ),
+                    if (dropoffPoint != null)
+                      Marker(
+                        point: dropoffPoint,
+                        width: 40,
+                        height: 40,
+                        child: _buildPin(
+                          icon: Icons.location_on_rounded,
+                          color: const Color(0xFF16A34A),
+                        ),
+                      ),
+                    if (animatedDriver != null)
+                      Marker(
+                        point: animatedDriver,
+                        width: 44,
+                        height: 44,
+                        child: _buildPin(
+                          icon: widget.driverHeading != null
+                              ? Icons.navigation_rounded
+                              : Icons.two_wheeler_rounded,
+                          color: const Color(0xFF6B48FC),
+                          angleRad: widget.driverHeading != null
+                              ? headingDeg * math.pi / 180.0
+                              : 0.0,
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -267,7 +360,11 @@ class _DriverLiveMapState extends State<DriverLiveMap> {
     );
   }
 
-  Widget _buildPin({required IconData icon, required Color color}) {
+  Widget _buildPin({
+    required IconData icon,
+    required Color color,
+    double angleRad = 0.0,
+  }) {
     return Container(
       decoration: BoxDecoration(
         color: color,
@@ -281,7 +378,10 @@ class _DriverLiveMapState extends State<DriverLiveMap> {
           ),
         ],
       ),
-      child: Icon(icon, color: Colors.white, size: 20),
+      child: Transform.rotate(
+        angle: angleRad,
+        child: Icon(icon, color: Colors.white, size: 20),
+      ),
     );
   }
 }

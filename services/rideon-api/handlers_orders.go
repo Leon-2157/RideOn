@@ -1191,6 +1191,17 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				s.handleOrderRating(w, r, orderID)
+			case "rebroadcast":
+				participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
+				if pErr != nil {
+					writeJSON(w, statusCode, map[string]any{"error": pErr.Error()})
+					return
+				}
+				if !participants.allowsUser(claims.UserID, claims.Role) {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
+				s.handleRebroadcastOrder(w, r, orderID)
 			case "call-ring":
 				participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
 				if pErr != nil {
@@ -1395,7 +1406,14 @@ func (s *Server) handleStoreRejectOrder(w http.ResponseWriter, r *http.Request, 
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": orderID, "status": "CANCELLED", "cancel_reason": body.Reason})
+	refundedAmt := s.refundPaidOrderToCustomerWallet(r.Context(), orderID, body.Reason)
+	s.pingOrderRTDBAsync(orderID, "CANCELLED", "", "", "", 0, nil)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":              orderID,
+		"status":          "CANCELLED",
+		"cancel_reason":   body.Reason,
+		"refunded_amount": refundedAmt,
+	})
 }
 
 // handleAcceptDriverOrder enforces an Atomic Conditional UPDATE in MySQL InnoDB
@@ -1617,8 +1635,20 @@ func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request,
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
+	var refundedAmt int64
+	if st == "CANCELLED" {
+		reason := strings.TrimSpace(body.CancelReason)
+		if reason == "" {
+			reason = "Pesanan dibatalkan"
+		}
+		refundedAmt = s.refundPaidOrderToCustomerWallet(r.Context(), orderID, reason)
+	}
 	s.pingOrderRTDBAsync(orderID, st, "", "", "", 0, nil)
-	writeJSON(w, http.StatusOK, map[string]any{"id": orderID, "status": st})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":              orderID,
+		"status":          st,
+		"refunded_amount": refundedAmt,
+	})
 }
 
 func (s *Server) handleFlexSendReceipt(w http.ResponseWriter, r *http.Request, orderID string) {
@@ -1998,6 +2028,24 @@ func (s *Server) handleInternalQRISPaid(w http.ResponseWriter, r *http.Request) 
 
 	purpose := strings.ToUpper(strings.TrimSpace(body.Purpose))
 	orderID := strings.TrimSpace(body.OrderID)
+	if purpose == "CUSTOMER_TOPUP" {
+		s.processCustomerTopupPaid(r.Context(), strings.TrimSpace(body.UserID), strings.TrimSpace(body.ReferenceID), body.Amount, body.WalletBalanceAfter)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"purpose":      "CUSTOMER_TOPUP",
+			"reference_id": strings.TrimSpace(body.ReferenceID),
+		})
+		return
+	}
+	if purpose == "STORE_TOPUP" {
+		s.processStoreTopupPaid(r.Context(), strings.TrimSpace(body.UserID), strings.TrimSpace(body.ReferenceID), body.Amount, body.WalletBalanceAfter)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"purpose":      "STORE_TOPUP",
+			"reference_id": strings.TrimSpace(body.ReferenceID),
+		})
+		return
+	}
 	if purpose == "DRIVER_TOPUP" || (orderID == "" && strings.TrimSpace(body.UserID) != "") {
 		s.processDriverTopupPaid(r.Context(), strings.TrimSpace(body.UserID), strings.TrimSpace(body.ReferenceID), body.Amount, body.WalletBalanceAfter)
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -2025,6 +2073,233 @@ func (s *Server) handleInternalQRISPaid(w http.ResponseWriter, r *http.Request) 
 		"status":         nextStatus,
 		"payment_status": "PAID",
 	})
+}
+
+func (s *Server) processCustomerTopupPaid(ctx context.Context, userID, referenceID string, amount int64, walletBalanceAfter *int64) {
+	if userID == "" {
+		return
+	}
+	var currentBal int64
+	_ = s.db.QueryRowContext(ctx, `
+		SELECT COALESCE(balance, 0) FROM wallets WHERE owner_type = 'CUSTOMER' AND owner_id = ? LIMIT 1
+	`, userID).Scan(&currentBal)
+	finalBal := currentBal
+	if walletBalanceAfter != nil {
+		finalBal = *walletBalanceAfter
+	}
+	bodyMsg := fmt.Sprintf("Top-up Saldo Dompet RideOn sebesar Rp %d berhasil masuk. Saldo Anda kini Rp %d.", amount, finalBal)
+	if amount <= 0 {
+		bodyMsg = "Top-up Saldo Dompet RideOn Anda telah terkonfirmasi lunas."
+	}
+	s.notifyUserAsync(
+		userID,
+		"Top-Up Saldo RideOn Berhasil",
+		bodyMsg,
+		"Top-Up Saldo Dompet RideOn Berhasil",
+		fmt.Sprintf("<p>%s</p><p>Referensi: <strong>%s</strong></p>", bodyMsg, referenceID),
+	)
+}
+
+// refundPaidOrderToCustomerWallet atomically and idempotently refunds a PAID order
+// into the customer's wallet (owner_type = 'CUSTOMER') and marks payment_status = 'REFUNDED'.
+func (s *Server) refundPaidOrderToCustomerWallet(ctx context.Context, orderID, reason string) int64 {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0
+	}
+	defer tx.Rollback()
+
+	var (
+		customerID    string
+		orderCode     string
+		paymentStatus string
+		totalPay      int64
+	)
+	err = tx.QueryRowContext(ctx, `
+		SELECT customer_id, order_code, payment_status, total_customer_pay
+		FROM orders WHERE id = ? FOR UPDATE
+	`, orderID).Scan(&customerID, &orderCode, &paymentStatus, &totalPay)
+	if err != nil || customerID == "" || totalPay <= 0 {
+		return 0
+	}
+	if !strings.EqualFold(paymentStatus, "PAID") {
+		return 0
+	}
+
+	walletID, balBefore, wErr := s.getOrCreateWalletTx(ctx, tx, "CUSTOMER", customerID)
+	if wErr != nil {
+		return 0
+	}
+	balAfter := balBefore + totalPay
+	if _, err := tx.ExecContext(ctx, `UPDATE wallets SET balance = ? WHERE id = ?`, balAfter, walletID); err != nil {
+		return 0
+	}
+	desc := fmt.Sprintf("Refund Pesanan %s (%s)", orderCode, reason)
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description)
+		VALUES (?, ?, 'REFUND_ORDER', ?, ?, ?, 'ORDER', ?, ?)
+	`, newUUIDv4(), walletID, totalPay, balBefore, balAfter, orderID, desc); err != nil {
+		return 0
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE orders SET payment_status = 'REFUNDED' WHERE id = ?`, orderID); err != nil {
+		return 0
+	}
+	if err := tx.Commit(); err != nil {
+		return 0
+	}
+
+	bodyMsg := fmt.Sprintf("Pesanan %s dibatalkan (%s). Dana Rp %d telah dikembalikan otomatis ke Saldo Dompet RideOn Anda (saldo kini Rp %d).", orderCode, reason, totalPay, balAfter)
+	s.notifyUserAsync(
+		customerID,
+		"Dana Dikembalikan ke Dompet",
+		bodyMsg,
+		"Refund Pesanan RideOn",
+		fmt.Sprintf("<p>%s</p>", bodyMsg),
+	)
+	return totalPay
+}
+
+func (s *Server) handleRebroadcastOrder(w http.ResponseWriter, r *http.Request, orderID string) {
+	var (
+		status, vType, pMethod, pAddr, dAddr string
+		talEst, totalPay                     int64
+	)
+	err := s.db.QueryRowContext(r.Context(), `
+		SELECT status, vehicle_type, payment_method, talangan_est_amount, pickup_address, dropoff_address, total_customer_pay
+		FROM orders WHERE id = ? LIMIT 1
+	`, orderID).Scan(&status, &vType, &pMethod, &talEst, &pAddr, &dAddr, &totalPay)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Order not found"})
+		return
+	}
+	if status != "SEARCHING_DRIVER" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Pesanan tidak sedang mencari kurir"})
+		return
+	}
+	newExpires := time.Now().Add(10 * time.Minute)
+	_, _ = s.db.ExecContext(r.Context(), `UPDATE orders SET offer_expires_at = ? WHERE id = ?`, newExpires, orderID)
+	eligibleDrivers := s.findEligibleDrivers(r.Context(), vType, pMethod, talEst)
+	s.pingOrderRTDBAsync(orderID, "SEARCHING_DRIVER", "", pAddr, dAddr, totalPay, eligibleDrivers)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"id":               orderID,
+		"status":           "SEARCHING_DRIVER",
+		"eligible_drivers": len(eligibleDrivers),
+	})
+}
+
+func (s *Server) startSearchingOrderTimeoutWorker() {
+	timeoutMin := int(s.getInt64Setting(context.Background(), "order_search_timeout_min", 10))
+	if timeoutMin < 3 {
+		timeoutMin = 10
+	}
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT id, order_code, customer_id, COALESCE(store_id, '')
+			FROM orders
+			WHERE status = 'SEARCHING_DRIVER'
+			  AND driver_id IS NULL
+			  AND COALESCE(offer_expires_at, DATE_ADD(created_at, INTERVAL ? MINUTE)) <= NOW()
+			LIMIT 20
+		`, timeoutMin)
+		if err != nil {
+			cancel()
+			continue
+		}
+		type expiredOrder struct {
+			id, code, customerID, storeID string
+		}
+		var expired []expiredOrder
+		for rows.Next() {
+			var o expiredOrder
+			if rows.Scan(&o.id, &o.code, &o.customerID, &o.storeID) == nil {
+				expired = append(expired, o)
+			}
+		}
+		rows.Close()
+
+		for _, o := range expired {
+			reason := "Tidak ada kurir yang tersedia"
+			res, uErr := s.db.ExecContext(ctx, `
+				UPDATE orders
+				SET status = 'CANCELLED', cancel_reason = ?
+				WHERE id = ? AND status = 'SEARCHING_DRIVER' AND driver_id IS NULL
+			`, reason, o.id)
+			if uErr != nil {
+				continue
+			}
+			aff, _ := res.RowsAffected()
+			if aff == 0 {
+				continue
+			}
+			refunded := s.refundPaidOrderToCustomerWallet(ctx, o.id, reason)
+			s.pingOrderRTDBAsync(o.id, "CANCELLED", "", "", "", 0, nil)
+			if refunded == 0 && o.customerID != "" {
+				s.notifyUserAsync(
+					o.customerID,
+					"Pesanan Dibatalkan Otomatis",
+					fmt.Sprintf("Pesanan %s dibatalkan otomatis karena belum ada kurir tersedia.", o.code),
+					"",
+					"",
+				)
+			}
+			if o.storeID != "" {
+				var storeUserID string
+				if s.db.QueryRowContext(ctx, `SELECT user_id FROM stores WHERE id = ? LIMIT 1`, o.storeID).Scan(&storeUserID) == nil && storeUserID != "" {
+					s.notifyUserAsync(
+						storeUserID,
+						"Pesanan Dibatalkan (Kurir Tidak Tersedia)",
+						fmt.Sprintf("Pesanan %s dibatalkan otomatis karena tidak ada kurir dalam batas waktu.", o.code),
+						"",
+						"",
+					)
+				}
+			}
+			log.Printf("[ORDER-TIMEOUT] auto-cancelled %s (%s), refunded=%d", o.code, o.id, refunded)
+		}
+		cancel()
+	}
+}
+
+func (s *Server) processStoreTopupPaid(ctx context.Context, userOrStoreID, referenceID string, amount int64, walletBalanceAfter *int64) {
+	if userOrStoreID == "" {
+		return
+	}
+	var storeUserID string
+	var currentBal int64
+	err := s.db.QueryRowContext(ctx, `
+		SELECT st.user_id, COALESCE(w.balance, 0)
+		FROM stores st
+		LEFT JOIN wallets w ON w.owner_type = 'STORE' AND w.owner_id = st.id
+		WHERE st.user_id = ? OR st.id = ?
+		LIMIT 1
+	`, userOrStoreID, userOrStoreID).Scan(&storeUserID, &currentBal)
+
+	targetUserID := userOrStoreID
+	if err == nil && storeUserID != "" {
+		targetUserID = storeUserID
+	}
+
+	finalBal := currentBal
+	if walletBalanceAfter != nil {
+		finalBal = *walletBalanceAfter
+	}
+
+	bodyMsg := fmt.Sprintf("Top-up saldo toko QRIS sebesar Rp %d berhasil masuk. Saldo aktif toko Anda kini Rp %d.", amount, finalBal)
+	if amount <= 0 {
+		bodyMsg = "Top-up saldo toko QRIS Anda telah terkonfirmasi lunas."
+	}
+	s.notifyUserAsync(
+		targetUserID,
+		"Top-Up Saldo Toko QRIS Berhasil",
+		bodyMsg,
+		"Top-Up Saldo Toko RideOn Berhasil",
+		fmt.Sprintf("<p>%s</p><p>Referensi: <strong>%s</strong></p>", bodyMsg, referenceID),
+	)
 }
 
 func (s *Server) processDriverTopupPaid(ctx context.Context, userOrDriverID, referenceID string, amount int64, walletBalanceAfter *int64) {

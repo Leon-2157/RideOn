@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/toko_state.dart';
 import '../../services/toko_api_service.dart';
 import '../../theme/app_colors.dart';
@@ -545,6 +547,10 @@ class _OperationalHoursSheetState extends State<_OperationalHoursSheet> {
   Timer? _clockTimer;
   DateTime _now = DateTime.now();
   bool _autoSyncRealtime = true;
+  bool _usePerDaySchedule = false;
+  late List<Map<String, dynamic>> _dailySchedules;
+
+  static const _schedulePrefsKey = 'toko_daily_schedules_v1';
 
   @override
   void initState() {
@@ -552,8 +558,71 @@ class _OperationalHoursSheetState extends State<_OperationalHoursSheet> {
     _daysController = TextEditingController(text: widget.days);
     _openController = TextEditingController(text: widget.openHour);
     _closeController = TextEditingController(text: widget.closeHour);
+    _dailySchedules = _indonesianWeekdays
+        .map((d) => <String, dynamic>{
+              'day': d,
+              'enabled': true,
+              'open': widget.openHour,
+              'close': widget.closeHour,
+            })
+        .toList();
+    unawaited(_loadPerDaySchedule());
     _clockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
+
+  Future<void> _loadPerDaySchedule() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_schedulePrefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final enabledFlag = decoded['enabled'] == true;
+      final list = decoded['days'] as List<dynamic>?;
+      if (list != null && list.length == 7 && mounted) {
+        setState(() {
+          _usePerDaySchedule = enabledFlag;
+          _dailySchedules = list
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _savePerDaySchedule() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _schedulePrefsKey,
+        jsonEncode({
+          'enabled': _usePerDaySchedule,
+          'days': _dailySchedules,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _pickDayTime(int index, String field) async {
+    final current = (_dailySchedules[index][field] ?? '08.00').toString();
+    final match = RegExp(r'^([01]\d|2[0-3])[:.]([0-5]\d)$').firstMatch(current);
+    final initial = match != null
+        ? TimeOfDay(hour: int.parse(match.group(1)!), minute: int.parse(match.group(2)!))
+        : TimeOfDay.fromDateTime(_now);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: initial,
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child ?? const SizedBox.shrink(),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _dailySchedules[index][field] =
+          '${picked.hour.toString().padLeft(2, '0')}.${picked.minute.toString().padLeft(2, '0')}';
     });
   }
 
@@ -783,6 +852,96 @@ class _OperationalHoursSheetState extends State<_OperationalHoursSheet> {
                     children: [
                       const Expanded(
                         child: Text(
+                          'Atur jadwal berbeda per hari (Senin – Minggu)',
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                        ),
+                      ),
+                      Switch(
+                        value: _usePerDaySchedule,
+                        onChanged: (v) => setState(() => _usePerDaySchedule = v),
+                        activeThumbColor: AppColors.primary,
+                      ),
+                    ],
+                  ),
+                  if (_usePerDaySchedule) ...[
+                    const SizedBox(height: 6),
+                    for (int i = 0; i < _dailySchedules.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 58,
+                              child: Text(
+                                _dailySchedules[i]['day'].toString().substring(0, 3),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            Switch(
+                              value: _dailySchedules[i]['enabled'] == true,
+                              onChanged: (v) => setState(
+                                () => _dailySchedules[i]['enabled'] = v,
+                              ),
+                              activeThumbColor: AppColors.primary,
+                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            if (_dailySchedules[i]['enabled'] == true) ...[
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () => _pickDayTime(i, 'open'),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(vertical: 6),
+                                    backgroundColor: Colors.white,
+                                  ),
+                                  child: Text(
+                                    _dailySchedules[i]['open'].toString(),
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                ),
+                              ),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 4),
+                                child: Text('-', style: TextStyle(fontSize: 12)),
+                              ),
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () => _pickDayTime(i, 'close'),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(vertical: 6),
+                                    backgroundColor: Colors.white,
+                                  ),
+                                  child: Text(
+                                    _dailySchedules[i]['close'].toString(),
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                ),
+                              ),
+                            ] else
+                              const Expanded(
+                                child: Text(
+                                  'Tutup / Libur',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.textSecondary,
+                                    fontStyle: FontStyle.italic,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Text(
                           'Sinkronkan status Buka/Tutup toko sesuai waktu realtime saat simpan',
                           style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
                         ),
@@ -841,8 +1000,31 @@ class _OperationalHoursSheetState extends State<_OperationalHoursSheet> {
                     );
                     return;
                   }
-                  final syncStatus = _autoSyncRealtime ? _evaluateRealtimeOpen() : null;
-                  widget.onSave(days, open, close, syncStatus);
+                  final effectiveDays = _usePerDaySchedule
+                      ? _dailySchedules
+                          .where((e) => e['enabled'] == true)
+                          .map((e) => e['day'].toString().substring(0, 3))
+                          .join(', ')
+                      : days;
+                  final todaySched = _dailySchedules[_now.weekday - 1];
+                  final saveOpen = _usePerDaySchedule && todaySched['enabled'] == true
+                      ? todaySched['open'].toString()
+                      : open;
+                  final saveClose = _usePerDaySchedule && todaySched['enabled'] == true
+                      ? todaySched['close'].toString()
+                      : close;
+                  unawaited(_savePerDaySchedule());
+                  final syncStatus = _autoSyncRealtime
+                      ? (_usePerDaySchedule
+                          ? (todaySched['enabled'] == true && _evaluateRealtimeOpen() == true)
+                          : _evaluateRealtimeOpen())
+                      : null;
+                  widget.onSave(
+                    effectiveDays.isNotEmpty ? effectiveDays : days,
+                    saveOpen,
+                    saveClose,
+                    syncStatus,
+                  );
                   Navigator.pop(context);
                 },
                 icon: const Icon(Icons.save_rounded, size: 18),

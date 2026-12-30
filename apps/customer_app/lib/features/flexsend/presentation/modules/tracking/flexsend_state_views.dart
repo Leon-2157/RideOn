@@ -53,6 +53,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
   final double? dropoffLng;
   final double? driverLat;
   final double? driverLng;
+  final double? driverHeading;
   final VoidCallback onAddLocation;
   final ValueChanged<int> onDeleteLocation;
   final ValueChanged<int> onAddItem;
@@ -98,6 +99,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
     this.dropoffLng,
     this.driverLat,
     this.driverLng,
+    this.driverHeading,
     required this.onAddLocation,
     required this.onDeleteLocation,
     required this.onAddItem,
@@ -124,6 +126,7 @@ class FlexSendStateViewBuilder extends StatelessWidget {
       dropoffLng: dropoffLng,
       driverLat: driverLat,
       driverLng: driverLng,
+      driverHeading: driverHeading,
       driverLabel: dName,
       isArrived: currentState == FlexSendState.arrived,
     );

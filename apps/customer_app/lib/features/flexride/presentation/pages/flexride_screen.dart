@@ -103,6 +103,7 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
   double? _dropoffLng;
   double? _driverLat;
   double? _driverLng;
+  double? _driverHeading;
   String? _trackedDriverId;
   List<LatLng>? _routePoints;
   Timer? _pollTimer;
@@ -541,10 +542,14 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
       if (raw is Map && mounted) {
         final lat = (raw['lat'] as num?)?.toDouble();
         final lng = (raw['lng'] as num?)?.toDouble();
+        final heading = (raw['heading'] as num?)?.toDouble();
         if (lat != null && lng != null) {
           setState(() {
             _driverLat = lat;
             _driverLng = lng;
+            if (heading != null && heading.isFinite) {
+              _driverHeading = heading;
+            }
           });
         }
       }
@@ -875,6 +880,7 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
               routePoints: _routePoints,
               driverLat: _driverLat,
               driverLng: _driverLng,
+              driverHeading: _driverHeading,
               driverLabel: _driverName.isNotEmpty ? _driverName : null,
             ),
             DriverTrackingSheet(
