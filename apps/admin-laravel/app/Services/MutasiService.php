@@ -6,6 +6,8 @@ use App\Models\Driver;
 use App\Models\Mutasi;
 use App\Models\Order;
 use App\Models\QrisTransaction;
+use App\Models\SystemSetting;
+use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletTransaction;
 use Carbon\Carbon;
@@ -154,10 +156,10 @@ class MutasiService
     {
         $normalized = strtolower($content . ' ' . $title . ' ' . $packageName . ' ' . $appName);
 
-        // Deteksi Provider
+        // Deteksi Provider (cek bank/e-wallet spesifik sebelum 'dana' agar frasa "dana masuk" tidak salah terdeteksi)
         $app = 'DANA';
-        if (str_contains($normalized, 'dana')) {
-            $app = 'DANA';
+        if (str_contains($normalized, 'bsi') || str_contains($normalized, 'byond') || str_contains($normalized, 'bankbsi')) {
+            $app = 'BSI';
         } elseif (str_contains($normalized, 'bca') || str_contains($normalized, 'mybca') || str_contains($normalized, 'm-transfer')) {
             $app = 'BCA';
         } elseif (str_contains($normalized, 'gopay') || str_contains($normalized, 'gojek')) {
@@ -172,6 +174,8 @@ class MutasiService
             $app = 'BNI';
         } elseif (str_contains($normalized, 'ovo')) {
             $app = 'OVO';
+        } elseif (str_contains($normalized, 'dana')) {
+            $app = 'DANA';
         } elseif (!empty($appName)) {
             $app = strtoupper($appName);
         }
@@ -322,6 +326,15 @@ class MutasiService
             $walletBalanceAfter
         );
 
+        $waLabel = $orderCode !== '' ? $orderCode : $tx->reference_id;
+        $this->sendWaNotifications(
+            $tx->purpose,
+            $waLabel,
+            (int) $tx->amount,
+            $tx->user_id,
+            $mutasi->app_name
+        );
+
         if ($tx->purpose === 'DRIVER_TOPUP') {
             return ['message' => "Sukses! Top-Up Driver {$tx->reference_id} sebesar Rp " . number_format((float) $tx->amount, 0, ',', '.') . ' berhasil diverifikasi otomatis lunas.'];
         }
@@ -353,6 +366,14 @@ class MutasiService
             $order->customer_id,
             (int) $mutasi->nominal,
             null
+        );
+
+        $this->sendWaNotifications(
+            'ORDER_PAYMENT',
+            $order->order_code,
+            (int) $mutasi->nominal,
+            $order->customer_id,
+            $mutasi->app_name
         );
     }
 
@@ -434,10 +455,11 @@ class MutasiService
 
         try {
             $payload = [
-                'reference_id' => $referenceId,
-                'purpose'      => $purpose,
-                'user_id'      => $userId,
-                'amount'       => $amount,
+                'reference_id'   => $referenceId,
+                'purpose'        => $purpose,
+                'user_id'        => $userId,
+                'amount'         => $amount,
+                'just_confirmed' => true,
             ];
             if ($orderId) {
                 $payload['order_id'] = $orderId;
@@ -451,6 +473,65 @@ class MutasiService
                 ->post(rtrim($baseUrl, '/') . '/v1/internal/qris-paid', $payload);
         } catch (\Throwable $e) {
             Log::warning('[MutasiService] Gagal mengirim hook internal ke rideon-api: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Kirim notifikasi WhatsApp otomatis ke nomor tujuan pembayaran & pengguna ketika flag aktif.
+     */
+    protected function sendWaNotifications(string $purpose, string $label, int $amount, ?string $userId, ?string $appName = null): void
+    {
+        if (!config('mutasi.send_wa_notification')) {
+            return;
+        }
+
+        $waBaseUrl = rtrim((string) config('services.rideon.wa_base_url'), '/');
+        $waSecret = (string) config('services.rideon.wa_secret');
+        if ($waBaseUrl === '' || $waSecret === '') {
+            return;
+        }
+
+        $targets = [];
+        $receiverPhone = '';
+        if (Schema::hasTable('system_settings')) {
+            $receiverPhone = (string) (SystemSetting::where('key', 'payment_notify_phone')->value('value') ?? '');
+        }
+        if (trim($receiverPhone) === '') {
+            $receiverPhone = (string) config('mutasi.notify_phone', '');
+        }
+        if (trim($receiverPhone) !== '') {
+            $targets[] = trim($receiverPhone);
+        }
+
+        if ($userId && Schema::hasTable('users')) {
+            $userPhone = (string) (User::where('id', $userId)->value('phone') ?? '');
+            if (trim($userPhone) !== '') {
+                $targets[] = trim($userPhone);
+            }
+        }
+
+        $targets = array_values(array_unique(array_filter($targets)));
+        if (empty($targets)) {
+            return;
+        }
+
+        $formattedAmount = number_format($amount, 0, ',', '.');
+        $provider = $appName ? strtoupper($appName) : 'QRIS';
+        $message = $purpose === 'DRIVER_TOPUP'
+            ? "[RideOn {$provider}] Top-Up Driver {$label} sebesar Rp {$formattedAmount} telah diterima dan terverifikasi lunas."
+            : "[RideOn {$provider}] Pembayaran {$label} sebesar Rp {$formattedAmount} telah diterima dan terverifikasi lunas.";
+
+        foreach ($targets as $phone) {
+            try {
+                Http::timeout(4)
+                    ->withHeaders(['X-Gateway-Secret' => $waSecret])
+                    ->post($waBaseUrl . '/send', [
+                        'target'  => $phone,
+                        'message' => $message,
+                    ]);
+            } catch (\Throwable $e) {
+                Log::warning('[MutasiService] Gagal mengirim notif WA pembayaran: ' . $e->getMessage());
+            }
         }
     }
 }

@@ -64,12 +64,16 @@ extension CustomerApiCatalogExt on CustomerApiService {
   }
 
   /// Warms TLS connection and refreshes Home/FlexFood catalogs in parallel during Splash.
-  Future<void> prefetchHomeCatalog() async {
+  Future<void> prefetchHomeCatalog({
+    void Function(List<PublicMenuItem>)? onMenusReady,
+  }) async {
     if (CustomerApiService.enableLocalFallback || clientOverride != null) {
       return;
     }
     await Future.wait<void>([
-      getPublicMenus().then((_) {}, onError: (_) {}),
+      getPublicMenus().then<void>((menus) {
+        onMenusReady?.call(menus);
+      }, onError: (_) {}),
       getStores().then((_) {}, onError: (_) {}),
       getPromotions().then((_) {}, onError: (_) {}),
       getTourismDestinations().then((_) {}, onError: (_) {}),

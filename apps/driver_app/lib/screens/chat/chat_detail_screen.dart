@@ -57,6 +57,9 @@ class ChatDetailScreen extends StatefulWidget {
   final List<ChatMessage>? initialMessages;
   final String? orderId;
 
+  final WebRtcCallService Function({ValueChanged<String>? onStatusChanged})
+      createCallService;
+
   const ChatDetailScreen({
     super.key,
     this.customerName = 'Pelanggan',
@@ -64,6 +67,7 @@ class ChatDetailScreen extends StatefulWidget {
     this.isOnline = true,
     this.initialMessages,
     this.orderId,
+    this.createCallService = WebRtcCallService.new,
   });
 
   @override
@@ -81,7 +85,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   WebRtcCallService? _activeCallService;
   bool _hasIncomingCall = false;
 
-  // State untuk overlay panggilan telepon fallback (mode tanpa orderId)
+  String _callStatus = 'Menghubungi...';
   bool _isInCall = false;
   bool _isMuted = false;
   bool _isSpeakerOn = false;
@@ -192,12 +196,20 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       }
     }
 
+    final isCall = text.trim().startsWith('📞') ||
+        text.trim().startsWith('Panggilan suara') ||
+        text.trim().startsWith('Panggilan berakhir') ||
+        text.trim().startsWith('Panggilan tidak terjawab') ||
+        text.trim().startsWith('Panggilan ditolak');
+
     _messages.add(
       ChatMessage(
         id: msgId.isNotEmpty ? msgId : null,
         text: text,
         time: timeStr,
         isFromDriver: role == 'DRIVER',
+        isCallStatus: isCall,
+        callStatusText: isCall ? text.replaceFirst('📞', '').trim() : null,
       ),
     );
   }
@@ -274,45 +286,67 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   }
 
   void _startCall() {
-    final orderId = widget.orderId;
-    if (orderId != null && orderId.isNotEmpty) {
-      _activeCallService = WebRtcCallService();
-      unawaited(
-        _activeCallService!.startCall(
-          orderId: orderId,
-          callerRole: 'DRIVER',
-        ),
-      );
-    }
+    if (_isInCall) return;
+    final orderId = widget.orderId ?? '';
     setState(() {
       _isInCall = true;
+      _callStatus = orderId.isEmpty ? 'Tidak ada pesanan aktif' : 'Menghubungi...';
       _callDurationSeconds = 0;
+      _isMuted = false;
+      _isSpeakerOn = false;
     });
-    _callTimer?.cancel();
-    _callTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (mounted) {
+    if (orderId.isEmpty) return;
+
+    late final WebRtcCallService service;
+    service = widget.createCallService(onStatusChanged: (status) {
+      if (!mounted || _activeCallService != service) return;
+      if (status == 'ENDED' || status == 'REJECTED') {
+        _endCall();
+      } else if (status == 'UNAVAILABLE' || status == 'LOCAL_ONLY') {
+        setState(() => _callStatus = 'Panggilan tidak tersedia');
+      } else if (status == 'CONNECTED' && _callTimer == null) {
+        // CONNECTED is emitted after applying the recipient's SDP answer.
         setState(() {
-          _callDurationSeconds++;
+          _callTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+            setState(() => _callDurationSeconds = timer.tick);
+          });
         });
       }
     });
+    _activeCallService = service;
+    unawaited(service.startCall(orderId: orderId, callerRole: 'DRIVER'));
   }
 
   void _endCall() {
+    final elapsed = _callDurationSeconds;
     _callTimer?.cancel();
+    _callTimer = null;
     unawaited(_activeCallService?.endCall());
     _activeCallService = null;
+    final label = elapsed >= 5
+        ? '📞 Panggilan suara (${_formatDuration(elapsed)})'
+        : '📞 Panggilan berakhir';
     setState(() {
       _isInCall = false;
       _messages.add(
         ChatMessage(
-          text: '',
+          text: label,
           time: _formatIsoTime(''),
+          isFromDriver: true,
           isCallStatus: true,
-          callStatusText: 'Panggilan berakhir',
+          callStatusText: label.replaceFirst('📞', '').trim(),
         ),
       );
     });
+    final orderId = widget.orderId;
+    if (orderId != null && orderId.isNotEmpty && DriverApiService().hasSession) {
+      unawaited(
+        DriverApiService().sendOrderMessage(orderId, label).then((saved) {
+          final id = (saved['id'] ?? '').toString();
+          if (id.isNotEmpty) _seenMessageIds.add(id);
+        }).catchError((_) {}),
+      );
+    }
   }
 
   String _formatDuration(int totalSeconds) {
@@ -729,28 +763,11 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       child: SafeArea(
         child: Column(
           children: [
-            // Top Bar Panggilan
+            // Top Bar Panggilan (tanpa tombol back di sudut atas saat telepon berlangsung)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
                 children: [
-                  InkWell(
-                    onTap: _endCall,
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.arrow_back,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
                   CircleAvatar(
                     radius: 20,
                     backgroundColor: const Color(0xFF6B48FC),
@@ -763,25 +780,29 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                     ),
                   ),
                   const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.customerName,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.customerName,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      Text(
-                        _formatDuration(_callDurationSeconds),
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.7),
-                          fontSize: 12,
+                        Text(
+                          _callTimer == null
+                              ? _callStatus
+                              : _formatDuration(_callDurationSeconds),
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.7),
+                            fontSize: 12,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),

@@ -134,12 +134,14 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
       final favFuture =
           api.getFavorites().catchError((_) => <UserFavorite>[]);
       final menus = await api.getPublicMenus();
-      final favs = await favFuture;
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _items = _mapMenusToFoodItems(menus, favs);
+        _items = _mapMenusToFoodItems(menus, api.cachedFavorites ?? const []);
       });
+      final favs = await favFuture;
+      if (!mounted) return;
+      setState(() => _items = _mapMenusToFoodItems(menus, favs));
     } catch (_) {
       if (!mounted) return;
       setState(() {

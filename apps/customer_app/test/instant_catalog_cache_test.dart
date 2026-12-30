@@ -1,11 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/rideon_network_image.dart';
 import 'package:rideon/features/home/presentation/modules/cek_promo/promo_section_view.dart';
 import 'package:rideon/features/home/presentation/modules/pilihan_terlaris/food_section_view.dart';
 import 'package:rideon/features/home/presentation/modules/rekomendasi_wisata/wisata_section_view.dart';
@@ -20,6 +25,29 @@ void main() {
 
   tearDown(() {
     CustomerApiService().resetForTest();
+  });
+
+  test('All bundled best seller photos decode from the Flutter asset bundle', () async {
+    final photos = RideOnNetworkImage.bundledMenuPhotos;
+    expect(photos, hasLength(12));
+    for (final url in photos.keys) {
+      final provider = RideOnNetworkImage.thumbnailProvider(url) as AssetImage;
+      final bytes = await rootBundle.load(provider.assetName);
+      final codec = await ui.instantiateImageCodec(Uint8List.sublistView(bytes));
+      final frame = await codec.getNextFrame();
+      expect(frame.image.width, greaterThan(0));
+      frame.image.dispose();
+      codec.dispose();
+    }
+  });
+
+  test('Updated menu photos use the new URL and network cache', () {
+    final original = RideOnNetworkImage.bundledMenuPhotos.keys.first;
+    for (final url in ['$original?v=2', 'https://rideon.my.id/uploads/menu/new.png']) {
+      final provider = RideOnNetworkImage.thumbnailProvider(url) as ResizeImage;
+      final remote = provider.imageProvider as CachedNetworkImageProvider;
+      expect(remote.url, url);
+    }
   });
 
   test('restoreCatalogCache hydrates disk cache so Home sections render in 0ms without spinner', () async {
@@ -63,6 +91,37 @@ void main() {
 
     // Even before network completes, cached sections must render immediately with NO spinner!
     expect(api.cachedPublicMenus!.first.name, 'Kopi Susu Gula Aren');
+  });
+
+  testWidgets('Best sellers render before favorites finish loading', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'customer_jwt_token': 'test',
+      'customer_user_id': 'user',
+    });
+    final favorites = Completer<http.Response>();
+    var waiting = false;
+    CustomerApiService().resetForTest(client: MockClient((request) async {
+      if (request.url.path == '/v1/favorites') {
+        waiting = true;
+        return favorites.future;
+      }
+      return http.Response(jsonEncode({
+        'menus': [
+          {'id': 'menu', 'name': 'Bihun Goreng', 'price': 12000},
+        ],
+      }), 200);
+    }));
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(body: PilihanTerlarisSection()),
+    ));
+    await tester.pump();
+    await tester.pump();
+    expect(waiting, isTrue);
+    expect(find.text('Bihun Goreng'), findsOneWidget);
+    final photo = tester.widget<RideOnNetworkImage>(find.byType(RideOnNetworkImage));
+    expect(photo.cacheThumbnail, isTrue);
+    favorites.complete(http.Response('{"favorites":[]}', 200));
+    await tester.pump();
   });
 
   testWidgets('Home sections render cached items immediately on first frame without CircularProgressIndicator', (tester) async {

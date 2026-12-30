@@ -13,6 +13,7 @@ class ChatInboxView extends StatelessWidget {
   final List<CustomerOrder> driverOrders;
   final bool isLoading;
   final ValueChanged<CustomerOrder>? onOpenOrderConversation;
+  final ValueChanged<CustomerOrder>? onCallOrderDriver;
 
   const ChatInboxView({
     super.key,
@@ -22,6 +23,7 @@ class ChatInboxView extends StatelessWidget {
     this.driverOrders = const [],
     this.isLoading = false,
     this.onOpenOrderConversation,
+    this.onCallOrderDriver,
   });
 
   @override
@@ -334,6 +336,29 @@ class ChatInboxView extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (onCallOrderDriver != null &&
+                    order.status.toUpperCase() != 'COMPLETED' &&
+                    order.status.toUpperCase() != 'CANCELLED') ...[
+                  GestureDetector(
+                    key: ValueKey('btn_inbox_call_${order.id}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onCallOrderDriver!(order),
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFDCFCE7),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.call_rounded,
+                        size: 20,
+                        color: Color(0xFF16A34A),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 const Icon(
                   Icons.arrow_forward_ios_rounded,
                   size: 18,

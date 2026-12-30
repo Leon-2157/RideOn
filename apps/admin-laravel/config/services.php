@@ -24,6 +24,7 @@ return [
         'jwt_secret' => env('JWT_SECRET', 'change-this-to-at-least-32-random-characters-for-hs256'),
         'ai_encryption_key' => env('AI_ENCRYPTION_KEY', '0123456789abcdef0123456789abcdef'),
         'payg_secret' => env('PAYG_WEBHOOK_SECRET', 'rideon-payg-secret-2026'),
+        'wa_base_url' => rtrim(env('WA_GATEWAY_URL', 'http://wa-gateway:3100'), '/'),
         'wa_secret' => env('WHATSAPP_GATEWAY_SECRET', 'rideon-wa-secret-2026'),
     ],
 

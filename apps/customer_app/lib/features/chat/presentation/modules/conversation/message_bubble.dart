@@ -13,6 +13,72 @@ class MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isUser = msg['sender'] == 'user';
+    final text = (msg['text'] ?? '').toString();
+    final isCall = msg['is_call'] == true ||
+        text.trim().startsWith('📞') ||
+        text.trim().startsWith('Panggilan suara') ||
+        text.trim().startsWith('Panggilan berakhir') ||
+        text.trim().startsWith('Panggilan tidak terjawab') ||
+        text.trim().startsWith('Panggilan ditolak');
+
+    if (isCall) {
+      final cleanText = text.replaceFirst('📞', '').trim();
+      final isMissed = cleanText.toLowerCase().contains('tidak terjawab') ||
+          cleanText.toLowerCase().contains('ditolak');
+      return Align(
+        alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 12.0),
+          padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
+          decoration: BoxDecoration(
+            color: isUser ? const Color(0xFF6B48FC) : const Color(0xFFF3F0FF),
+            borderRadius: BorderRadius.circular(16),
+            border: isUser
+                ? null
+                : Border.all(
+                    color: const Color(0xFFE2DCFE),
+                    width: 1,
+                  ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isMissed
+                    ? Icons.phone_missed_rounded
+                    : Icons.call_rounded,
+                size: 16,
+                color: isMissed
+                    ? const Color(0xFFEF4444)
+                    : (isUser ? Colors.white : const Color(0xFF16A34A)),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  cleanText.isNotEmpty ? cleanText : 'Panggilan suara',
+                  style: GoogleFonts.roboto(
+                    fontSize: 12.5,
+                    fontStyle: FontStyle.italic,
+                    fontWeight: FontWeight.w600,
+                    color: isUser ? Colors.white : const Color(0xFF17152B),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                (msg['time'] ?? '').toString(),
+                style: GoogleFonts.roboto(
+                  fontSize: 9.5,
+                  color: isUser
+                      ? Colors.white.withValues(alpha: 0.75)
+                      : const Color(0xFF6B48FC).withValues(alpha: 0.75),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,

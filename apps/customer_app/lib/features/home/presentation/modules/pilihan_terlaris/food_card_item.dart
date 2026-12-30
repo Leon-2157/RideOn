@@ -71,6 +71,7 @@ class FoodCardItem extends StatelessWidget {
                       Positioned.fill(
                         child: RideOnNetworkImage(
                           imageUrl: item.imageAsset,
+                          cacheThumbnail: true,
                           fit: BoxFit.cover,
                           fallbackIcon: Icons.fastfood_rounded,
                           fallbackIconSize: 28,

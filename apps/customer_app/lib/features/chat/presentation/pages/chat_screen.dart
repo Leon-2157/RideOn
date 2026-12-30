@@ -86,7 +86,6 @@ class _ChatScreenState extends State<ChatScreen> {
     if (CustomerApiService.enableLocalFallback) return true;
     return !widget.isCustomerService &&
         (widget.orderId ?? '').isNotEmpty &&
-        _isDriverOnline &&
         !_isOrderClosed;
   }
 
@@ -188,9 +187,24 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  final Set<String> _seenMessageIds = {};
+
+  bool _isCallLogText(String text) {
+    final t = text.trim();
+    return t.startsWith('📞') ||
+        t.startsWith('Panggilan suara') ||
+        t.startsWith('Panggilan berakhir') ||
+        t.startsWith('Panggilan tidak terjawab') ||
+        t.startsWith('Panggilan ditolak');
+  }
+
   Future<void> _loadLiveInboxOrders() async {
     final api = CustomerApiService();
-    if (!api.hasSession || CustomerApiService.enableLocalFallback) return;
+    if (CustomerApiService.enableLocalFallback) return;
+    if (!api.hasSession) {
+      await api.getToken();
+    }
+    if (!api.hasSession) return;
     if (mounted) setState(() => _isLoadingInbox = true);
     try {
       final orders = await api.getMyOrders();
@@ -322,13 +336,19 @@ class _ChatScreenState extends State<ChatScreen> {
         final rows = await api.getOrderMessages(orderId);
         if (mounted) {
           setState(() {
-            _messages = rows
-                .map((m) => <String, dynamic>{
-                      'sender': m.isFromCustomer ? 'user' : 'driver',
-                      'text': m.message,
-                      'time': _formatTimestamp(m.createdAt, null),
-                    })
-                .toList();
+            _messages = [];
+            _seenMessageIds.clear();
+            for (final m in rows) {
+              if (m.id.isNotEmpty) _seenMessageIds.add(m.id);
+              _messages.add(<String, dynamic>{
+                'id': m.id,
+                'sender': m.isFromCustomer ? 'user' : 'driver',
+                'text': m.message,
+                'time': _formatTimestamp(m.createdAt, null),
+                'is_call': _isCallLogText(m.message),
+                'epoch_ms': DateTime.tryParse(m.createdAt)?.millisecondsSinceEpoch ?? 0,
+              });
+            }
           });
         }
       } catch (_) {}
@@ -376,21 +396,61 @@ class _ChatScreenState extends State<ChatScreen> {
         list.sort((a, b) =>
             resolveOrderMsgEpochMs(a).compareTo(resolveOrderMsgEpochMs(b)));
         if (list.isNotEmpty) {
-          setState(() {
-            _messages = list
-                .map((m) => <String, dynamic>{
-                      'sender': (m['sender_role'] ?? '').toString().toUpperCase() ==
-                              'CUSTOMER'
-                          ? 'user'
-                          : 'driver',
-                      'text': (m['message'] ?? m['text'] ?? '').toString(),
-                      'time': _formatTimestamp(
-                        m['created_at']?.toString(),
-                        m['timestamp'] is num ? (m['timestamp'] as num).toInt() : null,
-                      ),
-                    })
-                .toList();
-          });
+          bool changed = false;
+          for (final m in list) {
+            final msgId = (m['id'] ?? '').toString();
+            final text = (m['message'] ?? m['text'] ?? '').toString();
+            if (text.isEmpty) continue;
+            if (msgId.isNotEmpty && _seenMessageIds.contains(msgId)) continue;
+
+            final sender =
+                (m['sender_role'] ?? '').toString().toUpperCase() == 'CUSTOMER'
+                    ? 'user'
+                    : 'driver';
+            final timeStr = _formatTimestamp(
+              m['created_at']?.toString(),
+              m['timestamp'] is num ? (m['timestamp'] as num).toInt() : null,
+            );
+            final epochMs = resolveOrderMsgEpochMs(m);
+
+            if (msgId.isNotEmpty) _seenMessageIds.add(msgId);
+
+            // Match optimistic local message sent by current user
+            if (sender == 'user') {
+              final localIdx = _messages.lastIndexWhere(
+                (existing) =>
+                    (existing['id'] == null ||
+                        existing['id'].toString().isEmpty) &&
+                    existing['sender'] == 'user' &&
+                    existing['text'] == text,
+              );
+              if (localIdx != -1) {
+                _messages[localIdx] = {
+                  'id': msgId,
+                  'sender': 'user',
+                  'text': text,
+                  'time': timeStr,
+                  'is_call': _isCallLogText(text),
+                  'epoch_ms': epochMs,
+                };
+                changed = true;
+                continue;
+              }
+            }
+
+            _messages.add({
+              'id': msgId,
+              'sender': sender,
+              'text': text,
+              'time': timeStr,
+              'is_call': _isCallLogText(text),
+              'epoch_ms': epochMs,
+            });
+            changed = true;
+          }
+          if (changed && mounted) {
+            setState(() {});
+          }
         }
       });
     } catch (_) {}
@@ -513,9 +573,10 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  void _showCallModal() {
+  Future<void> _showCallModal() async {
     if (!_canCallDriver) return;
-    showGeneralDialog(
+    final startedAt = DateTime.now();
+    await showGeneralDialog(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'VoiceCall',
@@ -531,6 +592,31 @@ class _ChatScreenState extends State<ChatScreen> {
         );
       },
     );
+    if (!mounted) return;
+    final elapsed = DateTime.now().difference(startedAt).inSeconds;
+    final label = elapsed >= 5
+        ? '📞 Panggilan suara (${(elapsed ~/ 60).toString().padLeft(2, '0')}:${(elapsed % 60).toString().padLeft(2, '0')})'
+        : '📞 Panggilan berakhir';
+    setState(() {
+      _messages.add({
+        'sender': 'user',
+        'text': label,
+        'time': _formatTimestamp(DateTime.now().toIso8601String(), null),
+        'is_call': true,
+      });
+    });
+    if ((widget.orderId ?? '').isNotEmpty &&
+        CustomerApiService().hasSession &&
+        !CustomerApiService.enableLocalFallback) {
+      unawaited(
+        CustomerApiService()
+            .sendOrderMessage(orderId: widget.orderId!, message: label)
+            .then((saved) {
+              if (saved.id.isNotEmpty) _seenMessageIds.add(saved.id);
+            })
+            .catchError((_) {}),
+      );
+    }
   }
 
   @override
@@ -558,6 +644,26 @@ class _ChatScreenState extends State<ChatScreen> {
                 orderStatus: order.status,
               ),
             ),
+          );
+        },
+        onCallOrderDriver: (order) {
+          showGeneralDialog(
+            context: context,
+            barrierDismissible: true,
+            barrierLabel: 'VoiceCall',
+            barrierColor: Colors.black.withValues(alpha: 0.35),
+            transitionDuration: const Duration(milliseconds: 300),
+            pageBuilder: (dialogContext, anim1, anim2) {
+              return VoiceCallOverlay(
+                orderId: order.id,
+                peerName: order.driverName.isNotEmpty
+                    ? '${order.driverName} (Driver)'
+                    : 'Mitra Driver RideOn',
+                peerAvatarUrl: order.driverAvatarUrl.isNotEmpty
+                    ? order.driverAvatarUrl
+                    : null,
+              );
+            },
           );
         },
         onOpenConversation: () {

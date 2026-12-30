@@ -304,7 +304,7 @@ class _WalletScreenState extends State<WalletScreen> {
 
   void _showTopUpDialog() {
     int selectedAmount = 50000;
-    String selectedMethod = 'Virtual Account BSI';
+    String selectedMethod = 'QRIS Dinamis (BSI / DANA / Semua Bank)';
 
     showModalBottomSheet(
       context: context,
@@ -405,7 +405,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.account_balance, color: AppColors.primary, size: 20),
+                          const Icon(Icons.qr_code_2, color: AppColors.primary, size: 20),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(

@@ -25,6 +25,7 @@ type stubQueryRule struct {
 type stubSQLState struct {
 	mu       sync.Mutex
 	queries  []stubQueryRule
+	queried  []string
 	executed []string
 	args     [][]driver.Value
 }
@@ -52,6 +53,7 @@ func (c *stubConn) ExecContext(_ context.Context, query string, args []driver.Na
 func (c *stubConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
 	c.state.mu.Lock()
 	defer c.state.mu.Unlock()
+	c.state.queried = append(c.state.queried, query)
 	for _, rule := range c.state.queries {
 		if strings.Contains(query, rule.match) {
 			return &stubRows{columns: rule.columns, rows: rule.rows}, nil
@@ -193,7 +195,42 @@ func TestHandleInternalQRISPaidTransitionsOrderAndTopup(t *testing.T) {
 		t.Fatalf("expected UPDATE to SEARCHING_DRIVER, got %v", rideState.executed)
 	}
 
-	// 4. DRIVER_TOPUP -> 200 OK
+	// 4. FLEX_FOOD already WAITING_STORE_CONFIRM with just_confirmed=true -> 200 OK & notifies store
+	jcDB, jcState := openStubDB(t, []stubQueryRule{
+		{
+			match:   "FROM orders WHERE id = ?",
+			columns: []string{"order_code", "service_type", "customer_id", "store_id", "vehicle_type", "status", "pickup_address", "dropoff_address", "talangan_est_amount", "total_customer_pay"},
+			rows: [][]driver.Value{
+				{"ORD-FOOD2", "FLEX_FOOD", "cust-1", "store-2", "MOTOR", "WAITING_STORE_CONFIRM", "Jl A", "Jl B", int64(0), int64(32000)},
+			},
+		},
+		{
+			match:   "SELECT user_id FROM stores",
+			columns: []string{"user_id"},
+			rows:    [][]driver.Value{{"store-owner-2"}},
+		},
+	})
+	sJC := &Server{db: jcDB, paygWebhookSecret: "secret-123", offerSeconds: 16}
+	bodyJC := bytes.NewBufferString(`{"order_id":"ord-food-2","reference_id":"QRIS-JC","purpose":"ORDER_PAYMENT","just_confirmed":true}`)
+	reqJC := httptest.NewRequest(http.MethodPost, "/v1/internal/qris-paid", bodyJC)
+	reqJC.Header.Set("X-PayG-Secret", "secret-123")
+	recJC := httptest.NewRecorder()
+	sJC.handleInternalQRISPaid(recJC, reqJC)
+	if recJC.Code != http.StatusOK {
+		t.Fatalf("FLEX_FOOD just_confirmed status = %d: %s", recJC.Code, recJC.Body.String())
+	}
+	foundStoreLookup := false
+	for _, q := range jcState.queried {
+		if strings.Contains(q, "SELECT user_id FROM stores") {
+			foundStoreLookup = true
+			break
+		}
+	}
+	if !foundStoreLookup {
+		t.Fatalf("expected store owner lookup for just_confirmed=true, got queried: %v", jcState.queried)
+	}
+
+	// 5. DRIVER_TOPUP -> 200 OK
 	topupDB, _ := openStubDB(t, []stubQueryRule{
 		{
 			match:   "FROM drivers d",
