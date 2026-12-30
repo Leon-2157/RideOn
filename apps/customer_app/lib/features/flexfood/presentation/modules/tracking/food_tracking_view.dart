@@ -1,3 +1,4 @@
+import 'package:rideon/core/widgets/driver_search_guard.dart';
 import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -41,7 +42,19 @@ class FoodTrackingView extends StatefulWidget {
   State<FoodTrackingView> createState() => _FoodTrackingViewState();
 }
 
-class _FoodTrackingViewState extends State<FoodTrackingView> {
+class _FoodTrackingViewState extends State<FoodTrackingView> with DriverSearchGuard<FoodTrackingView> {
+  @override
+  bool get isSearching => !CustomerApiService.enableLocalFallback &&
+      _driverId.isEmpty && const {
+        'CREATED', 'WAITING_STORE_CONFIRM', 'STORE_PREPARING', 'COOKING', 'SEARCHING_DRIVER',
+      }.contains(_orderStatus.toUpperCase());
+
+  @override
+  String? get searchOrderId => widget.orderId;
+
+  @override
+  void onSearchCancelled() => widget.onBack();
+
   int _trackingStep = 0;
   Timer? _timer;
   Timer? _pollTimer;
@@ -378,7 +391,7 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
               orderStatus: _orderStatus,
             );
 
-    return Scaffold(
+    return guardBack(Scaffold(
       backgroundColor: Colors.white,
       body: Stack(
         children: [
@@ -403,7 +416,7 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
             right: 0,
             child: FlexFoodHeader(
               title: 'Status Pesanan',
-              onBack: widget.onBack,
+              onBack: isSearching ? confirmCancellation : widget.onBack,
             ),
           ),
           Positioned(
@@ -569,7 +582,7 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
                     ),
                   ),
                   if (!isFinished &&
-                      _orderStatus.toUpperCase() != 'CANCELLED' &&
+                      const {'IN_TRANSIT', 'ON_THE_WAY', 'PICKED_UP'}.contains(_orderStatus.toUpperCase()) &&
                       (widget.orderId?.isNotEmpty ?? false)) ...[
                     const SizedBox(height: 10),
                     Center(
@@ -648,6 +661,6 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
           ),
         ],
       ),
-    );
+    ));
   }
 }

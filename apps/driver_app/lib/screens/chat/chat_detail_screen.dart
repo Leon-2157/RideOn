@@ -1,3 +1,4 @@
+import 'package:order_chat/order_chat.dart';
 import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -261,6 +262,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     _scrollController.dispose();
     _callTimer?.cancel();
     super.dispose();
+  }
+
+  OrderChat? get _media {
+    final id = widget.orderId;
+    if (id == null || id.isEmpty) return null;
+    final api = DriverApiService();
+    return OrderChat(id, api.resolveUrl, api.getToken, client: api.clientOverride);
   }
 
   void _sendMessage() {
@@ -685,7 +693,15 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text(
+            if (_media != null && msg.id != null && AttachmentBubble.matches(msg.text))
+              AttachmentBubble(
+                key: ValueKey(msg.id),
+                chat: _media!,
+                messageId: msg.id!,
+                text: msg.text,
+                color: Colors.white,
+              )
+            else Text(
               msg.text,
               style: const TextStyle(
                 color: Colors.white,
@@ -728,6 +744,11 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       ),
       child: Row(
         children: [
+          if (_media != null)
+            ChatTools(chat: _media!, onSent: (raw) {
+              setState(() => _appendRemoteMessage(raw));
+              _scrollToBottom();
+            }),
           // Input Teks Berbentuk Pill
           Expanded(
             child: Container(

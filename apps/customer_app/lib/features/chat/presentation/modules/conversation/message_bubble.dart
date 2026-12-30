@@ -1,3 +1,4 @@
+import 'package:order_chat/order_chat.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_colors.dart';
@@ -5,7 +6,10 @@ import 'package:rideon/core/constants/app_colors.dart';
 class MessageBubble extends StatelessWidget {
   final Map<String, dynamic> msg;
 
+  final OrderChat? chat;
+
   const MessageBubble({
+    this.chat,
     super.key,
     required this.msg,
   });
@@ -114,8 +118,16 @@ class MessageBubble extends StatelessWidget {
           crossAxisAlignment:
               isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
           children: [
-            Text(
-              msg['text'] as String,
+            if (chat != null && msg['id'] != null && AttachmentBubble.matches(text))
+              AttachmentBubble(
+                key: ValueKey(msg['id']),
+                chat: chat!,
+                messageId: msg['id'].toString(),
+                text: text,
+                color: isUser ? Colors.white : const Color(0xFF17152B),
+              )
+            else Text(
+              text,
               style: GoogleFonts.roboto(
                 fontSize: 13,
                 color: isUser ? Colors.white : const Color(0xFF17152B),

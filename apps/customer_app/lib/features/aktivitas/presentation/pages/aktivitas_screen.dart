@@ -121,7 +121,10 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
       final orders = await api.getMyOrders();
       if (!mounted) return;
       setState(() {
-        _activities = orders.map(_mapOrderToActivity).toList();
+        _activities = orders
+            .where((o) => const {'DELIVERED', 'COMPLETED'}.contains(o.status.toUpperCase()))
+            .map(_mapOrderToActivity)
+            .toList();
         _isLoadingLive = false;
       });
     } catch (_) {

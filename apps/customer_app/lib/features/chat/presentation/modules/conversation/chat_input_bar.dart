@@ -6,11 +6,13 @@ class ChatInputBar extends StatelessWidget {
   final TextEditingController controller;
   final VoidCallback onSend;
   final String hintText;
+  final Widget? tools;
 
   const ChatInputBar({
     super.key,
     required this.controller,
     required this.onSend,
+    this.tools,
     this.hintText = 'Ketik pesan untuk driver...',
   });
 
@@ -31,6 +33,7 @@ class ChatInputBar extends StatelessWidget {
         ),
         child: Row(
           children: [
+            ?tools,
             Expanded(
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14.0),

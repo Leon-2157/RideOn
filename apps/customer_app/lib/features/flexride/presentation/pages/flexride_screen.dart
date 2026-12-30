@@ -1,3 +1,4 @@
+import 'package:rideon/core/widgets/driver_search_guard.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
@@ -64,7 +65,7 @@ enum FlexRideState {
   tripStarted,
 }
 
-class _FlexRideScreenState extends State<FlexRideScreen> {
+class _FlexRideScreenState extends State<FlexRideScreen> with DriverSearchGuard<FlexRideScreen> {
   late FlexRideState _currentState;
   late String _selectedVehicle;
   late int _selectedVehiclePrice;
@@ -414,27 +415,20 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
     }
   }
 
-  void _cancelSearchingRide() {
+  @override
+  bool get isSearching => _currentState == FlexRideState.searchingDriver;
+
+  @override
+  String? get searchOrderId => _activeOrderId;
+
+  @override
+  void onSearchCancelled() {
     _pollTimer?.cancel();
     _rtdbOrderSub?.cancel();
     _rtdbDriverSub?.cancel();
     _rtdbCallSub?.cancel();
-    final orderToCancel = _activeOrderId;
     _activeOrderId = null;
     _trackedDriverId = null;
-    if (_isLiveMode &&
-        orderToCancel != null &&
-        orderToCancel.isNotEmpty &&
-        CustomerApiService().hasSession) {
-      unawaited(
-        CustomerApiService()
-            .cancelOrder(
-              orderToCancel,
-              reason: 'Pelanggan membatalkan pencarian driver FlexRide',
-            )
-            .catchError((_) {}),
-      );
-    }
     setState(() => _currentState = FlexRideState.vehicleSelect);
   }
 
@@ -678,6 +672,10 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
   }
 
   void _handleBack() {
+    if (isSearching) {
+      confirmCancellation();
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     if (_currentState != FlexRideState.inputLocation) {
       setState(() => _currentState = FlexRideState.inputLocation);
@@ -701,7 +699,7 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
   @override
   Widget build(BuildContext context) {
     final bool isMapState = _currentState != FlexRideState.inputLocation;
-    return Scaffold(
+    return guardBack(Scaffold(
       backgroundColor: Colors.white,
       body: isMapState
           ? Stack(
@@ -721,7 +719,7 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
                 Expanded(child: _buildCurrentView()),
               ],
             ),
-    );
+    ));
   }
 
   Widget _buildCurrentView() {
@@ -855,7 +853,7 @@ class _FlexRideScreenState extends State<FlexRideScreen> {
               pickupAddress: searchPickup,
               destination: searchDest,
               distanceKm: _resolvedDistanceKm,
-              onCancel: _cancelSearchingRide,
+              onCancel: confirmCancellation,
             ),
           ],
         );

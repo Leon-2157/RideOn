@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -1156,6 +1158,10 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 	}
 	orderID := parts[0]
 
+	if len(parts) == 3 && parts[1] == "attachments" && r.Method == http.MethodGet {
+		s.serveChatAttachment(w, r, orderID, parts[2], claims)
+		return
+	}
 	if len(parts) == 1 && r.Method == http.MethodGet {
 		participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
 		if pErr != nil {
@@ -1796,9 +1802,10 @@ func (s *Server) foodPickupPIN(orderID, driverUserID string) string {
 
 func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request, orderID string, claims *auth.Claims, participants *orderParticipants) {
 	var body struct {
-		PickupPIN    string `json:"pickup_pin"`
-		Status       string `json:"status"`
-		CancelReason string `json:"cancel_reason"`
+		OnlyIfUnassigned bool   `json:"only_if_unassigned"`
+		PickupPIN        string `json:"pickup_pin"`
+		Status           string `json:"status"`
+		CancelReason     string `json:"cancel_reason"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -1840,7 +1847,10 @@ func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request,
 		if strings.EqualFold(claims.Role, "ADMIN") {
 			allowedCancel = append(allowedCancel, "IN_TRANSIT", "DELIVERED")
 		}
-		res, stCode, cErr := s.cancelAndRefundOrderTx(r.Context(), orderID, reason, claims.UserID, claims.Role, claims.Name, allowedCancel)
+		if body.OnlyIfUnassigned {
+			allowedCancel = []string{"CREATED", "WAITING_STORE_CONFIRM", "STORE_PREPARING", "COOKING", "SEARCHING_DRIVER"}
+		}
+		res, stCode, cErr := s.cancelAndRefundOrderWithGuardTx(r.Context(), orderID, reason, claims.UserID, claims.Role, claims.Name, allowedCancel, body.OnlyIfUnassigned)
 		if cErr != nil {
 			writeJSON(w, stCode, map[string]any{"error": cErr.Error()})
 			return
@@ -2877,21 +2887,40 @@ func (s *Server) handlePostOrderMessage(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	var body struct {
-		Message     string `json:"message"`
-		MessageText string `json:"message_text"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
-		return
-	}
-	text := strings.TrimSpace(body.Message)
-	if text == "" {
-		text = strings.TrimSpace(body.MessageText)
-	}
-	if text == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "message is required"})
-		return
+	msgID := newUUIDv4()
+	attachment := strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data")
+	var text string
+	if attachment {
+		if !participants.canExchangeFiles(claims) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Lampiran hanya untuk customer dan driver pesanan."})
+			return
+		}
+		var ok bool
+		text, ok = s.receiveAttachment(w, r, msgID)
+		if !ok {
+			return
+		}
+	} else {
+		var body struct {
+			Message     string `json:"message"`
+			MessageText string `json:"message_text"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
+			return
+		}
+		text = strings.TrimSpace(body.Message)
+		if text == "" {
+			text = strings.TrimSpace(body.MessageText)
+		}
+		if text == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "message is required"})
+			return
+		}
+
+		if strings.HasPrefix(text, "Lampiran: ") || strings.HasPrefix(text, "Pesan suara: ") {
+			text = "Teks: " + text
+		}
 	}
 
 	senderRole := strings.ToUpper(strings.TrimSpace(claims.Role))
@@ -2908,13 +2937,15 @@ func (s *Server) handlePostOrderMessage(w http.ResponseWriter, r *http.Request, 
 		senderName = senderRole
 	}
 
-	msgID := newUUIDv4()
 	now := time.Now()
 	_, err = s.db.ExecContext(r.Context(), `
 		INSERT INTO order_messages (id, order_id, sender_user_id, sender_role, sender_name, message_text, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 	`, msgID, orderID, claims.UserID, senderRole, senderName, text, now)
 	if err != nil {
+		if attachment {
+			_ = os.Remove(filepath.Join(s.chatDir(), msgID))
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}

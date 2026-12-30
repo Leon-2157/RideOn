@@ -149,6 +149,7 @@ extension CustomerApiOrdersExt on CustomerApiService {
   Future<void> cancelOrder(
     String orderId, {
     String reason = 'Dibatalkan oleh pelanggan',
+    bool onlyIfUnassigned = false,
   }) async {
     await getToken();
     await _requestJson(
@@ -157,6 +158,7 @@ extension CustomerApiOrdersExt on CustomerApiService {
       body: {
         'status': 'CANCELLED',
         'cancel_reason': reason,
+        if (onlyIfUnassigned) 'only_if_unassigned': true,
       },
     );
   }

@@ -75,6 +75,7 @@ services:
       WITHDRAW_ADMIN_FEE: ${WITHDRAW_ADMIN_FEE:-2000}
     volumes:
       - uploads_data:/app/uploads
+      - order_chat_data:/app/order-chat
       - ./secrets:/app/secrets:ro,z
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/v1/health || exit 1"]
@@ -264,6 +265,7 @@ services:
 volumes:
   mysql_data:
   uploads_data:
+  order_chat_data:
   wa_session_data:
 
 networks:

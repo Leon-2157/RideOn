@@ -1,3 +1,4 @@
+import 'package:rideon/core/widgets/driver_search_guard.dart';
 import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -40,7 +41,7 @@ class FlexSendScreen extends StatefulWidget {
 }
 
 class _FlexSendScreenState extends State<FlexSendScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, DriverSearchGuard<FlexSendScreen> {
   FlexSendState _currentState = FlexSendState.form;
   final List<FlexSendLocation> _locations = [];
 
@@ -589,24 +590,17 @@ class _FlexSendScreenState extends State<FlexSendScreen>
     _rtdbCallSub?.cancel();
   }
 
-  void _cancelSearching() {
+  @override
+  bool get isSearching => _currentState == FlexSendState.searching;
+
+  @override
+  String? get searchOrderId => _activeOrderId;
+
+  @override
+  void onSearchCancelled() {
     _stopLiveSubscriptions();
     _radarController.stop();
-    final orderToCancel = _activeOrderId;
     _activeOrderId = null;
-    if (!CustomerApiService.enableLocalFallback &&
-        orderToCancel != null &&
-        orderToCancel.isNotEmpty &&
-        CustomerApiService().hasSession) {
-      unawaited(
-        CustomerApiService()
-            .cancelOrder(
-              orderToCancel,
-              reason: 'Pelanggan membatalkan pencarian driver FlexSend',
-            )
-            .catchError((_) {}),
-      );
-    }
     setState(() => _currentState = FlexSendState.form);
   }
 
@@ -708,7 +702,7 @@ class _FlexSendScreenState extends State<FlexSendScreen>
 
   @override
   Widget build(BuildContext context) {
-    return FlexSendStateViewBuilder(
+    return guardBack(FlexSendStateViewBuilder(
       currentState: _currentState,
       radarController: _radarController,
       locations: _locations,
@@ -754,7 +748,7 @@ class _FlexSendScreenState extends State<FlexSendScreen>
       onApplyPromo: (code) => _refreshLiveEstimate(overridePromoCode: code),
       onRemovePromo: () => _refreshLiveEstimate(overridePromoCode: ''),
       onEditDropoffAddress: _openDropoffPicker,
-      onCancelSearching: _cancelSearching,
+      onCancelSearching: confirmCancellation,
       onStopAndBackToForm: () {
         _stopLiveSubscriptions();
         _radarController.stop();
@@ -765,6 +759,6 @@ class _FlexSendScreenState extends State<FlexSendScreen>
         _radarController.stop();
         setState(() => _currentState = next);
       },
-    );
+    ));
   }
 }

@@ -1,3 +1,4 @@
+import 'package:order_chat/order_chat.dart';
 import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -387,12 +388,6 @@ class _ChatScreenState extends State<ChatScreen> {
         raw.forEach((_, v) {
           if (v is Map) list.add(Map<String, dynamic>.from(v));
         });
-        int resolveOrderMsgEpochMs(Map<String, dynamic> m) {
-          final ts = m['timestamp'];
-          if (ts is num && ts > 0) return ts.toInt();
-          final parsed = DateTime.tryParse((m['created_at'] ?? '').toString());
-          return parsed?.millisecondsSinceEpoch ?? 0;
-        }
         list.sort((a, b) =>
             resolveOrderMsgEpochMs(a).compareTo(resolveOrderMsgEpochMs(b)));
         if (list.isNotEmpty) {
@@ -465,6 +460,38 @@ class _ChatScreenState extends State<ChatScreen> {
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  int resolveOrderMsgEpochMs(Map<String, dynamic> m) {
+    final ts = m['timestamp'];
+    if (ts is num && ts > 0) return ts.toInt();
+    final parsed = DateTime.tryParse((m['created_at'] ?? '').toString());
+    return parsed?.millisecondsSinceEpoch ?? 0;
+  }
+
+  OrderChat? get _media {
+    final id = widget.orderId;
+    if (widget.isCustomerService || id == null || id.isEmpty) return null;
+    final api = CustomerApiService();
+    return OrderChat(id, api.resolveUrl, api.getToken, client: api.clientOverride);
+  }
+
+  void _attachmentSent(Map<String, dynamic> raw) {
+    final id = raw['id'].toString();
+    if (_seenMessageIds.add(id)) {
+      setState(() => _messages.add({
+        'id': id,
+        'sender': 'user',
+        'text': raw['message'],
+        'time': _formatTimestamp(raw['created_at']?.toString(), null),
+        'epoch_ms': resolveOrderMsgEpochMs(raw),
+      }));
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scrollController.hasClients) {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      }
+    });
   }
 
   Future<void> _sendMessage([String? customText]) async {
@@ -758,7 +785,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
 
                 // Messages list
-                ..._messages.map((msg) => MessageBubble(msg: msg)),
+                ..._messages.map((msg) => MessageBubble(msg: msg, chat: _media)),
                 if (_isWaitingAiReply)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
@@ -813,6 +840,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
           // Message input bar
           ChatInputBar(
+            tools: _media == null ? null : ChatTools(chat: _media!, onSent: _attachmentSent),
             controller: _messageController,
             hintText: widget.isCustomerService
                 ? 'Ketik pesan untuk Customer Service...'

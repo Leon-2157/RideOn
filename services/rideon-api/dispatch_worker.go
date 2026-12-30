@@ -416,6 +416,15 @@ func (s *Server) cancelAndRefundOrderTx(
 	actorName string,
 	allowedStatuses []string,
 ) (*cancelOrderResult, int, error) {
+	return s.cancelAndRefundOrderWithGuardTx(ctx, orderID, cancelReason, actorUserID, actorRole, actorName, allowedStatuses, false)
+}
+
+func (s *Server) cancelAndRefundOrderWithGuardTx(
+	ctx context.Context,
+	orderID, cancelReason, actorUserID, actorRole, actorName string,
+	allowedStatuses []string,
+	onlyIfUnassigned bool,
+) (*cancelOrderResult, int, error) {
 	if s.db == nil {
 		return nil, http.StatusInternalServerError, errors.New("database unavailable")
 	}
@@ -452,6 +461,10 @@ func (s *Server) cancelAndRefundOrderTx(
 		return nil, http.StatusInternalServerError, err
 	}
 
+	// Check the locked row before issuing a refund or releasing stock.
+	if onlyIfUnassigned && driverID.Valid {
+		return nil, http.StatusConflict, errors.New("Pesanan sudah diterima driver")
+	}
 	if status == "CANCELLED" {
 		_ = tx.Commit()
 		return &cancelOrderResult{
