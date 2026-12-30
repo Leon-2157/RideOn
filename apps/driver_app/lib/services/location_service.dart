@@ -75,6 +75,28 @@ class LocationService {
     }
 
     try {
+      // Emit cached & current position immediately so the driver marker appears
+      // without waiting for the device to move past distanceFilter.
+      unawaited(
+        Geolocator.getLastKnownPosition().then((lastPos) {
+          if (lastPos != null && _positionSubscription != null) {
+            onLocationChanged(lastPos);
+          }
+        }).catchError((_) {}),
+      );
+      unawaited(
+        Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 8),
+          ),
+        ).then((curPos) {
+          if (_positionSubscription != null) {
+            onLocationChanged(curPos);
+          }
+        }).catchError((_) {}),
+      );
+
       final LocationSettings locationSettings;
       if (defaultTargetPlatform == TargetPlatform.android) {
         locationSettings = AndroidSettings(
