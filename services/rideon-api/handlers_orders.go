@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
+
 	"rideon-api/internal/auth"
 	"rideon-api/internal/finance"
 )
@@ -364,8 +366,10 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		       o.talangan_est_amount, o.talangan_actual_amount, o.parking_fee, o.discount_amount,
 		       o.platform_commission_driver, o.platform_commission_store, o.total_customer_pay,
 		       COALESCE(o.cancel_reason, ''), o.offer_expires_at, o.searching_started_at, o.last_broadcast_at,
-		       COALESCE(o.re_broadcast_count, 0), o.created_at
+		       COALESCE(o.re_broadcast_count, 0), o.created_at,
+		       COALESCE(rt.driver_score, 0), COALESCE(rt.store_score, 0)
 		FROM orders o
+		LEFT JOIN ratings rt ON rt.order_id = o.id
 		JOIN users u ON u.id = o.customer_id
 		LEFT JOIN drivers d ON d.id = o.driver_id
 		LEFT JOIN users du ON du.id = d.user_id
@@ -453,7 +457,7 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 			id, code, sType, cID, cName, cPhone, dID, dName, dUID, dPlate, stID, stName, stAddr, vType, st, pMethod, pStat string
 			pAddr, dAddr, cancelReason                                                                                     string
 			pLat, pLng, dLat, dLng, distKm                                                                                 float64
-			durMin, reBroadcastCount                                                                                       int
+			durMin, reBroadcastCount, driverScore, storeScore                                                              int
 			delFee, itSub, talEst, talAct, parkFee, disc, commDrv, commSt, totalPay                                        int64
 			offerExp, searchStart, lastBroadcast                                                                           sql.NullTime
 			createdAt                                                                                                      time.Time
@@ -462,7 +466,7 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 			&id, &code, &sType, &cID, &cName, &cPhone, &dID, &dName, &dUID, &dPlate, &stID, &stName, &stAddr, &vType, &st, &pMethod, &pStat,
 			&pAddr, &pLat, &pLng, &dAddr, &dLat, &dLng, &distKm, &durMin, &delFee, &itSub,
 			&talEst, &talAct, &parkFee, &disc, &commDrv, &commSt, &totalPay,
-			&cancelReason, &offerExp, &searchStart, &lastBroadcast, &reBroadcastCount, &createdAt,
+			&cancelReason, &offerExp, &searchStart, &lastBroadcast, &reBroadcastCount, &createdAt, &driverScore, &storeScore,
 		); err != nil {
 			continue
 		}
@@ -480,6 +484,8 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		list = append(list, map[string]any{
 			"id":                         id,
 			"order_code":                 code,
+			"rating_driver_score":        driverScore,
+			"rating_store_score":         storeScore,
 			"service_type":               sType,
 			"customer_id":                cID,
 			"customer_name":              cName,
@@ -1432,7 +1438,7 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 		stID, stName, vType, st, pMethod, pStat                                          string
 		pAddr, dAddr, rPhoto, pPhoto, notes, cancelReason                                string
 		pLat, pLng, dLat, dLng, distKm, dRating                                          float64
-		durMin, reBroadcastCount                                                         int
+		durMin, reBroadcastCount, driverScore, storeScore                                int
 		delFee, itSub, talEst, talAct, parkFee, disc, cDrv, cSt, tot                     int64
 		searchStart, lastBroadcast                                                       sql.NullTime
 	)
@@ -1447,8 +1453,10 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 		       o.talangan_est_amount, o.talangan_actual_amount, o.parking_fee, o.discount_amount,
 		       o.platform_commission_driver, o.platform_commission_store, o.total_customer_pay,
 		       COALESCE(o.receipt_photo_url, ''), COALESCE(o.parking_photo_url, ''), COALESCE(o.notes, ''),
-		       COALESCE(o.cancel_reason, ''), o.searching_started_at, o.last_broadcast_at, COALESCE(o.re_broadcast_count, 0)
+		       COALESCE(o.cancel_reason, ''), o.searching_started_at, o.last_broadcast_at, COALESCE(o.re_broadcast_count, 0),
+		       COALESCE(rt.driver_score, 0), COALESCE(rt.store_score, 0)
 		FROM orders o
+		LEFT JOIN ratings rt ON rt.order_id = o.id
 		LEFT JOIN users u ON u.id = o.customer_id
 		LEFT JOIN drivers d ON d.id = o.driver_id
 		LEFT JOIN users du ON du.id = d.user_id
@@ -1460,7 +1468,7 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 		&stID, &stName, &vType, &st, &pMethod, &pStat,
 		&pAddr, &pLat, &pLng, &dAddr, &dLat, &dLng, &distKm, &durMin, &delFee, &itSub,
 		&talEst, &talAct, &parkFee, &disc, &cDrv, &cSt, &tot, &rPhoto, &pPhoto, &notes,
-		&cancelReason, &searchStart, &lastBroadcast, &reBroadcastCount,
+		&cancelReason, &searchStart, &lastBroadcast, &reBroadcastCount, &driverScore, &storeScore,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Order not found"})
@@ -1493,6 +1501,8 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 			"pickup_pin":                 pickupPIN,
 			"id":                         id,
 			"order_code":                 code,
+			"rating_driver_score":        driverScore,
+			"rating_store_score":         storeScore,
 			"service_type":               sType,
 			"customer_id":                cID,
 			"customer_name":              cName,
@@ -3073,10 +3083,11 @@ func (s *Server) getOrCreateWalletTx(ctx context.Context, tx *sql.Tx, ownerType,
 
 func (s *Server) handleOrderRating(w http.ResponseWriter, r *http.Request, orderID string) {
 	var body struct {
-		CustomerID  string `json:"customer_id"`
-		DriverScore *int   `json:"driver_score"`
-		StoreScore  *int   `json:"store_score"`
-		Comment     string `json:"comment"`
+		CustomerID   string `json:"customer_id"`
+		DriverScore  *int   `json:"driver_score"`
+		StoreScore   *int   `json:"store_score"`
+		PublicReview string `json:"public_food_review"`
+		Comment      string `json:"comment"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -3105,6 +3116,17 @@ func (s *Server) handleOrderRating(w http.ResponseWriter, r *http.Request, order
 		sScore = *body.StoreScore
 	}
 
+	if dScore == nil && sScore == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Pilih rating 1 sampai 5."})
+		return
+	}
+
+	review := strings.TrimSpace(body.PublicReview)
+	if len([]rune(review)) > 300 || (review != "" && sScore == nil) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Ulasan makanan memerlukan rating restoran dan maksimal 300 karakter."})
+		return
+	}
+
 	ratingID := newUUIDv4()
 	var dVal, stVal any
 	if driverID.Valid {
@@ -3115,11 +3137,15 @@ func (s *Server) handleOrderRating(w http.ResponseWriter, r *http.Request, order
 	}
 
 	_, err = s.db.ExecContext(r.Context(), `
-		INSERT INTO ratings (id, order_id, customer_id, driver_id, store_id, driver_Score, store_score, comment)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON DUPLICATE KEY UPDATE driver_Score = VALUES(driver_Score), store_score = VALUES(store_score), comment = VALUES(comment)
-	`, ratingID, orderID, customerID, dVal, stVal, dScore, sScore, body.Comment)
+		INSERT INTO ratings (id, order_id, customer_id, driver_id, store_id, driver_Score, store_score, comment, public_food_review)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))
+	`, ratingID, orderID, customerID, dVal, stVal, dScore, sScore, body.Comment, review)
 	if err != nil {
+		var dbErr *mysql.MySQLError
+		if errors.As(err, &dbErr) && dbErr.Number == 1062 {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "Pesanan ini sudah diberi rating."})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}

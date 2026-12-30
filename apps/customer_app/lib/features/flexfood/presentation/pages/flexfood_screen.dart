@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'food_detail_page.dart';
 import 'package:flutter/material.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
@@ -126,7 +127,7 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _currentState == FlexFoodState.grid) {
-          _openCustomizationSheet(food: food);
+          _openFoodDetail(food);
         }
       });
     }
@@ -310,7 +311,15 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
     }
   }
 
-  void _openCustomizationSheet({Map<String, dynamic>? food}) {
+  Future<void> _openFoodDetail(Map<String, dynamic> food) async {
+    final action = await Navigator.of(context).push<FoodAction>(
+      MaterialPageRoute(builder: (_) => FoodDetailPage(food: food)),
+    );
+    if (!mounted || action == null) return;
+    _openCustomizationSheet(food: food, checkout: action == FoodAction.checkout);
+  }
+
+  void _openCustomizationSheet({Map<String, dynamic>? food, required bool checkout}) {
     if (food != null) {
       _applyFoodSelection(food);
       _cartQuantity = 1;
@@ -370,14 +379,23 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
           _extraCrackers = selection.selectedAddons
               .any((e) => e.toLowerCase().contains('kerupuk'));
           _customizationSummary = selection.composedNotes;
+          if (checkout) _currentState = FlexFoodState.checkout;
         });
         _refreshLiveEstimate();
+        if (checkout) return;
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
             SnackBar(
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 84),
               content: Text(
-                'Ditambahkan ke keranjang (${_cart.totalQty} item, ${_cart.storeCount}/3 toko).',
+                'Ditambahkan (${_cart.totalQty} item, ${_cart.storeCount}/3 toko)',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               duration: const Duration(seconds: 2),
               action: SnackBarAction(
@@ -411,8 +429,48 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
     );
   }
 
+  bool get _canSystemPop =>
+      _currentState == FlexFoodState.grid ||
+      (_currentState == FlexFoodState.restaurant &&
+          widget.initialState == FlexFoodState.restaurant);
+
+  void _handleSystemBack() {
+    switch (_currentState) {
+      case FlexFoodState.tracking:
+        setState(() => _currentState = FlexFoodState.checkout);
+        break;
+      case FlexFoodState.checkout:
+        setState(() {
+          _currentState = _previousState == FlexFoodState.checkout
+              ? FlexFoodState.grid
+              : _previousState;
+        });
+        break;
+      case FlexFoodState.restaurant:
+        if (widget.initialState == FlexFoodState.restaurant) {
+          Navigator.of(context).maybePop();
+        } else {
+          setState(() => _currentState = FlexFoodState.grid);
+        }
+        break;
+      case FlexFoodState.grid:
+        Navigator.of(context).maybePop();
+        break;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: _canSystemPop,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleSystemBack();
+      },
+      child: _buildCurrentView(context),
+    );
+  }
+
+  Widget _buildCurrentView(BuildContext context) {
     switch (_currentState) {
       case FlexFoodState.grid:
         return FoodGridView(
@@ -422,7 +480,7 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
           cartSubtotal: _subtotalPrice,
           onOpenCart: _openCartSheet,
           onSelectFood: (food) {
-            _openCustomizationSheet(food: food);
+            _openFoodDetail(food);
           },
           onSelectResto: () {
             setState(() {
@@ -455,9 +513,13 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
               setState(() => _currentState = FlexFoodState.grid);
             }
           },
-          onOpenCustomization: _openCustomizationSheet,
+          onOpenCustomization: () => _openFoodDetail({
+            'title': _currentFoodTitle, 'desc': _currentFoodDesc,
+            'resto': _currentRestaurantName, 'priceInt': _itemPrice,
+            'image': _currentFoodImage,
+          }),
           onSelectMenuItem: (menuMap) {
-            _openCustomizationSheet(food: menuMap);
+            _openFoodDetail(menuMap);
           },
           onGoToCheckout: () {
             setState(() {

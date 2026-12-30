@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:rideon/core/constants/app_colors.dart';
 import '../modules/header_banner/header_banner_view.dart';
 import '../modules/services_header/services_header_section.dart';
@@ -71,7 +72,13 @@ class _BerandaScreenState extends State<BerandaScreen> {
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.paddingOf(context).top;
-    return Scaffold(
+    final overlayStyle = (_statusBarOpacity >= 0.5
+            ? SystemUiOverlayStyle.dark
+            : SystemUiOverlayStyle.light)
+        .copyWith(statusBarColor: Colors.transparent);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: Scaffold(
       resizeToAvoidBottomInset: false,
       backgroundColor: AppColors.white,
       body: Stack(
@@ -150,6 +157,7 @@ class _BerandaScreenState extends State<BerandaScreen> {
             ),
         ],
       ),
+    ),
     );
   }
 }

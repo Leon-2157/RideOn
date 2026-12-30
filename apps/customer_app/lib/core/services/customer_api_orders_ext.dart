@@ -187,10 +187,14 @@ extension CustomerApiOrdersExt on CustomerApiService {
     int? driverScore,
     int? storeScore,
     String comment = '',
+    String publicFoodReview = '',
   }) async {
     await getToken();
     final body = <String, dynamic>{'comment': comment};
     if (_userId != null && _userId!.isNotEmpty) body['customer_id'] = _userId;
+    if (publicFoodReview.trim().isNotEmpty) {
+      body['public_food_review'] = publicFoodReview.trim();
+    }
     if (driverScore != null) body['driver_score'] = driverScore;
     if (storeScore != null) body['store_score'] = storeScore;
     await _requestJson('POST', '/v1/orders/$orderId/rating', body: body);

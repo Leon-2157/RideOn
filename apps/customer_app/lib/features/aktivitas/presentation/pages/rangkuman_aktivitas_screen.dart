@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rideon/core/widgets/food_review_field.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/models/customer_models.dart';
@@ -35,6 +36,11 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
   late int _driverRating;
   bool _isSubmittingRating = false;
   bool _ratingSent = false;
+  bool _checkingRating = false;
+  bool _ratingUnavailable = false;
+  String _publicFoodReview = '';
+  bool get _isFood => (widget.activity['service'] ?? _order?.serviceType ?? '')
+      .toString().toLowerCase().contains('food');
   CustomerOrder? _order;
   bool _isStoreFavorite = false;
   String? _storeFavoriteId;
@@ -58,15 +64,7 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
   void initState() {
     super.initState();
     _order = widget.order ?? widget.activity['order'] as CustomerOrder?;
-    final existingDriverRating = _order?.ratingDriverScore ?? 0;
-    final existingStoreRating = _order?.ratingStoreScore ?? 0;
-    _foodRating = existingStoreRating > 0
-        ? existingStoreRating
-        : (widget.activity['foodRating'] as int? ?? 5);
-    _driverRating = existingDriverRating > 0
-        ? existingDriverRating
-        : (widget.activity['driverRating'] as int? ?? 5);
-    _ratingSent = existingDriverRating > 0;
+    _initRating();
     if (CustomerApiService.enableLocalFallback) {
       _isStoreFavorite = widget.activity['isFav'] == true;
     } else if (_storeId.isNotEmpty) {
@@ -75,12 +73,34 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
     _refreshOrderDetailIfNeeded();
   }
 
+  void _initRating() {
+    final existingDriverRating = _order?.ratingDriverScore ?? 0;
+    final existingStoreRating = _order?.ratingStoreScore ?? 0;
+    _ratingSent = existingDriverRating > 0 || existingStoreRating > 0;
+    _foodRating = _ratingSent
+        ? existingStoreRating
+        : (widget.activity['foodRating'] as int? ?? 5);
+    _driverRating = _ratingSent
+        ? existingDriverRating
+        : (widget.activity['driverRating'] as int? ?? 5);
+  }
+
   @override
   void didUpdateWidget(covariant RangkumanAktivitasScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.order != widget.order) {
+      final previousId = _order?.id ?? oldWidget.activity['id'];
       final prevStoreId = _storeId;
       _order = widget.order ?? widget.activity['order'] as CustomerOrder?;
+      if (previousId != _orderId || (_order?.ratingDriverScore ?? 0) > 0 ||
+          (_order?.ratingStoreScore ?? 0) > 0) {
+        _initRating();
+      }
+      if (previousId != _orderId) {
+        _ratingUnavailable = false;
+        _isSubmittingRating = false;
+        _refreshOrderDetailIfNeeded();
+      }
       if (!CustomerApiService.enableLocalFallback && _storeId != prevStoreId) {
         _isStoreFavorite = false;
         _storeFavoriteId = null;
@@ -204,19 +224,19 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
     if (CustomerApiService.enableLocalFallback) return;
     final id = _orderId;
     if (id.isEmpty || !CustomerApiService().hasSession) return;
+    _checkingRating = (!_ratingSent || _ratingUnavailable) && _canSubmitRating;
     try {
       final detailed = await CustomerApiService().getOrder(id);
-      if (!mounted) return;
+      if (!mounted || id != _orderId) return;
       final prevStoreId = _storeId;
       final nextStoreId = detailed.storeId.trim();
       setState(() {
         _order = detailed;
-        if (detailed.ratingDriverScore > 0) {
-          _driverRating = detailed.ratingDriverScore;
-          _ratingSent = true;
-        }
-        if (detailed.ratingStoreScore > 0) {
-          _foodRating = detailed.ratingStoreScore;
+        if (detailed.ratingDriverScore > 0 || detailed.ratingStoreScore > 0) {
+          _initRating();
+          _ratingUnavailable = false;
+        } else if (!_ratingSent) {
+          _ratingUnavailable = false;
         }
         if (nextStoreId != prevStoreId) {
           _isStoreFavorite = false;
@@ -229,7 +249,15 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
       if (nextStoreId.isNotEmpty) {
         _loadStoreFavoriteState(nextStoreId);
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted && id == _orderId && !_ratingSent) {
+        _ratingUnavailable = true;
+      }
+    } finally {
+      if (mounted && id == _orderId && _checkingRating) {
+        setState(() => _checkingRating = false);
+      }
+    }
   }
 
   bool get _canSubmitRating {
@@ -497,47 +525,67 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                   const SizedBox(height: 18),
 
                   // Rating Card
-                  ActivityRatingCard(
-                    foodRating: _foodRating,
-                    driverRating: _driverRating,
-                    driverName: (_order?.driverName.isNotEmpty ?? false)
-                        ? _order!.driverName
-                        : (widget.activity['driver'] as String? ??
-                            'Mitra Driver RideOn'),
-                    driverAvatarUrl: (_order?.driverAvatarUrl.isNotEmpty ?? false)
-                        ? _order!.driverAvatarUrl
-                        : widget.activity['driverAvatarUrl'] as String?,
-                    vehicleInfo: _buildVehicleInfo(),
-                    serviceType: widget.activity['service'] as String? ??
-                        'FlexRide',
-                    isReadOnly: _orderId.isEmpty || _ratingSent || !_canSubmitRating,
-                    onFoodRatingChanged: (v) => setState(() => _foodRating = v),
-                    onDriverRatingChanged: (v) =>
-                        setState(() => _driverRating = v),
-                  ),
+                  if (_checkingRating)
+                    const LinearProgressIndicator()
+                  else if (_ratingUnavailable)
+                    TextButton.icon(
+                      onPressed: () {
+                        setState(() => _checkingRating = true);
+                        _refreshOrderDetailIfNeeded();
+                      },
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Muat ulang rating'),
+                    )
+                  else
+                    IgnorePointer(
+                      ignoring: _isSubmittingRating,
+                      child: ActivityRatingCard(
+                        foodRating: _foodRating,
+                        driverRating: _driverRating,
+                        driverName: (_order?.driverName.isNotEmpty ?? false)
+                            ? _order!.driverName
+                            : (widget.activity['driver'] as String? ??
+                                'Mitra Driver RideOn'),
+                        driverAvatarUrl: (_order?.driverAvatarUrl.isNotEmpty ?? false)
+                            ? _order!.driverAvatarUrl
+                            : widget.activity['driverAvatarUrl'] as String?,
+                        vehicleInfo: _buildVehicleInfo(),
+                        serviceType: widget.activity['service'] as String? ??
+                            'FlexRide',
+                        isReadOnly: _orderId.isEmpty || _ratingSent || !_canSubmitRating,
+                        onFoodRatingChanged: (v) => setState(() => _foodRating = v),
+                        onDriverRatingChanged: (v) =>
+                            setState(() => _driverRating = v),
+                      ),
+                    ),
                   if (_orderId.isNotEmpty &&
+                      !_ratingUnavailable &&
+                      !_checkingRating &&
                       !_ratingSent &&
                       _canSubmitRating &&
                       CustomerApiService().hasSession &&
                       !CustomerApiService.enableLocalFallback) ...[
                     const SizedBox(height: 10),
+                    if (_isFood) ...[
+                      FoodReviewField(onChanged: (value) => _publicFoodReview = value),
+                      const SizedBox(height: 10),
+                    ],
                     ElevatedButton.icon(
                       key: const ValueKey('btn_submit_activity_rating'),
                       onPressed: _isSubmittingRating
                           ? null
                           : () async {
+                              if (_isSubmittingRating || _ratingSent) return;
+                              final id = _orderId;
                               setState(() => _isSubmittingRating = true);
-                              final isFood = (widget.activity['service'] ?? '')
-                                  .toString()
-                                  .toLowerCase()
-                                  .contains('food');
                               try {
                                 await CustomerApiService().submitRating(
-                                  _orderId,
+                                  id,
                                   driverScore: _driverRating,
-                                  storeScore: isFood ? _foodRating : null,
+                                  storeScore: _isFood ? _foodRating : null,
+                                  publicFoodReview: _isFood ? _publicFoodReview : '',
                                 );
-                                if (!context.mounted) return;
+                                if (!context.mounted || id != _orderId) return;
                                 setState(() {
                                   _ratingSent = true;
                                   _isSubmittingRating = false;
@@ -548,7 +596,19 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                                   ),
                                 );
                               } catch (e) {
-                                if (!context.mounted) return;
+                                if (!context.mounted || id != _orderId) return;
+                                if (e is CustomerApiException && e.statusCode == 409) {
+                                  setState(() {
+                                    _ratingSent = true;
+                                    _ratingUnavailable = true;
+                                    _isSubmittingRating = false;
+                                  });
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Pesanan ini sudah diberi rating.')),
+                                  );
+                                  await _refreshOrderDetailIfNeeded();
+                                  return;
+                                }
                                 setState(() => _isSubmittingRating = false);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(

@@ -1,9 +1,13 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
+import 'package:rideon/features/flexfood/presentation/modules/checkout/checkout_summary_cards.dart';
+import 'package:rideon/features/flexfood/presentation/pages/flexfood_screen.dart';
+import 'package:rideon/features/home/presentation/pages/beranda_screen.dart';
 import 'package:rideon/features/main/presentation/pages/main_screen.dart';
 import 'package:rideon/features/wallet/presentation/pages/dompet_screen.dart';
 
@@ -111,5 +115,92 @@ void main() {
     expect(capturedUri?.queryParameters['bounded'], '1');
     expect(results.length, 1);
     expect(results.first.title, contains('Mie Aceh Dekat'));
+  });
+
+  testWidgets(
+      'CheckoutAddressCard separates label and long address without broken parentheses',
+      (tester) async {
+    const longAddress =
+        'Tambonbaroh, Kecamatan Dewantara, Kabupaten Aceh Utara, Aceh 24354';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CheckoutAddressCard(
+            deliveryLabel: 'Lokasi Saat Ini',
+            deliveryAddress: longAddress,
+            deliveryNotes: '-',
+            onChangeAddressTap: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Diantar ke: Lokasi Saat Ini'), findsOneWidget);
+    expect(find.text(longAddress), findsOneWidget);
+    expect(find.textContaining('Lokasi Saat Ini ('), findsNothing);
+  });
+
+  testWidgets(
+      'FlexFoodScreen system back from checkout returns to grid inside route',
+      (tester) async {
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navKey,
+        home: Scaffold(
+          body: Center(
+            child: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const FlexFoodScreen(
+                        initialState: FlexFoodState.checkout,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Buka FlexFood'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Buka FlexFood'));
+    await tester.pumpAndSettle();
+    expect(find.text('Konfirmasi Pesanan'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('FlexFood'), findsOneWidget);
+    expect(find.text('Buka FlexFood'), findsNothing);
+  });
+
+  testWidgets('BerandaScreen switches status bar icons to dark on scroll',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: BerandaScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    AnnotatedRegion<SystemUiOverlayStyle> region = tester.widget(
+      find.byType(AnnotatedRegion<SystemUiOverlayStyle>).first,
+    );
+    expect(region.value.statusBarIconBrightness, Brightness.light);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+
+    region = tester.widget(
+      find.byType(AnnotatedRegion<SystemUiOverlayStyle>).first,
+    );
+    expect(region.value.statusBarIconBrightness, Brightness.dark);
   });
 }

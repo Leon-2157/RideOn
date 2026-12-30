@@ -47,7 +47,7 @@ func TestHandleListOrdersAvailableUsesSearchingWindowNot15MinOfferExpiry(t *test
 				"distance_km", "duration_min", "delivery_fee", "items_subtotal",
 				"talangan_est_amount", "talangan_actual_amount", "parking_fee", "discount_amount",
 				"platform_commission_driver", "platform_commission_store", "total_customer_pay",
-				"cancel_reason", "offer_expires_at", "searching_started_at", "last_broadcast_at", "re_broadcast_count", "created_at",
+				"cancel_reason", "offer_expires_at", "searching_started_at", "last_broadcast_at", "re_broadcast_count", "created_at", "rating_driver_score", "rating_store_score",
 			},
 			rows: [][]driver.Value{{
 				"ord-food-7b0bd5", "ORD-7B0BD5", "FLEX_FOOD", "cust-u-1", "Siti", "08123",
@@ -57,7 +57,7 @@ func TestHandleListOrdersAvailableUsesSearchingWindowNot15MinOfferExpiry(t *test
 				1.5, 5, int64(8000), int64(25000),
 				int64(0), int64(0), int64(0), int64(0),
 				int64(400), int64(1250), int64(33000),
-				"", time.Now().Add(-20 * time.Minute), time.Now().Add(-5 * time.Minute), time.Now(), int64(1), time.Now().Add(-22 * time.Minute),
+				"", time.Now().Add(-20 * time.Minute), time.Now().Add(-5 * time.Minute), time.Now(), int64(1), time.Now().Add(-22 * time.Minute), int64(0), int64(0),
 			}},
 		},
 	})
