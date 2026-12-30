@@ -3,7 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -328,7 +331,8 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 
 	query := `
 		SELECT o.id, o.order_code, o.service_type, o.customer_id, u.name AS customer_name, COALESCE(u.phone, ''),
-		       COALESCE(o.driver_id, ''), COALESCE(du.name, ''), COALESCE(o.store_id, ''), COALESCE(st.store_name, ''), COALESCE(st.address, ''),
+		       COALESCE(o.driver_id, ''), COALESCE(du.name, ''), COALESCE(d.user_id, ''), COALESCE(d.vehicle_plate, ''),
+		       COALESCE(o.store_id, ''), COALESCE(st.store_name, ''), COALESCE(st.address, ''),
 		       o.vehicle_type, o.status, o.payment_method, o.payment_status,
 		       o.pickup_address, o.pickup_lat, o.pickup_lng, o.dropoff_address, o.dropoff_lat, o.dropoff_lng,
 		       o.distance_km, o.duration_min, o.delivery_fee, o.items_subtotal,
@@ -398,16 +402,16 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 	var orderIDs []string
 	for rows.Next() {
 		var (
-			id, code, sType, cID, cName, cPhone, dID, dName, stID, stName, stAddr, vType, st, pMethod, pStat string
-			pAddr, dAddr                                                                                     string
-			pLat, pLng, dLat, dLng, distKm                                                                   float64
-			durMin                                                                                           int
-			delFee, itSub, talEst, talAct, parkFee, disc, commDrv, commSt, totalPay                          int64
-			offerExp                                                                                         sql.NullTime
-			createdAt                                                                                        time.Time
+			id, code, sType, cID, cName, cPhone, dID, dName, dUID, dPlate, stID, stName, stAddr, vType, st, pMethod, pStat string
+			pAddr, dAddr                                                                                                   string
+			pLat, pLng, dLat, dLng, distKm                                                                                 float64
+			durMin                                                                                                         int
+			delFee, itSub, talEst, talAct, parkFee, disc, commDrv, commSt, totalPay                                        int64
+			offerExp                                                                                                       sql.NullTime
+			createdAt                                                                                                      time.Time
 		)
 		if err := rows.Scan(
-			&id, &code, &sType, &cID, &cName, &cPhone, &dID, &dName, &stID, &stName, &stAddr, &vType, &st, &pMethod, &pStat,
+			&id, &code, &sType, &cID, &cName, &cPhone, &dID, &dName, &dUID, &dPlate, &stID, &stName, &stAddr, &vType, &st, &pMethod, &pStat,
 			&pAddr, &pLat, &pLng, &dAddr, &dLat, &dLng, &distKm, &durMin, &delFee, &itSub,
 			&talEst, &talAct, &parkFee, &disc, &commDrv, &commSt, &totalPay, &offerExp, &createdAt,
 		); err != nil {
@@ -427,6 +431,8 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 			"customer_phone":             cPhone,
 			"driver_id":                  dID,
 			"driver_name":                dName,
+			"driver_user_id":             dUID,
+			"driver_vehicle_plate":       dPlate,
 			"store_id":                   stID,
 			"store_name":                 stName,
 			"store_address":              stAddr,
@@ -1093,7 +1099,11 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
 			return
 		}
-		s.handleGetOrderDetail(w, r, orderID)
+		pin := ""
+		if claims.UserID == participants.DriverUserID && strings.EqualFold(claims.Role, "DRIVER") && participants.ServiceType == "FLEX_FOOD" {
+			pin = s.foodPickupPIN(orderID, participants.DriverUserID)
+		}
+		s.handleGetOrderDetail(w, r, orderID, pin)
 		return
 	}
 	if len(parts) == 2 {
@@ -1213,33 +1223,59 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				var body struct {
-					Action string `json:"action"` // RING | END
+					Action     string `json:"action"` // RING | END
+					TargetRole string `json:"target_role"`
 				}
 				_ = json.NewDecoder(r.Body).Decode(&body)
 				action := strings.ToUpper(strings.TrimSpace(body.Action))
 				if action == "" {
 					action = "RING"
 				}
+				targetRole := strings.ToUpper(strings.TrimSpace(body.TargetRole))
 				var targetUserID string
 				callerRole := strings.ToUpper(strings.TrimSpace(claims.Role))
-				if claims.UserID == participants.CustomerUserID {
-					targetUserID = participants.DriverUserID
+				switch {
+				case claims.UserID == participants.CustomerUserID:
 					callerRole = "CUSTOMER"
-				} else {
-					targetUserID = participants.CustomerUserID
+					if targetRole == "STORE" && participants.StoreUserID != "" {
+						targetUserID = participants.StoreUserID
+					} else {
+						targetUserID = participants.DriverUserID
+					}
+				case participants.hasStoreUser(claims.UserID) || callerRole == "STORE" || callerRole == "MERCHANT":
+					callerRole = "STORE"
+					if targetRole == "CUSTOMER" && participants.CustomerUserID != "" {
+						targetUserID = participants.CustomerUserID
+					} else {
+						targetUserID = participants.DriverUserID
+					}
+				default:
 					callerRole = "DRIVER"
+					if targetRole == "STORE" && participants.StoreUserID != "" {
+						targetUserID = participants.StoreUserID
+					} else {
+						targetUserID = participants.CustomerUserID
+					}
 				}
 				var callerName string
-				_ = s.db.QueryRowContext(r.Context(), `SELECT COALESCE(name, '') FROM users WHERE id = ? LIMIT 1`, claims.UserID).Scan(&callerName)
+				if callerRole == "STORE" {
+					_ = s.db.QueryRowContext(r.Context(), `SELECT COALESCE(store_name, '') FROM stores WHERE user_id = ? LIMIT 1`, claims.UserID).Scan(&callerName)
+				}
 				if strings.TrimSpace(callerName) == "" {
-					if callerRole == "DRIVER" {
+					_ = s.db.QueryRowContext(r.Context(), `SELECT COALESCE(name, '') FROM users WHERE id = ? LIMIT 1`, claims.UserID).Scan(&callerName)
+				}
+				if strings.TrimSpace(callerName) == "" {
+					switch callerRole {
+					case "DRIVER":
 						callerName = "Mitra Driver RideOn"
-					} else {
+					case "STORE":
+						callerName = "Mitra Toko RideOn"
+					default:
 						callerName = "Pelanggan RideOn"
 					}
 				}
 				if targetUserID != "" && s.firebase != nil {
-					go func(uid, oid, cName, cRole, act string) {
+					go func(uid, oid, cID, cName, cRole, act string) {
 						ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 						defer cancel()
 						var tok sql.NullString
@@ -1249,13 +1285,20 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 								"type":        "INCOMING_CALL",
 								"action":      act,
 								"order_id":    oid,
+								"room_id":     oid,
+								"caller_id":   cID,
 								"caller_name": cName,
 								"caller_role": cRole,
 							})
 						}
-					}(targetUserID, orderID, callerName, callerRole, action)
+					}(targetUserID, orderID, claims.UserID, callerName, callerRole, action)
 				}
-				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "action": action, "target_user_id": targetUserID})
+				writeJSON(w, http.StatusOK, map[string]any{
+					"ok":             true,
+					"action":         action,
+					"caller_role":    callerRole,
+					"target_user_id": targetUserID,
+				})
 			default:
 				writeJSON(w, http.StatusNotFound, map[string]any{"error": "Unknown order action"})
 			}
@@ -1265,7 +1308,7 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusNotFound, map[string]any{"error": "Endpoint not found"})
 }
 
-func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, orderID string) {
+func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, orderID, pickupPIN string) {
 	var (
 		id, code, sType, cID, cName, cPhone, dID, dName, dPhone, dAvatar, dPlate, dBrand string
 		stID, stName, vType, st, pMethod, pStat                                          string
@@ -1313,8 +1356,13 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 		items = []map[string]any{}
 	}
 
+	if st != "DRIVER_ASSIGNED" && st != "DRIVER_AT_PICKUP" {
+		pickupPIN = ""
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"order": map[string]any{
+			"pickup_pin":                 pickupPIN,
 			"id":                         id,
 			"order_code":                 code,
 			"service_type":               sType,
@@ -1594,8 +1642,16 @@ func normalizeOrderStatusTransition(raw string) string {
 	}
 }
 
+// The cashier receives the PIN from the assigned driver, never from the store API.
+func (s *Server) foodPickupPIN(orderID, driverUserID string) string {
+	mac := hmac.New(sha256.New, []byte(s.jwtSecret))
+	fmt.Fprintf(mac, "flexfood-pickup:v1:%s:%s", orderID, driverUserID)
+	return fmt.Sprintf("%04d", 1000+binary.BigEndian.Uint32(mac.Sum(nil))%9000)
+}
+
 func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request, orderID string, claims *auth.Claims, participants *orderParticipants) {
 	var body struct {
+		PickupPIN    string `json:"pickup_pin"`
 		Status       string `json:"status"`
 		CancelReason string `json:"cancel_reason"`
 	}
@@ -1610,7 +1666,9 @@ func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request,
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid order status transition"})
 		return
 	}
-	allowed := strings.EqualFold(claims.Role, "ADMIN")
+	food := participants.ServiceType == "FLEX_FOOD"
+	cashier := claims.UserID == participants.StoreUserID && strings.EqualFold(claims.Role, "STORE")
+	allowed := strings.EqualFold(claims.Role, "ADMIN") || (food && cashier && st == "IN_TRANSIT")
 	if !allowed && claims.UserID == participants.CustomerUserID && st == "CANCELLED" {
 		allowed = true
 	}
@@ -1628,12 +1686,36 @@ func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request,
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden: status transition not allowed for role"})
 		return
 	}
-	_, err := s.db.ExecContext(r.Context(), `
-		UPDATE orders SET status = ?, cancel_reason = COALESCE(NULLIF(?, ''), cancel_reason) WHERE id = ?
-	`, st, body.CancelReason, orderID)
+	query := "UPDATE orders SET status = ?, cancel_reason = COALESCE(NULLIF(?, ''), cancel_reason) WHERE id = ?"
+	args := []any{st, body.CancelReason, orderID}
+	if food && st == "IN_TRANSIT" {
+		if !cashier || participants.DriverUserID == "" {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Hanya kasir toko yang dapat memverifikasi pengambilan"})
+			return
+		}
+		if !hmac.Equal([]byte(body.PickupPIN), []byte(s.foodPickupPIN(orderID, participants.DriverUserID))) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "PIN pengambilan salah"})
+			return
+		}
+		query += " AND driver_id IN (SELECT id FROM drivers WHERE user_id = ?) AND status IN ('DRIVER_ASSIGNED','DRIVER_AT_PICKUP')"
+		args = append(args, participants.DriverUserID)
+	} else if food && st == "DELIVERED" {
+		query += " AND status = 'IN_TRANSIT'"
+	} else if food && (st == "SEARCHING_DRIVER" || st == "STORE_PREPARING") {
+		query += " AND driver_id IS NULL AND status IN ('CREATED','WAITING_STORE_CONFIRM','STORE_PREPARING','SEARCHING_DRIVER')"
+	} else if food && (st == "DRIVER_ASSIGNED" || st == "DRIVER_AT_PICKUP") {
+		query += " AND status IN ('DRIVER_ASSIGNED','DRIVER_AT_PICKUP')"
+	}
+	result, err := s.db.ExecContext(r.Context(), query, args...)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
+	}
+	if food && st != "CANCELLED" {
+		if rows, err := result.RowsAffected(); err != nil || rows != 1 {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "Status pesanan berubah. Muat ulang pesanan."})
+			return
+		}
 	}
 	var refundedAmt int64
 	if st == "CANCELLED" {
@@ -1742,6 +1824,10 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 	if status == "COMPLETED" {
 		_ = tx.Commit()
 		writeJSON(w, http.StatusOK, map[string]any{"id": orderID, "status": "COMPLETED", "idempotent": true})
+		return
+	}
+	if serviceType == "FLEX_FOOD" && status != "IN_TRANSIT" && status != "DELIVERED" {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Pengambilan makanan belum diverifikasi kasir"})
 		return
 	}
 	if status == "CANCELLED" || status == "CREATED" {
@@ -2020,6 +2106,7 @@ func (s *Server) handleInternalQRISPaid(w http.ResponseWriter, r *http.Request) 
 		UserID             string `json:"user_id"`
 		Amount             int64  `json:"amount"`
 		WalletBalanceAfter *int64 `json:"wallet_balance_after"`
+		JustConfirmed      bool   `json:"just_confirmed"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -2061,7 +2148,7 @@ func (s *Server) handleInternalQRISPaid(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	nextStatus, statusCode, err := s.processOrderPaymentPaid(r.Context(), orderID)
+	nextStatus, statusCode, err := s.processOrderPaymentPaid(r.Context(), orderID, body.JustConfirmed)
 	if err != nil {
 		writeJSON(w, statusCode, map[string]any{"error": err.Error()})
 		return
@@ -2337,6 +2424,8 @@ func (s *Server) processDriverTopupPaid(ctx context.Context, userOrDriverID, ref
 		"Top-Up Saldo RideOn Berhasil",
 		fmt.Sprintf("<p>%s</p><p>Referensi: <strong>%s</strong></p>", bodyMsg, referenceID),
 	)
+	s.sendWhatsAppToUserAsync(targetUserID, bodyMsg)
+	s.notifyPaymentReceiverAsync(ctx, fmt.Sprintf("[RideOn PayG] Top-Up Driver QRIS lunas Rp %d (Ref: %s).", amount, referenceID))
 
 	if s.firebase != nil && driverID != "" {
 		go func(dID string, bal int64, ref string) {
@@ -2351,7 +2440,7 @@ func (s *Server) processDriverTopupPaid(ctx context.Context, userOrDriverID, ref
 	}
 }
 
-func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string) (string, int, error) {
+func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string, justConfirmed bool) (string, int, error) {
 	var (
 		orderCode, serviceType, customerID, vehicleType, currentStatus string
 		storeID                                                        sql.NullString
@@ -2374,7 +2463,82 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string) (s
 	}
 
 	if currentStatus != "CREATED" {
-		_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID', payment_method = 'QRIS' WHERE id = ? AND (payment_status <> 'PAID' OR payment_method <> 'QRIS')`, orderID)
+		if !justConfirmed {
+			_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID', payment_method = 'QRIS' WHERE id = ? AND (payment_status <> 'PAID' OR payment_method <> 'QRIS')`, orderID)
+			if s.firebase != nil {
+				go func(oID, st string) {
+					fbCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+					defer cancel()
+					_ = s.firebase.PingLiveOrder(fbCtx, oID, map[string]any{"status": st, "payment_status": "PAID"})
+				}(orderID, currentStatus)
+			}
+			return currentStatus, http.StatusOK, nil
+		}
+
+		_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID', payment_method = 'QRIS' WHERE id = ?`, orderID)
+		if serviceType == "FLEX_FOOD" && currentStatus == "WAITING_STORE_CONFIRM" {
+			if s.firebase != nil {
+				go func(oID string) {
+					fbCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+					defer cancel()
+					_ = s.firebase.PingLiveOrder(fbCtx, oID, map[string]any{
+						"status":         "WAITING_STORE_CONFIRM",
+						"payment_status": "PAID",
+					})
+				}(orderID)
+			}
+			s.notifyUserAsync(
+				customerID,
+				"Pembayaran QRIS Lunas",
+				fmt.Sprintf("Pembayaran pesanan %s telah diterima dan diteruskan ke mitra toko.", orderCode),
+				"", "",
+			)
+			s.sendWhatsAppToUserAsync(customerID, fmt.Sprintf("Pembayaran QRIS pesanan %s (Rp %d) lunas dan diteruskan ke mitra toko.", orderCode, totalPay))
+			if storeID.Valid && storeID.String != "" {
+				s.notifyStoreNewOrderAsync(ctx, storeID.String, orderCode, totalPay)
+			}
+			s.notifyPaymentReceiverAsync(ctx, fmt.Sprintf("[RideOn PayG] Pembayaran QRIS FlexFood %s lunas Rp %d.", orderCode, totalPay))
+			return currentStatus, http.StatusOK, nil
+		}
+		if serviceType != "FLEX_FOOD" && currentStatus == "SEARCHING_DRIVER" {
+			offerSec := s.getIntSetting(ctx, "driver_offer_seconds", s.offerSeconds)
+			offerExpiresAt := time.Now().Add(time.Duration(offerSec) * time.Second)
+			_, _ = s.db.ExecContext(ctx, `UPDATE orders SET offer_expires_at = COALESCE(offer_expires_at, ?) WHERE id = ?`, offerExpiresAt, orderID)
+
+			eligibleDrivers := s.findEligibleDrivers(ctx, vehicleType, "QRIS", talanganEst)
+			if s.firebase != nil {
+				go func(oID, pAddr, dAddr string, pay int64, drivers []string) {
+					fbCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+					defer cancel()
+					_ = s.firebase.PingLiveOrder(fbCtx, oID, map[string]any{
+						"status":         "SEARCHING_DRIVER",
+						"payment_status": "PAID",
+					})
+					offerPayload := map[string]any{
+						"order_id":           oID,
+						"status":             "SEARCHING_DRIVER",
+						"pickup_address":     pAddr,
+						"dropoff_address":    dAddr,
+						"total_customer_pay": pay,
+					}
+					for _, dID := range drivers {
+						_ = s.firebase.BroadcastOrderOffer(fbCtx, dID, oID, offerPayload)
+					}
+				}(orderID, pickupAddr, dropoffAddr, totalPay, eligibleDrivers)
+			}
+			s.notifyUserAsync(
+				customerID,
+				"Pembayaran QRIS Lunas",
+				fmt.Sprintf("Pembayaran pesanan %s lunas. Sedang mencari driver terdekat.", orderCode),
+				"", "",
+			)
+			s.sendWhatsAppToUserAsync(customerID, fmt.Sprintf("Pembayaran QRIS pesanan %s (Rp %d) lunas. Sedang mencari driver terdekat.", orderCode, totalPay))
+			if len(eligibleDrivers) > 0 {
+				s.notifyDriversOfferAsync(ctx, eligibleDrivers, orderCode, pickupAddr, totalPay)
+			}
+			s.notifyPaymentReceiverAsync(ctx, fmt.Sprintf("[RideOn PayG] Pembayaran QRIS %s (%s) lunas Rp %d.", orderCode, serviceType, totalPay))
+			return currentStatus, http.StatusOK, nil
+		}
 		if s.firebase != nil {
 			go func(oID, st string) {
 				fbCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -2411,9 +2575,11 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string) (s
 			fmt.Sprintf("Pembayaran pesanan %s telah diterima dan diteruskan ke mitra toko.", orderCode),
 			"", "",
 		)
+		s.sendWhatsAppToUserAsync(customerID, fmt.Sprintf("Pembayaran QRIS pesanan %s (Rp %d) lunas dan diteruskan ke mitra toko.", orderCode, totalPay))
 		if storeID.Valid && storeID.String != "" {
 			s.notifyStoreNewOrderAsync(ctx, storeID.String, orderCode, totalPay)
 		}
+		s.notifyPaymentReceiverAsync(ctx, fmt.Sprintf("[RideOn PayG] Pembayaran QRIS FlexFood %s lunas Rp %d.", orderCode, totalPay))
 		return "WAITING_STORE_CONFIRM", http.StatusOK, nil
 	}
 
@@ -2455,9 +2621,11 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string) (s
 		fmt.Sprintf("Pembayaran pesanan %s lunas. Sedang mencari driver terdekat.", orderCode),
 		"", "",
 	)
+	s.sendWhatsAppToUserAsync(customerID, fmt.Sprintf("Pembayaran QRIS pesanan %s (Rp %d) lunas. Sedang mencari driver terdekat.", orderCode, totalPay))
 	if len(eligibleDrivers) > 0 {
 		s.notifyDriversOfferAsync(ctx, eligibleDrivers, orderCode, pickupAddr, totalPay)
 	}
+	s.notifyPaymentReceiverAsync(ctx, fmt.Sprintf("[RideOn PayG] Pembayaran QRIS %s (%s) lunas Rp %d.", orderCode, serviceType, totalPay))
 	return "SEARCHING_DRIVER", http.StatusOK, nil
 }
 
@@ -2473,6 +2641,7 @@ func (s *Server) notifyStoreNewOrderAsync(ctx context.Context, storeID, orderCod
 			fmt.Sprintf("Pesanan %s (Rp %d) sudah lunas dan menunggu konfirmasi toko Anda.", orderCode, totalPay),
 			"", "",
 		)
+		s.sendWhatsAppToUserAsync(ownerUserID, fmt.Sprintf("Pesanan baru %s (Rp %d) masuk dan menunggu konfirmasi toko Anda.", orderCode, totalPay))
 	}
 }
 
@@ -2491,45 +2660,92 @@ func (s *Server) notifyDriversOfferAsync(ctx context.Context, driverIDs []string
 }
 
 type orderParticipants struct {
+	ServiceType    string
 	OrderCode      string
 	CustomerUserID string
 	DriverUserID   string
 	StoreUserID    string
+	StoreUserIDs   []string
 }
 
 func (s *Server) resolveOrderParticipants(ctx context.Context, orderID string) (*orderParticipants, int, error) {
 	var (
-		code, custID string
-		drvUID       sql.NullString
-		strUID       sql.NullString
+		code, custID, serviceType string
+		drvUID                    sql.NullString
+		strUID                    sql.NullString
 	)
 	err := s.db.QueryRowContext(ctx, `
-		SELECT o.order_code, o.customer_id, d.user_id, st.user_id
+		SELECT o.order_code, o.customer_id, d.user_id, st.user_id, o.service_type
 		FROM orders o
 		LEFT JOIN drivers d ON d.id = o.driver_id
 		LEFT JOIN stores st ON st.id = o.store_id
 		WHERE o.id = ?
 		LIMIT 1
-	`, orderID).Scan(&code, &custID, &drvUID, &strUID)
+	`, orderID).Scan(&code, &custID, &drvUID, &strUID, &serviceType)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, http.StatusNotFound, errors.New("Order not found")
 	}
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
+	var storeUIDs []string
+	if strUID.Valid && strings.TrimSpace(strUID.String) != "" {
+		storeUIDs = append(storeUIDs, strings.TrimSpace(strUID.String))
+	}
+	if rows, sErr := s.db.QueryContext(ctx, `
+		SELECT DISTINCT st.user_id
+		FROM order_store_stops oss
+		JOIN stores st ON st.id = oss.store_id
+		WHERE oss.order_id = ? AND st.user_id IS NOT NULL AND st.user_id <> ''
+	`, orderID); sErr == nil {
+		for rows.Next() {
+			var uid string
+			if rows.Scan(&uid) == nil && strings.TrimSpace(uid) != "" {
+				uid = strings.TrimSpace(uid)
+				found := false
+				for _, existing := range storeUIDs {
+					if existing == uid {
+						found = true
+						break
+					}
+				}
+				if !found {
+					storeUIDs = append(storeUIDs, uid)
+				}
+			}
+		}
+		rows.Close()
+	}
 	return &orderParticipants{
+		ServiceType:    serviceType,
 		OrderCode:      code,
 		CustomerUserID: custID,
 		DriverUserID:   drvUID.String,
 		StoreUserID:    strUID.String,
+		StoreUserIDs:   storeUIDs,
 	}, http.StatusOK, nil
+}
+
+func (p *orderParticipants) hasStoreUser(userID string) bool {
+	if userID == "" {
+		return false
+	}
+	if userID == p.StoreUserID {
+		return true
+	}
+	for _, uid := range p.StoreUserIDs {
+		if uid == userID {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *orderParticipants) allowsUser(userID, role string) bool {
 	if strings.EqualFold(role, "ADMIN") {
 		return true
 	}
-	return userID != "" && (userID == p.CustomerUserID || userID == p.DriverUserID || userID == p.StoreUserID)
+	return userID != "" && (userID == p.CustomerUserID || userID == p.DriverUserID || p.hasStoreUser(userID))
 }
 
 func (s *Server) handleGetOrderMessages(w http.ResponseWriter, r *http.Request, orderID string) {

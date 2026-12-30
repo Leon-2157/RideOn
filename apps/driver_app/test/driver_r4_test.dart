@@ -7,9 +7,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:driver_app/screens/activity/activity_ride_detail_screen.dart';
 import 'package:driver_app/screens/chat/chat_detail_screen.dart';
 import 'package:driver_app/services/driver_api_service.dart';
+import 'package:driver_app/services/driver_call_manager.dart';
 import 'package:driver_app/services/driver_push_service.dart';
 import 'package:driver_app/services/driver_service.dart';
 import 'package:driver_app/services/webrtc_call_service.dart';
+import 'package:driver_app/widgets/incoming_call_dialog.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -111,6 +113,17 @@ void main() {
       WebRtcCallService.isIncomingCallValid(
         {
           'status': 'RINGING',
+          'caller_role': 'STORE',
+          'offer': {'sdp': 'v=0...', 'type': 'offer'},
+        },
+        localRole: 'DRIVER',
+      ),
+      isTrue,
+    );
+    expect(
+      WebRtcCallService.isIncomingCallValid(
+        {
+          'status': 'RINGING',
           'caller_role': 'DRIVER',
           'offer': {'sdp': 'v=0...', 'type': 'offer'},
         },
@@ -129,6 +142,60 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  test('DriverCallManager resolves STORE caller names and initials', () {
+    expect(
+      DriverCallManager.resolveCallerName(
+        callerRole: 'STORE',
+        rawCallerName: '',
+        storeName: 'Warung Taufiq',
+      ),
+      'Warung Taufiq',
+    );
+    expect(
+      DriverCallManager.resolveCallerName(
+        callerRole: 'STORE',
+        rawCallerName: 'Bakso Pak De',
+      ),
+      'Bakso Pak De',
+    );
+    expect(
+      DriverCallManager.computeInitials('Warung Taufiq', callerRole: 'STORE'),
+      'WT',
+    );
+  });
+
+  testWidgets('showDriverIncomingCallDialog renders store incoming call context',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: ElevatedButton(
+              onPressed: () => showDriverIncomingCallDialog(
+                ctx,
+                orderId: 'ord-store-1',
+                callerName: 'Warung Taufiq',
+                callerRole: 'STORE',
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Panggilan dari Toko'), findsOneWidget);
+    expect(find.text('Warung Taufiq'), findsOneWidget);
+    expect(
+      find.text('Mitra Toko sedang menghubungi Anda terkait pesanan aktif.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Tolak'));
+    await tester.pumpAndSettle();
   });
 
   test('DriverPushService & ChatMessage map handle payloads gracefully without Firebase init', () async {

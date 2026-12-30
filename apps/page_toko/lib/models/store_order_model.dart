@@ -48,7 +48,10 @@ class StoreOrderModel {
   final String paymentStatus;
   final String customerName;
   final String customerPhone;
+  final String driverId;
+  final String driverUserId;
   final String driverName;
+  final String driverVehiclePlate;
   final String dropoffAddress;
   final int itemsSubtotal;
   final int deliveryFee;
@@ -66,7 +69,10 @@ class StoreOrderModel {
     required this.paymentStatus,
     required this.customerName,
     required this.customerPhone,
+    this.driverId = '',
+    this.driverUserId = '',
     required this.driverName,
+    this.driverVehiclePlate = '',
     required this.dropoffAddress,
     required this.itemsSubtotal,
     required this.deliveryFee,
@@ -101,7 +107,10 @@ class StoreOrderModel {
       paymentStatus: (json['payment_status'] ?? 'UNPAID').toString(),
       customerName: (json['customer_name'] ?? 'Pelanggan RideOn').toString(),
       customerPhone: (json['customer_phone'] ?? '').toString(),
+      driverId: (json['driver_id'] ?? '').toString(),
+      driverUserId: (json['driver_user_id'] ?? '').toString(),
       driverName: (json['driver_name'] ?? '').toString(),
+      driverVehiclePlate: (json['driver_vehicle_plate'] ?? '').toString(),
       dropoffAddress: (json['dropoff_address'] ?? '').toString(),
       itemsSubtotal: ((json['store_items_subtotal'] as num?)?.toInt() ?? 0) > 0
           ? (json['store_items_subtotal'] as num).toInt()
@@ -126,7 +135,10 @@ class StoreOrderModel {
         'payment_status': paymentStatus,
         'customer_name': customerName,
         'customer_phone': customerPhone,
+        'driver_id': driverId,
+        'driver_user_id': driverUserId,
         'driver_name': driverName,
+        'driver_vehicle_plate': driverVehiclePlate,
         'dropoff_address': dropoffAddress,
         'items_subtotal': itemsSubtotal,
         'delivery_fee': deliveryFee,
@@ -203,6 +215,15 @@ class StoreOrderModel {
     };
     if (driverName.isNotEmpty) {
       map['driverName'] = driverName;
+    }
+    if (driverId.isNotEmpty) {
+      map['driverId'] = driverId;
+    }
+    if (driverUserId.isNotEmpty) {
+      map['driverUserId'] = driverUserId;
+    }
+    if (driverVehiclePlate.isNotEmpty) {
+      map['driverPlat'] = driverVehiclePlate;
     }
     return map;
   }

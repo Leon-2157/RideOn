@@ -123,7 +123,8 @@ class _DriverLiveMapState extends State<DriverLiveMap>
     if (!widget.showRoute) return;
     final waypoints = <latlong.LatLng>[];
     if (_isValidCoord(widget.driverLat, widget.driverLng) &&
-        _isValidCoord(widget.pickupLat, widget.pickupLng)) {
+        (_isValidCoord(widget.pickupLat, widget.pickupLng) ||
+            _isValidCoord(widget.dropoffLat, widget.dropoffLng))) {
       waypoints.add(latlong.LatLng(widget.driverLat!, widget.driverLng!));
     }
     if (_isValidCoord(widget.pickupLat, widget.pickupLng)) {
@@ -189,6 +190,7 @@ class _DriverLiveMapState extends State<DriverLiveMap>
 
     if (driverChanged || pickupChanged || dropoffChanged) {
       if (pickupChanged || dropoffChanged) {
+        _lastRouteKey = '';
         _osrmRoutePoints = const [];
       }
       _maybeFetchOsrmRoute();
@@ -230,7 +232,7 @@ class _DriverLiveMapState extends State<DriverLiveMap>
             : 5.0;
 
     final fallbackRoute = <latlong.LatLng>[
-      if (driverPoint != null && pickupPoint != null) driverPoint,
+      if (driverPoint != null && (hasPickup || hasDropoff)) driverPoint,
       ?pickupPoint,
       ?dropoffPoint,
     ];
@@ -238,12 +240,13 @@ class _DriverLiveMapState extends State<DriverLiveMap>
         _osrmRoutePoints.length >= 2 ? _osrmRoutePoints : fallbackRoute;
 
     double? distanceToTargetKm;
-    if (driverPoint != null && pickupPoint != null) {
+    final target = pickupPoint ?? dropoffPoint;
+    if (driverPoint != null && target != null) {
       distanceToTargetKm = Geolocator.distanceBetween(
             driverPoint.latitude,
             driverPoint.longitude,
-            pickupPoint.latitude,
-            pickupPoint.longitude,
+            target.latitude,
+            target.longitude,
           ) /
           1000.0;
     }
@@ -347,7 +350,7 @@ class _DriverLiveMapState extends State<DriverLiveMap>
                 ],
               ),
               child: Text(
-                'Jarak ke titik jemput: ${distanceToTargetKm < 1 ? '${(distanceToTargetKm * 1000).round()} m' : '${distanceToTargetKm.toStringAsFixed(1)} km'}',
+                'Jarak ke titik ${hasPickup ? 'jemput' : 'antar'}: ${distanceToTargetKm < 1 ? '${(distanceToTargetKm * 1000).round()} m' : '${distanceToTargetKm.toStringAsFixed(1)} km'}',
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,

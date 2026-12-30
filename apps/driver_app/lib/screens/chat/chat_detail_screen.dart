@@ -4,6 +4,7 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import '../../constants/app_colors.dart';
 import '../../services/driver_api_service.dart';
+import '../../services/driver_call_manager.dart';
 import '../../services/webrtc_call_service.dart';
 import 'call_screen.dart';
 
@@ -57,6 +58,9 @@ class ChatDetailScreen extends StatefulWidget {
   final List<ChatMessage>? initialMessages;
   final String? orderId;
 
+  final WebRtcCallService Function({ValueChanged<String>? onStatusChanged})
+      createCallService;
+
   const ChatDetailScreen({
     super.key,
     this.customerName = 'Pelanggan',
@@ -64,6 +68,7 @@ class ChatDetailScreen extends StatefulWidget {
     this.isOnline = true,
     this.initialMessages,
     this.orderId,
+    this.createCallService = WebRtcCallService.new,
   });
 
   @override
@@ -80,8 +85,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   WebRtcCallService? _incomingCallWatcher;
   WebRtcCallService? _activeCallService;
   bool _hasIncomingCall = false;
+  String _incomingCallerLabel = '';
+  String _incomingCallerInitials = '';
 
-  // State untuk overlay panggilan telepon fallback (mode tanpa orderId)
+  String _callStatus = 'Menghubungi...';
   bool _isInCall = false;
   bool _isMuted = false;
   bool _isSpeakerOn = false;
@@ -148,12 +155,29 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       } catch (_) {}
 
       _incomingCallWatcher = WebRtcCallService();
+      String? incomingRole;
+      String? incomingName;
       _incomingCallWatcher!.listenIncomingCalls(
         orderId: orderId,
         selfRole: 'DRIVER',
-        onIncomingCall: (_) {
+        onIncomingCallData: (data) {
+          incomingRole = (data['caller_role'] ?? '').toString().toUpperCase();
+          incomingName = (data['caller_name'] ?? '').toString().trim();
+        },
+        onIncomingCall: (callerRole) {
           if (mounted) {
-            setState(() => _hasIncomingCall = true);
+            final role = (incomingRole ?? callerRole).toUpperCase();
+            final resolved = DriverCallManager.resolveCallerName(
+              callerRole: role,
+              rawCallerName: incomingName,
+              customerName: widget.customerName,
+            );
+            setState(() {
+              _hasIncomingCall = true;
+              _incomingCallerLabel = resolved;
+              _incomingCallerInitials =
+                  DriverCallManager.computeInitials(resolved, callerRole: role);
+            });
           }
         },
         onCallEnded: () {
@@ -282,33 +306,41 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   }
 
   void _startCall() {
-    final orderId = widget.orderId;
-    if (orderId != null && orderId.isNotEmpty) {
-      _activeCallService = WebRtcCallService();
-      unawaited(
-        _activeCallService!.startCall(
-          orderId: orderId,
-          callerRole: 'DRIVER',
-        ),
-      );
-    }
+    if (_isInCall) return;
+    final orderId = widget.orderId ?? '';
     setState(() {
       _isInCall = true;
+      _callStatus = orderId.isEmpty ? 'Tidak ada pesanan aktif' : 'Menghubungi...';
       _callDurationSeconds = 0;
+      _isMuted = false;
+      _isSpeakerOn = false;
     });
-    _callTimer?.cancel();
-    _callTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (mounted) {
+    if (orderId.isEmpty) return;
+
+    late final WebRtcCallService service;
+    service = widget.createCallService(onStatusChanged: (status) {
+      if (!mounted || _activeCallService != service) return;
+      if (status == 'ENDED' || status == 'REJECTED') {
+        _endCall();
+      } else if (status == 'UNAVAILABLE' || status == 'LOCAL_ONLY') {
+        setState(() => _callStatus = 'Panggilan tidak tersedia');
+      } else if (status == 'CONNECTED' && _callTimer == null) {
+        // CONNECTED is emitted after applying the recipient's SDP answer.
         setState(() {
-          _callDurationSeconds++;
+          _callTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+            setState(() => _callDurationSeconds = timer.tick);
+          });
         });
       }
     });
+    _activeCallService = service;
+    unawaited(service.startCall(orderId: orderId, callerRole: 'DRIVER'));
   }
 
   void _endCall() {
     final elapsed = _callDurationSeconds;
     _callTimer?.cancel();
+    _callTimer = null;
     unawaited(_activeCallService?.endCall());
     _activeCallService = null;
     final label = elapsed >= 5
@@ -367,7 +399,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Panggilan suara masuk dari ${widget.customerName}',
+                          'Panggilan suara masuk dari ${_incomingCallerLabel.isNotEmpty ? _incomingCallerLabel : widget.customerName}',
                           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
                         ),
                       ),
@@ -381,12 +413,18 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00A859)),
                         onPressed: () {
+                          final callerName = _incomingCallerLabel.isNotEmpty
+                              ? _incomingCallerLabel
+                              : widget.customerName;
+                          final callerInitials = _incomingCallerInitials.isNotEmpty
+                              ? _incomingCallerInitials
+                              : widget.avatarInitials;
                           setState(() => _hasIncomingCall = false);
                           Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (_) => CallScreen(
-                                customerName: widget.customerName,
-                                avatarInitials: widget.avatarInitials,
+                                customerName: callerName,
+                                avatarInitials: callerInitials,
                                 orderId: widget.orderId,
                                 isIncoming: true,
                               ),
@@ -768,25 +806,29 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                     ),
                   ),
                   const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.customerName,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.customerName,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      Text(
-                        _formatDuration(_callDurationSeconds),
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.7),
-                          fontSize: 12,
+                        Text(
+                          _callTimer == null
+                              ? _callStatus
+                              : _formatDuration(_callDurationSeconds),
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.7),
+                            fontSize: 12,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),

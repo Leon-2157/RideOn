@@ -7,9 +7,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/driver_api_service.dart';
+import '../../services/driver_call_manager.dart';
 import '../../services/webrtc_call_service.dart';
+import '../../widgets/driver_avatar_image.dart';
 import '../../widgets/driver_live_map.dart';
-import '../../widgets/incoming_call_dialog.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
 import '../chat/call_screen.dart';
@@ -281,6 +282,32 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
     }
     _startOrderStatusSync();
     _startIncomingCallWatcher();
+    DriverApiService().profileRevision.addListener(_onProfileUpdated);
+  }
+
+  void _onProfileUpdated() {
+    if (mounted) setState(() {});
+  }
+
+  String get _effectiveDriverName {
+    final cached = DriverApiService().cachedUserName;
+    if (DriverApiService().hasSession && cached != null && cached.isNotEmpty) {
+      return cached;
+    }
+    return widget.driverName;
+  }
+
+  String get _effectivePlateNumber {
+    final cached = DriverApiService().cachedVehiclePlate;
+    if (DriverApiService().hasSession && cached != null && cached.isNotEmpty) {
+      return cached;
+    }
+    return widget.plateNumber;
+  }
+
+  String? get _effectiveAvatarUrl {
+    final cached = DriverApiService().cachedAvatarUrl;
+    return (cached != null && cached.isNotEmpty) ? cached : null;
   }
 
   void _startIncomingCallWatcher() {
@@ -288,22 +315,35 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
     if (oid.isEmpty || Firebase.apps.isEmpty) return;
     _incomingCallWatcher?.stopListeningIncomingCalls();
     _incomingCallWatcher = WebRtcCallService();
+    String? incomingCallerRole;
+    String? incomingCallerName;
     _incomingCallWatcher!.listenIncomingCalls(
       orderId: oid,
       selfRole: 'DRIVER',
-      onIncomingCall: (_) {
+      onIncomingCallData: (data) {
+        incomingCallerRole = (data['caller_role'] ?? '').toString().toUpperCase();
+        incomingCallerName = (data['caller_name'] ?? '').toString().trim();
+      },
+      onIncomingCall: (callerRole) {
         if (!mounted || _incomingCallDialogOpen) return;
         _incomingCallDialogOpen = true;
-        final caller = _customerName.isNotEmpty
-            ? _customerName
-            : 'Pelanggan RideOn';
-        showDriverIncomingCallDialog(
-          context,
-          orderId: oid,
-          callerName: caller,
-        ).whenComplete(() {
-          _incomingCallDialogOpen = false;
-        });
+        final role = (incomingCallerRole ?? callerRole).toUpperCase();
+        final caller = DriverCallManager.resolveCallerName(
+          callerRole: role,
+          rawCallerName: incomingCallerName,
+          storeName: widget.liveOrder?.storeName,
+          customerName: _customerName,
+        );
+        DriverCallManager.instance
+            .showIncomingCallDialogIfIdle(
+              context,
+              orderId: oid,
+              callerName: caller,
+              callerRole: role,
+            )
+            .whenComplete(() {
+              _incomingCallDialogOpen = false;
+            });
       },
       onCallEnded: () {
         if (_incomingCallDialogOpen && mounted) {
@@ -403,6 +443,7 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
 
   @override
   void dispose() {
+    DriverApiService().profileRevision.removeListener(_onProfileUpdated);
     _pulseController.dispose();
     _countdownTimer?.cancel();
     _orderStatusPollTimer?.cancel();
@@ -667,12 +708,17 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
         // Driver Profile Pill (Avatar + Nama + Plat)
         Flexible(
           child: InkWell(
-            onTap: () {
-              Navigator.of(context).push(
+            onTap: () async {
+              await Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (context) => const AccountSettingsScreen(),
+                  builder: (context) => AccountSettingsScreen(
+                    initialDriverName: _effectiveDriverName,
+                    initialPlateNumber: _effectivePlateNumber,
+                    initialAvatarUrl: _effectiveAvatarUrl,
+                  ),
                 ),
               );
+              if (mounted) setState(() {});
             },
             borderRadius: BorderRadius.circular(30),
             child: Container(
@@ -697,9 +743,11 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(color: Colors.white, width: 2),
-                      image: const DecorationImage(
-                        image: AssetImage('assets/images/driver_avatar.png'),
-                        fit: BoxFit.cover,
+                    ),
+                    child: ClipOval(
+                      child: DriverAvatarImage(
+                        avatarUrl: _effectiveAvatarUrl,
+                        size: 44,
                       ),
                     ),
                   ),
@@ -710,7 +758,7 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          widget.driverName,
+                          _effectiveDriverName,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: Color(0xFF17152B),
@@ -719,7 +767,7 @@ class _RadarFlexSendScreenState extends State<RadarFlexSendScreen>
                           ),
                         ),
                         Text(
-                          widget.plateNumber,
+                          _effectivePlateNumber,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: Color(0xFF555555),

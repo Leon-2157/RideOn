@@ -1,3 +1,4 @@
+import 'food_order_fixture.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:driver_app/screens/radar/radar_flex_food_screen.dart';
@@ -5,6 +6,22 @@ import 'package:driver_app/screens/chat/call_screen.dart';
 import 'package:driver_app/screens/chat/chat_history_screen.dart';
 import 'package:driver_app/screens/chat/chat_detail_screen.dart';
 import 'package:driver_app/screens/account_settings/account_settings_screen.dart';
+
+import 'package:driver_app/services/webrtc_call_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _TestCall extends WebRtcCallService {
+  _TestCall({super.onStatusChanged});
+
+  @override
+  Future<void> startCall({
+    required String orderId,
+    required String callerRole,
+  }) async {}
+
+  @override
+  Future<void> endCall() async {}
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -20,6 +37,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: RadarFlexFoodScreen(
+            liveOrder: foodOrder,
             enableRadarAnimation: false,
             driverName: 'Joni utama',
             plateNumber: 'BK 4892 ABC',
@@ -36,8 +54,7 @@ void main() {
       expect(find.text('Status: Online'), findsOneWidget);
       expect(find.text('Geser tombol untuk off'), findsOneWidget);
 
-      // Verifikasi Area Sibuk & POI Resto
-      expect(find.text('Area sibuk'), findsOneWidget);
+      // Verifikasi lokasi toko & POI Resto
       expect(find.text('Waroeng Bamboe'), findsOneWidget);
 
       // Verifikasi Floating Searching Pill
@@ -59,6 +76,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: RadarFlexFoodScreen(
+            liveOrder: foodOrder,
             enableRadarAnimation: false,
           ),
         ),
@@ -94,6 +112,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: RadarFlexFoodScreen(
+            liveOrder: foodOrder,
             enableRadarAnimation: false,
           ),
         ),
@@ -115,6 +134,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: RadarFlexFoodScreen(
+            liveOrder: foodOrder,
             enableRadarAnimation: false,
             initialOrderState: FlexFoodOrderState.incoming,
           ),
@@ -136,15 +156,23 @@ void main() {
 
       expect(
           find.text('TUNJUKKAN / SEBUTKAN PIN KE KASIR TOKO'), findsOneWidget);
-      expect(find.text('4 0 9 2'), findsOneWidget);
+      expect(find.text('4092'), findsOneWidget);
       expect(find.text('2x Nasi Goreng Spesial (1 pedas, 1 tidak)'),
           findsOneWidget);
       expect(find.text('ID : I2E4S68'), findsOneWidget);
-      expect(find.text('Kasir Sudah Verifikasi PIN & Makanan Diterima'),
+      expect(find.text('Menunggu verifikasi PIN oleh kasir'),
           findsOneWidget);
 
-      // 3. Kasir verifikasi PIN -> Menuju Lokasi Pengantaran (pengataran.png)
-      await tester.tap(find.text('Kasir Sudah Verifikasi PIN & Makanan Diterima'));
+      expect(find.byKey(const Key('btn_maps_delivering')), findsNothing);
+      // Reopening a verified order resumes delivery without a driver override.
+      await tester.pumpWidget(const MaterialApp(
+        home: RadarFlexFoodScreen(
+          key: Key('verified'),
+          liveOrder: foodOrder,
+          enableRadarAnimation: false,
+          initialOrderState: FlexFoodOrderState.delivering,
+        ),
+      ));
       await tester.pumpAndSettle();
 
       expect(find.text('Lokasi pengataran'), findsOneWidget);
@@ -160,9 +188,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Selesaikan Orderan'), findsOneWidget);
-      expect(find.text('#I2E4S67'), findsOneWidget);
+      expect(find.text('ID : I2E4S68'), findsOneWidget);
       expect(find.text('5 Okt 2026 13:02 WIB'), findsOneWidget);
-      expect(find.text('Rp 183.000'), findsOneWidget);
+      expect(find.text('Rp 15.000'), findsOneWidget);
       expect(find.text('Selesai'), findsOneWidget);
 
       // 5. Tutup dialog penyelesaian -> Kembali ke mode pencarian
@@ -181,6 +209,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: RadarFlexFoodScreen(
+            liveOrder: foodOrder,
             enableRadarAnimation: false,
             initialOrderState: FlexFoodOrderState.incoming,
           ),
@@ -227,6 +256,39 @@ void main() {
           findsOneWidget);
     });
 
+    testWidgets('ChatDetailScreen starts duration only after an answer',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      late _TestCall call;
+      await tester.pumpWidget(MaterialApp(
+        home: ChatDetailScreen(
+          orderId: 'order-test',
+          createCallService: ({onStatusChanged}) =>
+              call = _TestCall(onStatusChanged: onStatusChanged),
+        ),
+      ));
+      await tester.tap(find.byIcon(Icons.phone_rounded));
+      await tester.pump(const Duration(seconds: 18));
+      expect(find.text('Menghubungi...'), findsOneWidget);
+      expect(find.text('00:18'), findsNothing);
+
+      call.onStatusChanged!('CONNECTED');
+      await tester.pump();
+      expect(find.text('00:00'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('00:02'), findsOneWidget);
+      call.onStatusChanged!('ENDED');
+      await tester.pump();
+      expect(find.byIcon(Icons.call_end_rounded), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.phone_rounded));
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Menghubungi...'), findsOneWidget);
+      call.onStatusChanged!('REJECTED');
+      await tester.pump();
+      expect(find.byIcon(Icons.call_end_rounded), findsNothing);
+    });
+
     testWidgets('ChatDetailScreen allows sending message and triggers call overlay',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(400, 900);
@@ -258,6 +320,10 @@ void main() {
       // Overlay panggilan telepon aktif
       expect(find.byIcon(Icons.call_end_rounded), findsOneWidget);
 
+      await tester.pump(const Duration(seconds: 18));
+      expect(find.text('Tidak ada pesanan aktif'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^00:\d{2}$')), findsNothing);
+
       // Akhiri Panggilan Telepon
       await tester.tap(find.byIcon(Icons.call_end_rounded));
       await tester.pumpAndSettle();
@@ -276,6 +342,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: RadarFlexFoodScreen(
+            liveOrder: foodOrder,
             enableRadarAnimation: false,
             initialOrderState: FlexFoodOrderState.delivering,
           ),

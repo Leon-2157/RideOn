@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -45,20 +46,24 @@ class DriverApiService {
   static const String _kDriverId = 'driver_profile_id';
   static const String _kUserName = 'driver_user_name';
   static const String _kUserStatus = 'driver_user_status';
+  static const String _kAvatarUrl = 'driver_avatar_url';
   static const String _kVehicleType = 'driver_vehicle_type';
   static const String _kVehiclePlate = 'driver_vehicle_plate';
+  static const String _kBaseUrl = 'driver_api_base_url';
   static const String _kRejectedOrderIds = 'driver_rejected_order_ids';
   static const Duration _timeout = Duration(seconds: 10);
   static const Duration _localFallbackTimeout = Duration(seconds: 2);
 
   final http.Client _sharedClient = http.Client();
   http.Client? clientOverride;
+  final ValueNotifier<int> profileRevision = ValueNotifier<int>(0);
   String? _resolvedBaseUrl;
   String? _token;
   String? _userId;
   String? _driverId;
   String? _userName;
   String? _userStatus;
+  String? _avatarUrl;
   String? _vehicleType;
   String? _vehiclePlate;
   List<String> _rejectedOrderIds = [];
@@ -68,6 +73,7 @@ class DriverApiService {
   String? get cachedDriverId => _driverId;
   String? get cachedUserName => _userName;
   String? get cachedUserStatus => _userStatus;
+  String? get cachedAvatarUrl => _avatarUrl;
   String? get cachedVehicleType => _vehicleType;
   String? get cachedVehiclePlate => _vehiclePlate;
   Set<String> get cachedRejectedOrderIds => _rejectedOrderIds.toSet();
@@ -100,9 +106,34 @@ class DriverApiService {
     _driverId = null;
     _userName = null;
     _userStatus = null;
+    _avatarUrl = null;
     _vehicleType = null;
     _vehiclePlate = null;
     _rejectedOrderIds = [];
+    profileRevision.value++;
+  }
+
+  void _evictImageFromCache(String? rawUrl) {
+    final raw = rawUrl?.trim() ?? '';
+    if (raw.isEmpty) return;
+    final resolved = resolveUrl(raw);
+    if (!resolved.startsWith('http://') && !resolved.startsWith('https://')) {
+      return;
+    }
+    try {
+      PaintingBinding.instance.imageCache.evict(NetworkImage(resolved));
+    } catch (_) {
+      // Safe no-op when Flutter binding is not initialized in pure Dart unit tests.
+    }
+  }
+
+  Future<void> _saveResolvedBaseUrl(String base) async {
+    _resolvedBaseUrl = base;
+    if (clientOverride != null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kBaseUrl, base);
+    } catch (_) {}
   }
 
   /// Hydrates cached JWT and profile fields from SharedPreferences.
@@ -113,16 +144,32 @@ class DriverApiService {
     _driverId = prefs.getString(_kDriverId);
     _userName = prefs.getString(_kUserName);
     _userStatus = prefs.getString(_kUserStatus);
+    _avatarUrl = prefs.getString(_kAvatarUrl);
+    final savedBase = prefs.getString(_kBaseUrl);
+    if (savedBase != null && savedBase.isNotEmpty) {
+      _resolvedBaseUrl = savedBase;
+    }
     _vehicleType = prefs.getString(_kVehicleType);
     _vehiclePlate = prefs.getString(_kVehiclePlate);
     _rejectedOrderIds =
         List<String>.from(prefs.getStringList(_kRejectedOrderIds) ?? const []);
+    profileRevision.value++;
   }
 
   Future<bool> hasSavedSession() async {
     if (hasSession) return true;
-    await restoreSession();
+    try {
+      await restoreSession();
+    } catch (_) {}
     return hasSession;
+  }
+
+  Future<String?> getSavedAvatarUrl() async {
+    if (_avatarUrl != null) return _avatarUrl;
+    try {
+      await restoreSession();
+    } catch (_) {}
+    return _avatarUrl;
   }
 
   Future<String?> getToken() async {
@@ -170,12 +217,23 @@ class DriverApiService {
       _token = token;
       await prefs.setString(_kToken, token);
     }
+    final previousAvatar = _avatarUrl;
     _userId = user.id;
     _userName = user.name;
     _userStatus = user.status;
+    _avatarUrl = user.avatarUrl.trim();
     await prefs.setString(_kUserId, user.id);
     await prefs.setString(_kUserName, user.name);
     await prefs.setString(_kUserStatus, user.status);
+    if (_avatarUrl != null && _avatarUrl!.isNotEmpty) {
+      await prefs.setString(_kAvatarUrl, _avatarUrl!);
+    } else {
+      await prefs.remove(_kAvatarUrl);
+    }
+    if (previousAvatar != _avatarUrl) {
+      _evictImageFromCache(previousAvatar);
+      _evictImageFromCache(_avatarUrl);
+    }
 
     final d = user.driver;
     if (d != null && d.id.isNotEmpty) {
@@ -188,6 +246,7 @@ class DriverApiService {
         await prefs.setString(_kVehiclePlate, d.vehiclePlate);
       }
     }
+    profileRevision.value++;
   }
 
   Future<void> markOrderRejected(String orderId) async {
@@ -204,11 +263,13 @@ class DriverApiService {
   }
 
   Future<void> logout() async {
+    _evictImageFromCache(_avatarUrl);
     _token = null;
     _userId = null;
     _driverId = null;
     _userName = null;
     _userStatus = null;
+    _avatarUrl = null;
     _vehicleType = null;
     _vehiclePlate = null;
     _rejectedOrderIds = [];
@@ -219,12 +280,15 @@ class DriverApiService {
       _kDriverId,
       _kUserName,
       _kUserStatus,
+      _kAvatarUrl,
       _kVehicleType,
       _kVehiclePlate,
+      _kBaseUrl,
       _kRejectedOrderIds,
     ]) {
       await prefs.remove(k);
     }
+    profileRevision.value++;
   }
 
   Future<Map<String, String>> _headers() async {
@@ -297,7 +361,7 @@ class DriverApiService {
           default:
             throw ArgumentError('Unsupported HTTP method: $method');
         }
-        _resolvedBaseUrl = base;
+        await _saveResolvedBaseUrl(base);
         if (res.statusCode == 401 &&
             !path.startsWith('/v1/auth/login') &&
             !path.startsWith('/v1/auth/register') &&
@@ -376,9 +440,17 @@ class DriverApiService {
     if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
       body['avatar_url'] = avatarUrl.trim();
     }
+    if (body.isEmpty) {
+      throw ArgumentError('Minimal satu field profil harus diisi.');
+    }
     final data = await _requestJson('PATCH', '/v1/auth/me', body: body);
-    final user = DriverModel.fromJson(data['user'] as Map<String, dynamic>);
+    final rawUser = data['user'];
+    if (rawUser is! Map<String, dynamic>) {
+      throw ApiException('Respons pembaruan profil tidak valid.');
+    }
+    final user = DriverModel.fromJson(rawUser);
     await _persistSession(user: user);
+    _evictImageFromCache(user.avatarUrl);
     return user;
   }
 
@@ -399,13 +471,18 @@ class DriverApiService {
   Future<void> sendCallRing(
     String orderId, {
     String action = 'RING',
+    String? targetRole,
   }) async {
     if (!hasSession || orderId.isEmpty) return;
     try {
       await _requestJson(
         'POST',
         '/v1/orders/$orderId/call-ring',
-        body: {'action': action},
+        body: {
+          'action': action,
+          if (targetRole != null && targetRole.isNotEmpty)
+            'target_role': targetRole,
+        },
       );
     } catch (_) {}
   }
@@ -475,9 +552,25 @@ class DriverApiService {
     return data['success'] == true || data['reset'] == true;
   }
 
+  String _resolveUploadFilename(String filePath, String? filename) {
+    final candidate = (filename != null && filename.trim().isNotEmpty)
+        ? filename.trim()
+        : filePath.split(RegExp(r'[/\\]')).last.trim();
+    final lower = candidate.toLowerCase();
+    const allowed = ['.jpg', '.jpeg', '.png', '.webp', '.pdf'];
+    for (final ext in allowed) {
+      if (lower.endsWith(ext) && candidate.length > ext.length) {
+        return candidate;
+      }
+    }
+    return 'profile_${DateTime.now().millisecondsSinceEpoch}.jpg';
+  }
+
   Future<String> uploadDocument(
     String filePath, {
     String category = 'driver_doc',
+    Uint8List? bytes,
+    String? filename,
   }) async {
     final token = await getToken();
     final candidates =
@@ -492,14 +585,31 @@ class DriverApiService {
         if (token != null && token.isNotEmpty) {
           req.headers['Authorization'] = 'Bearer $token';
         }
-        req.files.add(await http.MultipartFile.fromPath('file', filePath));
+        if (bytes != null) {
+          req.files.add(
+            http.MultipartFile.fromBytes(
+              'file',
+              bytes,
+              filename: _resolveUploadFilename(filePath, filename),
+            ),
+          );
+        } else {
+          req.files.add(await http.MultipartFile.fromPath('file', filePath));
+        }
         final streamed = clientOverride != null
             ? await clientOverride!.send(req).timeout(const Duration(seconds: 25))
             : await req.send().timeout(const Duration(seconds: 25));
         final res = await http.Response.fromStream(streamed);
         final data = _decodeJson(res);
-        _resolvedBaseUrl = base;
-        return (data['url'] ?? data['full_url'] ?? '').toString();
+        await _saveResolvedBaseUrl(base);
+        final uploadedUrl =
+            (data['url'] ?? data['full_url'] ?? '').toString().trim();
+        if (uploadedUrl.isEmpty) {
+          throw ApiException(
+            'Server tidak mengembalikan URL file yang diunggah.',
+          );
+        }
+        return uploadedUrl;
       } on ApiException {
         rethrow;
       } catch (e) {

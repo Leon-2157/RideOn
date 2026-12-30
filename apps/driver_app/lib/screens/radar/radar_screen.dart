@@ -11,7 +11,10 @@ import '../../models/order_model.dart';
 import '../../services/app_update_service.dart';
 import '../../services/driver_service.dart';
 import '../../services/driver_api_service.dart';
+import '../../services/driver_call_manager.dart';
 import '../../services/location_service.dart';
+import '../../services/webrtc_call_service.dart';
+import '../../widgets/driver_avatar_image.dart';
 import '../../widgets/driver_live_map.dart';
 import '../account_settings/account_settings_screen.dart';
 import '../activity/activity_list_screen.dart';
@@ -139,7 +142,8 @@ class _RadarScreenState extends State<RadarScreen>
 
   late final DriverService _driverService;
   late final LocationService _locationService;
-  Position? _currentPosition;
+  final _driverPosition = ValueNotifier<Position?>(null);
+  Position? get _currentPosition => _driverPosition.value;
 
   // Polling fallback when Firebase is unavailable (every 10 s)
   Timer? _pollTimer;
@@ -149,6 +153,8 @@ class _RadarScreenState extends State<RadarScreen>
   OrderModel? _activeLiveOrder;
   final Set<String> _rejectedOrderIds = {};
   Map<String, dynamic>? _lastCompletionResult;
+  WebRtcCallService? _incomingCallWatcher;
+  String? _watchedCallOrderId;
 
   late AnimationController _pulseController;
 
@@ -517,6 +523,25 @@ class _RadarScreenState extends State<RadarScreen>
     }
     unawaited(_loadIncomeStatsFromApi());
     unawaited(_checkAndResumeActiveOrder());
+    DriverApiService().profileRevision.addListener(_onProfileUpdated);
+    unawaited(_syncDriverProfileFromApi());
+  }
+
+  void _onProfileUpdated() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _syncDriverProfileFromApi() async {
+    final api = DriverApiService();
+    if (!api.hasSession) return;
+    try {
+      await api.getMe();
+      if (mounted) setState(() {});
+    } catch (_) {
+      // Tetap gunakan cache lokal jika offline
+    }
   }
 
   Future<void> _checkAndResumeActiveOrder() async {
@@ -548,7 +573,10 @@ class _RadarScreenState extends State<RadarScreen>
               plateNumber: _effectivePlateNumber,
               orderId: active.id,
               liveOrder: active,
-              initialOrderState: FlexFoodOrderState.pickupPin,
+              driverPosition: _driverPosition,
+              initialOrderState: active.foodPickedUp
+                  ? FlexFoodOrderState.delivering
+                  : FlexFoodOrderState.pickupPin,
               onOpenMaps: widget.onOpenMaps,
             ),
           ),
@@ -590,6 +618,7 @@ class _RadarScreenState extends State<RadarScreen>
         setState(() {
           _orderState = RadarOrderState.accepted;
         });
+        _ensureIncomingCallWatcherForOrder(active);
       }
     } catch (e) {
       debugPrint('[RadarScreen] checkAndResumeActiveOrder error: $e');
@@ -597,25 +626,31 @@ class _RadarScreenState extends State<RadarScreen>
   }
 
   String get _effectiveDriverName {
-    if (widget.driverName != 'Mitra Driver' && widget.driverName.isNotEmpty) {
-      return widget.driverName;
-    }
     final cached = DriverApiService().cachedUserName;
     if (DriverApiService().hasSession && cached != null && cached.isNotEmpty) {
       return cached;
+    }
+    if (widget.driverName != 'Mitra Driver' && widget.driverName.isNotEmpty) {
+      return widget.driverName;
     }
     return widget.driverName;
   }
 
   String get _effectivePlateNumber {
-    if (widget.plateNumber != '-' && widget.plateNumber.isNotEmpty) {
-      return widget.plateNumber;
-    }
     final cached = DriverApiService().cachedVehiclePlate;
     if (DriverApiService().hasSession && cached != null && cached.isNotEmpty) {
       return cached;
     }
+    if (widget.plateNumber != '-' && widget.plateNumber.isNotEmpty) {
+      return widget.plateNumber;
+    }
     return widget.plateNumber;
+  }
+
+  String? get _effectiveAvatarUrl {
+    final cached = DriverApiService().cachedAvatarUrl;
+    if (cached != null && cached.isNotEmpty) return cached;
+    return null;
   }
 
   String? get _effectiveDriverId {
@@ -625,8 +660,57 @@ class _RadarScreenState extends State<RadarScreen>
     return (cached != null && cached.isNotEmpty) ? cached : null;
   }
 
+  void _ensureIncomingCallWatcherForOrder(OrderModel? order) {
+    final oid = (order?.id ?? '').trim();
+    if (oid.isEmpty || Firebase.apps.isEmpty) {
+      _stopIncomingCallWatcher();
+      return;
+    }
+    if (_watchedCallOrderId == oid && _incomingCallWatcher != null) return;
+    _stopIncomingCallWatcher();
+    _watchedCallOrderId = oid;
+    _incomingCallWatcher = WebRtcCallService();
+    String? incomingRole;
+    String? incomingName;
+    _incomingCallWatcher!.listenIncomingCalls(
+      orderId: oid,
+      selfRole: 'DRIVER',
+      onIncomingCallData: (data) {
+        incomingRole = (data['caller_role'] ?? '').toString().toUpperCase();
+        incomingName = (data['caller_name'] ?? '').toString().trim();
+      },
+      onIncomingCall: (callerRole) {
+        if (!mounted) return;
+        final role = (incomingRole ?? callerRole).toUpperCase();
+        final caller = DriverCallManager.resolveCallerName(
+          callerRole: role,
+          rawCallerName: incomingName,
+          storeName: order?.storeName,
+          customerName: order?.customerName,
+        );
+        unawaited(
+          DriverCallManager.instance.showIncomingCallDialogIfIdle(
+            context,
+            orderId: oid,
+            callerName: caller,
+            callerRole: role,
+          ),
+        );
+      },
+    );
+  }
+
+  void _stopIncomingCallWatcher() {
+    _watchedCallOrderId = null;
+    unawaited(_incomingCallWatcher?.stopListeningIncomingCalls());
+    _incomingCallWatcher = null;
+  }
+
   @override
   void dispose() {
+    DriverApiService().profileRevision.removeListener(_onProfileUpdated);
+    _stopIncomingCallWatcher();
+    _driverPosition.dispose();
     _pulseController.dispose();
     _countdownTimer?.cancel();
     _autoOrderTimer?.cancel();
@@ -742,7 +826,7 @@ class _RadarScreenState extends State<RadarScreen>
       onLocationChanged: (Position position) {
         if (!mounted) return;
         setState(() {
-          _currentPosition = position;
+          _driverPosition.value = position;
         });
         _driverService.updateDriverLocation(
           driverId: _effectiveDriverId,
@@ -894,6 +978,7 @@ class _RadarScreenState extends State<RadarScreen>
             plateNumber: _effectivePlateNumber,
             orderId: active?.id,
             liveOrder: active,
+            driverPosition: _driverPosition,
             initialOrderState: FlexFoodOrderState.pickupPin,
             onOpenMaps: widget.onOpenMaps,
           ),
@@ -940,6 +1025,7 @@ class _RadarScreenState extends State<RadarScreen>
     setState(() {
       _orderState = RadarOrderState.accepted;
     });
+    _ensureIncomingCallWatcherForOrder(_activeLiveOrder);
   }
 
   void _rejectOrder() {
@@ -1352,14 +1438,16 @@ class _RadarScreenState extends State<RadarScreen>
   /// 1. Tampilan Background Peta Realtime (OpenStreetMap)
   Widget _buildMapBackground() {
     final live = _activeLiveOrder ?? _liveIncomingOrder;
+    final food = live?.isFlexFood ?? false;
+    final delivering = food && live!.foodPickedUp;
     return DriverLiveMap(
       driverLat: _currentPosition?.latitude,
       driverLng: _currentPosition?.longitude,
       driverHeading: _currentPosition?.heading,
-      pickupLat: live?.pickupLat,
-      pickupLng: live?.pickupLng,
-      dropoffLat: live?.dropoffLat,
-      dropoffLng: live?.dropoffLng,
+      pickupLat: delivering ? null : live?.pickupLat,
+      pickupLng: delivering ? null : live?.pickupLng,
+      dropoffLat: food && !delivering ? null : live?.dropoffLat,
+      dropoffLng: food && !delivering ? null : live?.dropoffLng,
       showRoute: _orderState != RadarOrderState.searching,
     );
   }
@@ -1374,12 +1462,19 @@ class _RadarScreenState extends State<RadarScreen>
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () {
-                Navigator.of(context).push(
+              onTap: () async {
+                await Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (context) => const AccountSettingsScreen(),
+                    builder: (context) => AccountSettingsScreen(
+                      initialDriverName: _effectiveDriverName,
+                      initialPlateNumber: _effectivePlateNumber,
+                      initialAvatarUrl: _effectiveAvatarUrl,
+                    ),
                   ),
                 );
+                if (mounted) {
+                  setState(() {});
+                }
               },
               borderRadius: BorderRadius.circular(30),
               child: Container(
@@ -1403,23 +1498,9 @@ class _RadarScreenState extends State<RadarScreen>
                     // Avatar Driver
                     ClipRRect(
                       borderRadius: BorderRadius.circular(20),
-                      child: Image.asset(
-                        'assets/images/driver_avatar.png',
-                        width: 40,
-                        height: 40,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Container(
-                            width: 40,
-                            height: 40,
-                            color: const Color(0xFF6B48FC),
-                            child: const Icon(
-                              Icons.person,
-                              color: Colors.white,
-                              size: 24,
-                            ),
-                          );
-                        },
+                      child: DriverAvatarImage(
+                        avatarUrl: _effectiveAvatarUrl,
+                        size: 40,
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -3026,9 +3107,14 @@ class _RadarScreenState extends State<RadarScreen>
                 ? live.pickupAddress
                 : 'Resto Mitra RideOn'))
         : 'Resto Mitra RideOn';
-    final String storeMapsQuery = live != null
-        ? (live.pickupAddress.isNotEmpty ? live.pickupAddress : storeTitle)
-        : '';
+    final String storeMapsQuery;
+    if (live != null && (live.pickupLat != 0 || live.pickupLng != 0)) {
+      storeMapsQuery = '${live.pickupLat},${live.pickupLng}';
+    } else {
+      storeMapsQuery = live != null && live.pickupAddress.isNotEmpty
+          ? live.pickupAddress
+          : storeTitle;
+    }
 
     final String deliveryBase = live != null
         ? (live.deliveryAddress.isNotEmpty
@@ -3041,7 +3127,6 @@ class _RadarScreenState extends State<RadarScreen>
             !deliveryBase.toLowerCase().contains(customerName.toLowerCase()))
         ? '$deliveryBase ($customerName)'
         : deliveryBase;
-    final String deliveryMapsQuery = deliveryBase;
 
     final String distanceText = live != null && live.distanceKm > 0
         ? 'Total Jarak Tempuh: ${live.distanceKm.toStringAsFixed(1)} km Estimasi: ${(live.distanceKm * 2.5).ceil().clamp(3, 90)} menit'
@@ -3248,10 +3333,6 @@ class _RadarScreenState extends State<RadarScreen>
                             fontSize: 12,
                           ),
                         ),
-                      ),
-                      _buildMapsBadge(
-                        key: const Key('btn_maps_food_dest'),
-                        onTap: () => _openMaps(deliveryMapsQuery),
                       ),
                     ],
                   ),

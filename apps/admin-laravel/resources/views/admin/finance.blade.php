@@ -16,11 +16,21 @@
 @if ($activeTab === 'qris')
     <div class="card" style="margin-bottom: 18px;">
         <h2 class="card-title" style="margin-bottom:10px;">Konfigurasi String Static QRIS Merchant (PayG EMVCo)</h2>
+        @if (empty($staticQris))
+            <div style="margin-bottom:12px;padding:10px 12px;border-radius:8px;background:#fef3c7;color:#92400e;font-size:13px;">
+                <strong>Peringatan:</strong> <code>payg_static_qris</code> masih kosong. PayG saat ini memakai fallback dev <strong>"Rental kursi"</strong> sehingga uang dan notifikasi bank tidak masuk ke rekening tim.
+            </div>
+        @else
+            <div style="margin-bottom:12px;">
+                <span class="badge badge-success">Merchant Aktif: {{ $staticQrisMerchant !== '' ? $staticQrisMerchant : 'Terpasang' }}</span>
+            </div>
+        @endif
         <form method="POST" action="{{ route('admin.finance.qris.setting') }}">
             @csrf
-            <div style="display:flex;gap:12px;flex-wrap:wrap;">
-                <input type="text" name="payg_static_qris" class="input" style="flex:1;min-width:260px;" value="{{ $staticQris }}" placeholder="00020101021126...6304XXXX">
-                <button type="submit" class="btn btn-primary">Simpan Static QRIS</button>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+                <input type="text" name="payg_static_qris" class="input" style="flex:2;min-width:260px;" value="{{ $staticQris }}" placeholder="00020101021126...6304XXXX">
+                <input type="text" name="payment_notify_phone" class="input" style="flex:1;min-width:200px;" value="{{ $paymentNotifyPhone ?? '' }}" placeholder="No. WA Notif Pembayaran (628...)">
+                <button type="submit" class="btn btn-primary">Simpan Konfigurasi</button>
             </div>
         </form>
     </div>
@@ -74,7 +84,7 @@
 @elseif ($activeTab === 'mutasi')
     <div class="card" style="margin-bottom: 18px;">
         <h2 class="card-title" style="margin-bottom:8px;">Endpoint Webhook Auto-Detect Mutasi (MacroDroid)</h2>
-        <p class="muted">Kirim POST ke <code>{{ url('/api/webhook/mutasi') }}</code> dengan header <code>X-Webhook-Secret: &lt;MUTASI_WEBHOOK_SECRET&gt;</code> untuk verifikasi otomatis semua pembayaran QRIS (Order &amp; Top-Up Driver).</p>
+        <p class="muted">Kirim POST ke <code>{{ url('/api/webhook/mutasi') }}</code> dengan header <code>X-Webhook-Secret: &lt;MUTASI_WEBHOOK_SECRET&gt;</code> untuk verifikasi otomatis semua pembayaran QRIS (Order &amp; Top-Up Driver). Pantau notifikasi dari paket <code>id.dana</code> (DANA / DANA Bisnis) dan <code>co.id.bankbsi.superapp</code> (BYOND by BSI).</p>
     </div>
 
     <div class="card">

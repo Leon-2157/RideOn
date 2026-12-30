@@ -738,12 +738,15 @@ class TokoApiService {
   Future<void> updateOrderStatus(
     String orderId,
     String status, {
+    String? pickupPin,
     String? cancelReason,
   }) async {
-    final body = <String, dynamic>{'status': status};
-    if (cancelReason != null && cancelReason.isNotEmpty) {
-      body['cancel_reason'] = cancelReason;
-    }
+    final body = <String, dynamic>{
+      'status': status,
+      if (pickupPin != null && pickupPin.isNotEmpty) 'pickup_pin': pickupPin,
+      if (cancelReason != null && cancelReason.isNotEmpty)
+        'cancel_reason': cancelReason,
+    };
     final res = await _requestWithFallback(
       (base, headers) => _client.post(
         Uri.parse('$base/v1/orders/$orderId/status'),
@@ -760,6 +763,29 @@ class TokoApiService {
         Uri.parse('$base/v1/orders/$orderId/rebroadcast'),
         headers: headers,
         body: jsonEncode({}),
+      ),
+    );
+    return _decodeOrThrow(res);
+  }
+
+  /// Triggers an incoming call ring/end push notification to the order's driver.
+  Future<Map<String, dynamic>> sendCallRing(
+    String orderId, {
+    String action = 'RING',
+    String targetRole = 'DRIVER',
+  }) async {
+    if (!hasSession || orderId.trim().isEmpty) return <String, dynamic>{};
+    final res = await _requestWithFallback(
+      (base, headers) => _client.post(
+        Uri.parse('$base/v1/orders/${orderId.trim()}/call-ring'),
+        headers: headers,
+        body: jsonEncode({
+          'action': action,
+          'target_role': targetRole,
+          'caller_role': 'STORE',
+          'room_id': orderId.trim(),
+          if (_userId != null && _userId!.isNotEmpty) 'caller_id': _userId,
+        }),
       ),
     );
     return _decodeOrThrow(res);
