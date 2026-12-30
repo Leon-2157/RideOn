@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletTransaction;
 use App\Models\Withdrawal;
+use App\Services\QrisService;
 use App\Services\RideOnBackendService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -430,6 +431,8 @@ class AdminDashboardController extends Controller
     {
         $tab = $request->query('tab', 'qris');
         $staticQris = SystemSetting::where('key', 'payg_static_qris')->value('value') ?? '';
+        $staticQrisMerchant = $staticQris !== '' ? (new QrisService())->getMerchantName($staticQris) : '';
+        $paymentNotifyPhone = SystemSetting::where('key', 'payment_notify_phone')->value('value') ?? '';
         $hasMutasis = \Illuminate\Support\Facades\Schema::hasTable('mutasis');
         $mutasis = $hasMutasis ? Mutasi::with(['order', 'qrisTransaction'])->orderByDesc('created_at')->limit(60)->get() : collect([]);
         $pendingQris = QrisTransaction::where('status', 'PENDING')->orderByDesc('created_at')->get();
@@ -437,6 +440,8 @@ class AdminDashboardController extends Controller
         return view('admin.finance', [
             'activeTab' => $tab,
             'staticQris' => $staticQris,
+            'staticQrisMerchant' => $staticQrisMerchant,
+            'paymentNotifyPhone' => $paymentNotifyPhone,
             'qrisTransactions' => QrisTransaction::with(['user', 'order'])->orderByDesc('created_at')->limit(50)->get(),
             'pendingQris' => $pendingQris,
             'mutasis' => $mutasis,
@@ -451,11 +456,17 @@ class AdminDashboardController extends Controller
     {
         $data = $request->validate([
             'payg_static_qris' => ['required', 'string', 'min:20'],
+            'payment_notify_phone' => ['nullable', 'string', 'max:30'],
         ]);
 
         $qris = trim($data['payg_static_qris']);
+        $notifyPhone = trim((string) ($data['payment_notify_phone'] ?? ''));
+
         $backend->request('PUT', '/v1/admin/settings', [
-            'settings' => ['payg_static_qris' => $qris],
+            'settings' => [
+                'payg_static_qris' => $qris,
+                'payment_notify_phone' => $notifyPhone,
+            ],
         ]);
         $backend->request('POST', '/pay/admin/static-qris', [
             'static_qris' => $qris,
@@ -465,8 +476,12 @@ class AdminDashboardController extends Controller
             ['key' => 'payg_static_qris'],
             ['value' => $qris, 'updated_at' => now()]
         );
+        SystemSetting::updateOrCreate(
+            ['key' => 'payment_notify_phone'],
+            ['value' => $notifyPhone, 'updated_at' => now()]
+        );
 
-        return redirect()->route('admin.finance', ['tab' => 'qris'])->with('status', 'String Static QRIS berhasil disimpan.');
+        return redirect()->route('admin.finance', ['tab' => 'qris'])->with('status', 'String Static QRIS & nomor notifikasi pembayaran berhasil disimpan.');
     }
 
     public function confirmQris(string $referenceId, RideOnBackendService $backend)

@@ -1990,6 +1990,7 @@ func (s *Server) handleInternalQRISPaid(w http.ResponseWriter, r *http.Request) 
 		UserID             string `json:"user_id"`
 		Amount             int64  `json:"amount"`
 		WalletBalanceAfter *int64 `json:"wallet_balance_after"`
+		JustConfirmed      bool   `json:"just_confirmed"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -2013,7 +2014,7 @@ func (s *Server) handleInternalQRISPaid(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	nextStatus, statusCode, err := s.processOrderPaymentPaid(r.Context(), orderID)
+	nextStatus, statusCode, err := s.processOrderPaymentPaid(r.Context(), orderID, body.JustConfirmed)
 	if err != nil {
 		writeJSON(w, statusCode, map[string]any{"error": err.Error()})
 		return
@@ -2062,6 +2063,8 @@ func (s *Server) processDriverTopupPaid(ctx context.Context, userOrDriverID, ref
 		"Top-Up Saldo RideOn Berhasil",
 		fmt.Sprintf("<p>%s</p><p>Referensi: <strong>%s</strong></p>", bodyMsg, referenceID),
 	)
+	s.sendWhatsAppToUserAsync(targetUserID, bodyMsg)
+	s.notifyPaymentReceiverAsync(ctx, fmt.Sprintf("[RideOn PayG] Top-Up Driver QRIS lunas Rp %d (Ref: %s).", amount, referenceID))
 
 	if s.firebase != nil && driverID != "" {
 		go func(dID string, bal int64, ref string) {
@@ -2076,7 +2079,7 @@ func (s *Server) processDriverTopupPaid(ctx context.Context, userOrDriverID, ref
 	}
 }
 
-func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string) (string, int, error) {
+func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string, justConfirmed bool) (string, int, error) {
 	var (
 		orderCode, serviceType, customerID, vehicleType, currentStatus string
 		storeID                                                        sql.NullString
@@ -2099,7 +2102,82 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string) (s
 	}
 
 	if currentStatus != "CREATED" {
-		_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID', payment_method = 'QRIS' WHERE id = ? AND (payment_status <> 'PAID' OR payment_method <> 'QRIS')`, orderID)
+		if !justConfirmed {
+			_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID', payment_method = 'QRIS' WHERE id = ? AND (payment_status <> 'PAID' OR payment_method <> 'QRIS')`, orderID)
+			if s.firebase != nil {
+				go func(oID, st string) {
+					fbCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+					defer cancel()
+					_ = s.firebase.PingLiveOrder(fbCtx, oID, map[string]any{"status": st, "payment_status": "PAID"})
+				}(orderID, currentStatus)
+			}
+			return currentStatus, http.StatusOK, nil
+		}
+
+		_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID', payment_method = 'QRIS' WHERE id = ?`, orderID)
+		if serviceType == "FLEX_FOOD" && currentStatus == "WAITING_STORE_CONFIRM" {
+			if s.firebase != nil {
+				go func(oID string) {
+					fbCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+					defer cancel()
+					_ = s.firebase.PingLiveOrder(fbCtx, oID, map[string]any{
+						"status":         "WAITING_STORE_CONFIRM",
+						"payment_status": "PAID",
+					})
+				}(orderID)
+			}
+			s.notifyUserAsync(
+				customerID,
+				"Pembayaran QRIS Lunas",
+				fmt.Sprintf("Pembayaran pesanan %s telah diterima dan diteruskan ke mitra toko.", orderCode),
+				"", "",
+			)
+			s.sendWhatsAppToUserAsync(customerID, fmt.Sprintf("Pembayaran QRIS pesanan %s (Rp %d) lunas dan diteruskan ke mitra toko.", orderCode, totalPay))
+			if storeID.Valid && storeID.String != "" {
+				s.notifyStoreNewOrderAsync(ctx, storeID.String, orderCode, totalPay)
+			}
+			s.notifyPaymentReceiverAsync(ctx, fmt.Sprintf("[RideOn PayG] Pembayaran QRIS FlexFood %s lunas Rp %d.", orderCode, totalPay))
+			return currentStatus, http.StatusOK, nil
+		}
+		if serviceType != "FLEX_FOOD" && currentStatus == "SEARCHING_DRIVER" {
+			offerSec := s.getIntSetting(ctx, "driver_offer_seconds", s.offerSeconds)
+			offerExpiresAt := time.Now().Add(time.Duration(offerSec) * time.Second)
+			_, _ = s.db.ExecContext(ctx, `UPDATE orders SET offer_expires_at = COALESCE(offer_expires_at, ?) WHERE id = ?`, offerExpiresAt, orderID)
+
+			eligibleDrivers := s.findEligibleDrivers(ctx, vehicleType, "QRIS", talanganEst)
+			if s.firebase != nil {
+				go func(oID, pAddr, dAddr string, pay int64, drivers []string) {
+					fbCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+					defer cancel()
+					_ = s.firebase.PingLiveOrder(fbCtx, oID, map[string]any{
+						"status":         "SEARCHING_DRIVER",
+						"payment_status": "PAID",
+					})
+					offerPayload := map[string]any{
+						"order_id":           oID,
+						"status":             "SEARCHING_DRIVER",
+						"pickup_address":     pAddr,
+						"dropoff_address":    dAddr,
+						"total_customer_pay": pay,
+					}
+					for _, dID := range drivers {
+						_ = s.firebase.BroadcastOrderOffer(fbCtx, dID, oID, offerPayload)
+					}
+				}(orderID, pickupAddr, dropoffAddr, totalPay, eligibleDrivers)
+			}
+			s.notifyUserAsync(
+				customerID,
+				"Pembayaran QRIS Lunas",
+				fmt.Sprintf("Pembayaran pesanan %s lunas. Sedang mencari driver terdekat.", orderCode),
+				"", "",
+			)
+			s.sendWhatsAppToUserAsync(customerID, fmt.Sprintf("Pembayaran QRIS pesanan %s (Rp %d) lunas. Sedang mencari driver terdekat.", orderCode, totalPay))
+			if len(eligibleDrivers) > 0 {
+				s.notifyDriversOfferAsync(ctx, eligibleDrivers, orderCode, pickupAddr, totalPay)
+			}
+			s.notifyPaymentReceiverAsync(ctx, fmt.Sprintf("[RideOn PayG] Pembayaran QRIS %s (%s) lunas Rp %d.", orderCode, serviceType, totalPay))
+			return currentStatus, http.StatusOK, nil
+		}
 		if s.firebase != nil {
 			go func(oID, st string) {
 				fbCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -2136,9 +2214,11 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string) (s
 			fmt.Sprintf("Pembayaran pesanan %s telah diterima dan diteruskan ke mitra toko.", orderCode),
 			"", "",
 		)
+		s.sendWhatsAppToUserAsync(customerID, fmt.Sprintf("Pembayaran QRIS pesanan %s (Rp %d) lunas dan diteruskan ke mitra toko.", orderCode, totalPay))
 		if storeID.Valid && storeID.String != "" {
 			s.notifyStoreNewOrderAsync(ctx, storeID.String, orderCode, totalPay)
 		}
+		s.notifyPaymentReceiverAsync(ctx, fmt.Sprintf("[RideOn PayG] Pembayaran QRIS FlexFood %s lunas Rp %d.", orderCode, totalPay))
 		return "WAITING_STORE_CONFIRM", http.StatusOK, nil
 	}
 
@@ -2180,9 +2260,11 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string) (s
 		fmt.Sprintf("Pembayaran pesanan %s lunas. Sedang mencari driver terdekat.", orderCode),
 		"", "",
 	)
+	s.sendWhatsAppToUserAsync(customerID, fmt.Sprintf("Pembayaran QRIS pesanan %s (Rp %d) lunas. Sedang mencari driver terdekat.", orderCode, totalPay))
 	if len(eligibleDrivers) > 0 {
 		s.notifyDriversOfferAsync(ctx, eligibleDrivers, orderCode, pickupAddr, totalPay)
 	}
+	s.notifyPaymentReceiverAsync(ctx, fmt.Sprintf("[RideOn PayG] Pembayaran QRIS %s (%s) lunas Rp %d.", orderCode, serviceType, totalPay))
 	return "SEARCHING_DRIVER", http.StatusOK, nil
 }
 
@@ -2198,6 +2280,7 @@ func (s *Server) notifyStoreNewOrderAsync(ctx context.Context, storeID, orderCod
 			fmt.Sprintf("Pesanan %s (Rp %d) sudah lunas dan menunggu konfirmasi toko Anda.", orderCode, totalPay),
 			"", "",
 		)
+		s.sendWhatsAppToUserAsync(ownerUserID, fmt.Sprintf("Pesanan baru %s (Rp %d) masuk dan menunggu konfirmasi toko Anda.", orderCode, totalPay))
 	}
 }
 

@@ -413,22 +413,50 @@ type webhookRequest struct {
 }
 
 var amountRegex = regexp.MustCompile(`(?i)(?:rp\.?|idr)\s*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{2})?|[0-9]+)`)
+var amountFallbackRegex = regexp.MustCompile(`(?i)(?:sebesar|sejumlah|nominal|terima|diterima|masuk|transfer masuk)\s*[:=]?\s*(?:rp\.?|idr)?\s*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{2})?|[0-9]+)`)
 
 func parseMutasiAmount(text string) int64 {
-	matches := amountRegex.FindStringSubmatch(text)
-	if len(matches) <= 1 {
-		return 0
-	}
-	val := matches[1]
-	if strings.HasSuffix(val, ".00") || strings.HasSuffix(val, ",00") {
-		val = val[:len(val)-3]
-	}
-	val = strings.ReplaceAll(val, ".", "")
-	val = strings.ReplaceAll(val, ",", "")
-	if parsed, err := strconv.ParseInt(val, 10, 64); err == nil {
-		return parsed
+	for _, re := range []*regexp.Regexp{amountRegex, amountFallbackRegex} {
+		matches := re.FindStringSubmatch(text)
+		if len(matches) <= 1 {
+			continue
+		}
+		val := matches[1]
+		if strings.HasSuffix(val, ".00") || strings.HasSuffix(val, ",00") {
+			val = val[:len(val)-3]
+		}
+		val = strings.ReplaceAll(val, ".", "")
+		val = strings.ReplaceAll(val, ",", "")
+		if parsed, err := strconv.ParseInt(val, 10, 64); err == nil && parsed > 0 {
+			return parsed
+		}
 	}
 	return 0
+}
+
+func detectMutasiAppName(normalized, appName string) string {
+	switch {
+	case strings.Contains(normalized, "bsi") || strings.Contains(normalized, "byond") || strings.Contains(normalized, "bankbsi"):
+		return "BSI"
+	case strings.Contains(normalized, "bca") || strings.Contains(normalized, "mybca") || strings.Contains(normalized, "m-transfer"):
+		return "BCA"
+	case strings.Contains(normalized, "gopay") || strings.Contains(normalized, "gojek"):
+		return "GOPAY"
+	case strings.Contains(normalized, "shopee") || strings.Contains(normalized, "seabank"):
+		return "SHOPEEPAY"
+	case strings.Contains(normalized, "mandiri") || strings.Contains(normalized, "livin"):
+		return "MANDIRI"
+	case strings.Contains(normalized, "bri") || strings.Contains(normalized, "brimo"):
+		return "BRI"
+	case strings.Contains(normalized, "bni"):
+		return "BNI"
+	case strings.Contains(normalized, "ovo"):
+		return "OVO"
+	case strings.Contains(normalized, "dana"):
+		return "DANA"
+	default:
+		return defaultString(strings.ToUpper(strings.TrimSpace(appName)), "DANA")
+	}
 }
 
 func isDebitNotification(normalized string) bool {
@@ -553,12 +581,13 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	fullText := strings.TrimSpace(req.Title + " " + rawContent)
 	normalized := strings.ToLower(fullText + " " + req.PackageName + " " + req.AppName)
+	detectedApp := detectMutasiAppName(normalized, req.AppName)
 
 	if strings.TrimSpace(req.ReferenceID) == "" && (isDebitNotification(normalized) || strings.Contains(fullText, "[not_text]") || strings.Contains(fullText, "[not_title]")) {
 		_, _ = tx.ExecContext(r.Context(), `
 			INSERT INTO mutasis (app_name, package_name, tipe, nominal, title, content, status, catatan, created_at, updated_at)
 			VALUES (?, ?, 'DB', ?, ?, ?, 'IGNORED', 'Diabaikan: Debit atau placeholder [not_text]', NOW(), NOW())
-		`, defaultString(req.AppName, "DANA"), nullIfEmpty(req.PackageName), matchedAmount, nullIfEmpty(req.Title), fullText)
+		`, detectedApp, nullIfEmpty(req.PackageName), matchedAmount, nullIfEmpty(req.Title), fullText)
 		_ = tx.Commit()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
@@ -605,6 +634,11 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if errors.Is(err, sql.ErrNoRows) {
+		_, _ = tx.ExecContext(r.Context(), `
+			INSERT INTO mutasis (app_name, package_name, tipe, nominal, title, content, status, catatan, created_at, updated_at)
+			VALUES (?, ?, 'CR', ?, ?, ?, 'UNMATCHED', 'Belum ada transaksi QRIS pending dengan nominal cocok', NOW(), NOW())
+		`, detectedApp, nullIfEmpty(req.PackageName), matchedAmount, nullIfEmpty(req.Title), defaultString(fullText, "Nominal tanpa teks notifikasi"))
+		_ = tx.Commit()
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "No matching QRIS transaction found"})
 		return
 	}
@@ -678,6 +712,11 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	_, _ = tx.ExecContext(r.Context(), `
+		INSERT INTO mutasis (order_id, qris_transaction_id, app_name, package_name, tipe, nominal, title, content, status, catatan, created_at, updated_at)
+		VALUES (?, ?, ?, ?, 'CR', ?, ?, ?, 'MATCHED', ?, NOW(), NOW())
+	`, nullIfEmpty(orderID.String), qrisID, detectedApp, nullIfEmpty(req.PackageName), amount, nullIfEmpty(req.Title), defaultString(fullText, "Webhook verified: "+verifiedBy), fmt.Sprintf("Otomatis cocok dengan %s (%s)", referenceID, purpose))
+
 	if err := tx.Commit(); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -702,6 +741,35 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (s *Server) notifyRideonInternal(ctx context.Context, orderID, userID, referenceID, purpose string, amount int64, walletBalanceAfter *int64) {
+	if s.rideonInternalURL == "" {
+		return
+	}
+	payload := map[string]any{
+		"reference_id": referenceID,
+		"purpose":      purpose,
+		"user_id":      userID,
+		"amount":       amount,
+	}
+	if orderID != "" {
+		payload["order_id"] = orderID
+	}
+	if walletBalanceAfter != nil {
+		payload["wallet_balance_after"] = *walletBalanceAfter
+	}
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.rideonInternalURL+"/v1/internal/qris-paid", bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-PayG-Secret", s.webhookSecret)
+	client := &http.Client{Timeout: 4 * time.Second}
+	if resp, err := client.Do(req); err == nil {
+		resp.Body.Close()
+	}
+}
+
 func (s *Server) notifyRideonInternalAsync(orderID, referenceID, purpose, userID string, amount int64, walletBalanceAfter *int64) {
 	if s.rideonInternalURL == "" {
 		return
@@ -709,29 +777,7 @@ func (s *Server) notifyRideonInternalAsync(orderID, referenceID, purpose, userID
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		payload := map[string]any{
-			"reference_id": referenceID,
-			"purpose":      purpose,
-			"user_id":      userID,
-			"amount":       amount,
-		}
-		if orderID != "" {
-			payload["order_id"] = orderID
-		}
-		if walletBalanceAfter != nil {
-			payload["wallet_balance_after"] = *walletBalanceAfter
-		}
-		body, _ := json.Marshal(payload)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.rideonInternalURL+"/v1/internal/qris-paid", bytes.NewReader(body))
-		if err != nil {
-			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-PayG-Secret", s.webhookSecret)
-		client := &http.Client{Timeout: 4 * time.Second}
-		if resp, err := client.Do(req); err == nil {
-			resp.Body.Close()
-		}
+		s.notifyRideonInternal(ctx, orderID, userID, referenceID, purpose, amount, walletBalanceAfter)
 	}()
 }
 

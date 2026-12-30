@@ -64,6 +64,7 @@ services:
       NOMINATIM_BASE_URL: ${NOMINATIM_BASE_URL:-https://nominatim.openstreetmap.org}
       WA_GATEWAY_URL: http://wa-gateway:3100
       WHATSAPP_GATEWAY_SECRET: ${WHATSAPP_GATEWAY_SECRET:-rideon-wa-internal-secret}
+      PAYMENT_NOTIFY_PHONE: ${PAYMENT_NOTIFY_PHONE:-}
       PAYG_BASE_URL: http://payg:8082
       PAYG_WEBHOOK_SECRET: ${PAYG_WEBHOOK_SECRET:-rideon-payg-internal-secret}
       AI_SERVICE_URL: http://ai-service:8083
@@ -219,6 +220,8 @@ services:
       MUTASI_ENABLE_KODE_UNIK: ${MUTASI_ENABLE_KODE_UNIK:-true}
       MUTASI_MATCH_WINDOW_MINUTES: ${MUTASI_MATCH_WINDOW_MINUTES:-1440}
       MUTASI_SEND_WA_NOTIFICATION: ${MUTASI_SEND_WA_NOTIFICATION:-false}
+      PAYMENT_NOTIFY_PHONE: ${PAYMENT_NOTIFY_PHONE:-}
+      WA_GATEWAY_URL: http://wa-gateway:3100
       WHATSAPP_GATEWAY_SECRET: ${WHATSAPP_GATEWAY_SECRET:-rideon-wa-internal-secret}
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-your-firebase-project-id}
       FIREBASE_DATABASE_URL: ${FIREBASE_DATABASE_URL:-https://your-firebase-project-id-default-rtdb.asia-southeast1.firebasedatabase.app}

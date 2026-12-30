@@ -12,4 +12,7 @@ return [
 
     // Kirim notifikasi WhatsApp otomatis saat mutasi cocok & lunas
     'send_wa_notification' => (bool) env('MUTASI_SEND_WA_NOTIFICATION', false),
+
+    // Nomor WhatsApp penerima notifikasi pembayaran (format 628...)
+    'notify_phone' => env('PAYMENT_NOTIFY_PHONE', ''),
 ];

@@ -228,6 +228,135 @@ class MutasiPaymentTest extends TestCase
         $this->assertSame(1, WalletTransaction::where('wallet_id', $wallet->id)->where('tx_type', 'TOPUP_QRIS')->count());
     }
 
+    public function test_webhook_detects_bsi_byond_even_with_dana_masuk_wording(): void
+    {
+        $customer = User::create([
+            'id' => (string) Str::uuid(),
+            'email' => 'cust-bsi@rideon.my.id',
+            'name' => 'Siti Customer',
+            'role' => 'CUSTOMER',
+            'status' => 'ACTIVE',
+        ]);
+
+        $order = Order::create([
+            'id' => (string) Str::uuid(),
+            'order_code' => 'ORD-BSI01',
+            'service_type' => 'FLEX_RIDE',
+            'customer_id' => $customer->id,
+            'vehicle_type' => 'MOTOR',
+            'status' => 'CREATED',
+            'payment_method' => 'QRIS',
+            'payment_status' => 'PENDING',
+            'pickup_address' => 'Unimal',
+            'pickup_lat' => 5.2041,
+            'pickup_lng' => 97.0638,
+            'dropoff_address' => 'Cunda',
+            'dropoff_lat' => 5.2015,
+            'dropoff_lng' => 97.0619,
+            'total_customer_pay' => 50000,
+            'kode_unik' => 142,
+        ]);
+
+        $qrisTx = QrisTransaction::create([
+            'id' => (string) Str::uuid(),
+            'reference_id' => 'QRIS-BSI-001',
+            'purpose' => 'ORDER_PAYMENT',
+            'order_id' => $order->id,
+            'user_id' => $customer->id,
+            'base_amount' => 50000,
+            'unique_code' => 142,
+            'amount' => 50142,
+            'qris_payload' => '000201...',
+            'status' => 'PENDING',
+            'expires_at' => now()->addMinutes(30),
+        ]);
+
+        $res = $this->postJson('/api/webhook/mutasi', [
+            'package_name' => 'co.id.bankbsi.superapp',
+            'title' => 'BYOND by BSI',
+            'content' => 'Dana masuk sebesar Rp 50.142 dari transfer QRIS',
+        ], ['X-Webhook-Secret' => 'test-mutasi-secret-xyz']);
+
+        $res->assertOk()->assertJson([
+            'success' => true,
+            'matched' => true,
+            'status' => 'MATCHED',
+            'reference_id' => 'QRIS-BSI-001',
+        ]);
+
+        $this->assertSame('PAID', $qrisTx->fresh()->status);
+        $this->assertSame('PAID', $order->fresh()->payment_status);
+        $this->assertDatabaseHas('mutasis', [
+            'qris_transaction_id' => $qrisTx->id,
+            'app_name' => 'BSI',
+            'status' => 'MATCHED',
+        ]);
+    }
+
+    public function test_webhook_sends_wa_notification_when_enabled(): void
+    {
+        config([
+            'mutasi.send_wa_notification' => true,
+            'mutasi.notify_phone' => '6281234567890',
+            'services.rideon.wa_base_url' => 'http://wa-gateway:3100',
+            'services.rideon.wa_secret' => 'test-wa-secret',
+        ]);
+
+        $customer = User::create([
+            'id' => (string) Str::uuid(),
+            'email' => 'cust-wa@rideon.my.id',
+            'name' => 'Dina Customer',
+            'role' => 'CUSTOMER',
+            'status' => 'ACTIVE',
+        ]);
+
+        $order = Order::create([
+            'id' => (string) Str::uuid(),
+            'order_code' => 'ORD-WA001',
+            'service_type' => 'FLEX_RIDE',
+            'customer_id' => $customer->id,
+            'vehicle_type' => 'MOTOR',
+            'status' => 'CREATED',
+            'payment_method' => 'QRIS',
+            'payment_status' => 'PENDING',
+            'pickup_address' => 'Kampus',
+            'pickup_lat' => 5.2041,
+            'pickup_lng' => 97.0638,
+            'dropoff_address' => 'Pasar',
+            'dropoff_lat' => 5.2015,
+            'dropoff_lng' => 97.0619,
+            'total_customer_pay' => 30000,
+            'kode_unik' => 211,
+        ]);
+
+        QrisTransaction::create([
+            'id' => (string) Str::uuid(),
+            'reference_id' => 'QRIS-WA-001',
+            'purpose' => 'ORDER_PAYMENT',
+            'order_id' => $order->id,
+            'user_id' => $customer->id,
+            'base_amount' => 30000,
+            'unique_code' => 211,
+            'amount' => 30211,
+            'qris_payload' => '000201...',
+            'status' => 'PENDING',
+            'expires_at' => now()->addMinutes(30),
+        ]);
+
+        $this->postJson('/api/webhook/mutasi', [
+            'app_name' => 'DANA',
+            'package_name' => 'id.dana',
+            'title' => 'DANA',
+            'content' => 'Kamu menerima uang Rp 30.211 dari Dina via QRIS.',
+        ], ['X-Webhook-Secret' => 'test-mutasi-secret-xyz'])->assertOk();
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'http://wa-gateway:3100/send'
+                && ($request['target'] ?? null) === '6281234567890'
+                && $request->hasHeader('X-Gateway-Secret', 'test-wa-secret');
+        });
+    }
+
     public function test_admin_can_view_mutasi_tab(): void
     {
         $this->seed();

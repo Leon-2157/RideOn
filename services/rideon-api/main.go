@@ -583,19 +583,14 @@ func (s *Server) notifyUserAsync(userID, title, body, emailSubject, emailHTML st
 	}()
 }
 
-func (s *Server) sendWhatsAppToUserAsync(userID, message string) {
-	if strings.TrimSpace(userID) == "" || strings.TrimSpace(message) == "" || strings.TrimSpace(s.waGatewayURL) == "" {
+func (s *Server) sendWhatsAppToPhoneAsync(rawPhone, message string) {
+	target := normalizePhone(rawPhone)
+	if target == "" || strings.TrimSpace(message) == "" || strings.TrimSpace(s.waGatewayURL) == "" {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
-		var phone sql.NullString
-		_ = s.db.QueryRowContext(ctx, `SELECT phone FROM users WHERE id = ? LIMIT 1`, userID).Scan(&phone)
-		target := normalizePhone(phone.String)
-		if !phone.Valid || target == "" {
-			return
-		}
 		waPayload, _ := json.Marshal(map[string]any{
 			"target":  target,
 			"message": message,
@@ -611,6 +606,40 @@ func (s *Server) sendWhatsAppToUserAsync(userID, message string) {
 			waResp.Body.Close()
 		}
 	}()
+}
+
+func (s *Server) sendWhatsAppToUserAsync(userID, message string) {
+	if strings.TrimSpace(userID) == "" || strings.TrimSpace(message) == "" || strings.TrimSpace(s.waGatewayURL) == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		var phone sql.NullString
+		_ = s.db.QueryRowContext(ctx, `SELECT phone FROM users WHERE id = ? LIMIT 1`, userID).Scan(&phone)
+		if !phone.Valid || strings.TrimSpace(phone.String) == "" {
+			return
+		}
+		s.sendWhatsAppToPhoneAsync(phone.String, message)
+	}()
+}
+
+func (s *Server) notifyPaymentReceiverAsync(ctx context.Context, message string) {
+	if strings.TrimSpace(message) == "" || strings.TrimSpace(s.waGatewayURL) == "" {
+		return
+	}
+	var phone string
+	if s.db != nil {
+		_ = s.db.QueryRowContext(ctx, `SELECT value FROM system_settings WHERE `+"`key`"+` = 'payment_notify_phone' LIMIT 1`).Scan(&phone)
+	}
+	phone = strings.TrimSpace(phone)
+	if phone == "" {
+		phone = getEnv("PAYMENT_NOTIFY_PHONE", "")
+	}
+	if phone == "" {
+		return
+	}
+	s.sendWhatsAppToPhoneAsync(phone, message)
 }
 
 func (s *Server) estimateOSRMDistance(ctx context.Context, lat1, lng1, lat2, lng2 float64) (float64, int) {
