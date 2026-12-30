@@ -1,5 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +25,29 @@ void main() {
 
   tearDown(() {
     CustomerApiService().resetForTest();
+  });
+
+  test('All bundled best seller photos decode from the Flutter asset bundle', () async {
+    final photos = RideOnNetworkImage.bundledMenuPhotos;
+    expect(photos, hasLength(12));
+    for (final url in photos.keys) {
+      final provider = RideOnNetworkImage.thumbnailProvider(url) as AssetImage;
+      final bytes = await rootBundle.load(provider.assetName);
+      final codec = await ui.instantiateImageCodec(Uint8List.sublistView(bytes));
+      final frame = await codec.getNextFrame();
+      expect(frame.image.width, greaterThan(0));
+      frame.image.dispose();
+      codec.dispose();
+    }
+  });
+
+  test('Updated menu photos use the new URL and network cache', () {
+    final original = RideOnNetworkImage.bundledMenuPhotos.keys.first;
+    for (final url in ['$original?v=2', 'https://rideon.my.id/uploads/menu/new.png']) {
+      final provider = RideOnNetworkImage.thumbnailProvider(url) as ResizeImage;
+      final remote = provider.imageProvider as CachedNetworkImageProvider;
+      expect(remote.url, url);
+    }
   });
 
   test('restoreCatalogCache hydrates disk cache so Home sections render in 0ms without spinner', () async {
