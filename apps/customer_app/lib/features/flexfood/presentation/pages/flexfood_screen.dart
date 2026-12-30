@@ -19,6 +19,7 @@ class FlexFoodScreen extends StatefulWidget {
   final String? initialRestaurantName;
   final String? initialStoreId;
   final String? initialPromoCode;
+  final bool openCustomizationDirectly;
 
   const FlexFoodScreen({
     super.key,
@@ -27,6 +28,7 @@ class FlexFoodScreen extends StatefulWidget {
     this.initialRestaurantName,
     this.initialStoreId,
     this.initialPromoCode,
+    this.openCustomizationDirectly = false,
   });
 
   @override
@@ -127,7 +129,11 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _currentState == FlexFoodState.grid) {
-          _openFoodDetail(food);
+          if (widget.openCustomizationDirectly) {
+            _openCustomizationSheet(food: food, checkout: false);
+          } else {
+            _openFoodDetail(food);
+          }
         }
       });
     }

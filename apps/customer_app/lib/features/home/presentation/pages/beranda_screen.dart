@@ -34,6 +34,7 @@ class BerandaScreen extends StatefulWidget {
   final VoidCallback? onProfileTap;
   final Function(int)? onServiceTap;
   final Function(FoodItemModel)? onFoodTap;
+  final Function(FoodItemModel)? onFoodImageTap;
   final VoidCallback? onSearchTap;
   final bool isLoggedIn;
   final String? userName;
@@ -46,6 +47,7 @@ class BerandaScreen extends StatefulWidget {
     this.onProfileTap,
     this.onServiceTap,
     this.onFoodTap,
+    this.onFoodImageTap,
     this.onSearchTap,
     this.isLoggedIn = true,
     this.userName,
@@ -115,6 +117,9 @@ class _BerandaScreenState extends State<BerandaScreen> {
                         widget.onServiceTap?.call(1);
                       }
                     },
+                    onFoodImageTap: widget.onFoodImageTap != null
+                        ? (food) => widget.onFoodImageTap!(food)
+                        : null,
                   ),
                 ),
                 SliverToBoxAdapter(

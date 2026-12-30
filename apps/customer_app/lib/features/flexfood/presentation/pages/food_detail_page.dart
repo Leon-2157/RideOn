@@ -197,7 +197,7 @@ class _FoodDetailPageState extends State<FoodDetailPage> {
             ClipRRect(
               borderRadius: BorderRadius.circular(22),
               child: ColoredBox(
-                color: const Color(0xfff6f4ff),
+                color: Colors.white,
                 child: RideOnNetworkImage(
                   imageUrl: field('image'),
                   height: (MediaQuery.sizeOf(context).height * .28).clamp(
