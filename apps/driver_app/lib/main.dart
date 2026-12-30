@@ -1,17 +1,47 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_callkit_incoming/entities/call_kit_params.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'constants/app_colors.dart';
 import 'screens/splash_screen_login.dart';
 import 'services/driver_api_service.dart';
 import 'services/driver_push_service.dart';
 import 'services/theme_service.dart';
 
+@pragma('vm:entry-point')
+Future<void> rideonDriverBackgroundMessageHandler(RemoteMessage message) async {
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {}
+  final data = message.data;
+  if ((data['type'] ?? '').toString().toUpperCase() != 'INCOMING_CALL') return;
+  final action = (data['action'] ?? 'RING').toString().toUpperCase();
+  if (action == 'END') {
+    await FlutterCallkitIncoming.endAllCalls();
+    return;
+  }
+  final orderId = (data['order_id'] ?? '').toString();
+  final callerName = (data['caller_name'] ?? 'Pelanggan RideOn').toString();
+  final params = CallKitParams(
+    id: orderId.isNotEmpty ? orderId : DateTime.now().millisecondsSinceEpoch.toString(),
+    nameCaller: callerName,
+    appName: 'RideOn Driver',
+    handle: 'Panggilan Pesanan RideOn',
+    type: 0,
+    duration: 30000,
+    extra: <String, dynamic>{'order_id': orderId, 'caller_name': callerName},
+  );
+  await FlutterCallkitIncoming.showCallkitIncoming(params);
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Graceful fallback: app works without google-services.json (unit/widget tests, local dev).
   try {
     await Firebase.initializeApp();
+    FirebaseMessaging.onBackgroundMessage(rideonDriverBackgroundMessageHandler);
   } catch (_) {}
   try {
     await DriverApiService().restoreSession();

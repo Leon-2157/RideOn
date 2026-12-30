@@ -14,6 +14,7 @@ class VoiceCallOverlay extends StatefulWidget {
   final bool isIncoming;
   final WebRtcCallService? existingService;
   final int initialSeconds;
+  final bool existingConnected;
 
   const VoiceCallOverlay({
     super.key,
@@ -23,6 +24,7 @@ class VoiceCallOverlay extends StatefulWidget {
     this.isIncoming = false,
     this.existingService,
     this.initialSeconds = 0,
+    this.existingConnected = false,
   });
 
   static Future<void> showIncomingCallDialog(
@@ -89,12 +91,14 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
     _secondsElapsed = widget.initialSeconds;
     if (widget.existingService != null) {
       _rtc = widget.existingService;
-      _isConnected = true;
+      _isConnected = widget.existingConnected;
       _isMuted = _rtc!.isMuted;
       _isSpeaker = _rtc!.isSpeakerOn;
-      _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() => _secondsElapsed++);
-      });
+      if (_isConnected) {
+        _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+          if (mounted) setState(() => _secondsElapsed++);
+        });
+      }
       return;
     }
     final oid = widget.orderId ?? '';
@@ -129,7 +133,7 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
       }
     }
 
-    if (CustomerApiService.enableLocalFallback) {
+    if (CustomerApiService.enableLocalFallback && oid.isEmpty) {
       _connectTimer = Timer(const Duration(seconds: 2), () {
         if (mounted && !_isConnected) {
           setState(() {
@@ -166,6 +170,7 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
     }
     final overlay = Overlay.of(context, rootOverlay: true);
     final nav = Navigator.of(context);
+    final bool isConnectedNow = _isConnected;
     int secs = _secondsElapsed;
     Timer? miniTimer;
     late OverlayEntry entry;
@@ -185,11 +190,13 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
     entry = OverlayEntry(
       builder: (overlayCtx) => StatefulBuilder(
         builder: (ctx, setMiniState) {
-          miniTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
-            if (entry.mounted) {
-              setMiniState(() => secs++);
-            }
-          });
+          if (isConnectedNow) {
+            miniTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+              if (entry.mounted) {
+                setMiniState(() => secs++);
+              }
+            });
+          }
           return Positioned(
             top: MediaQuery.of(ctx).padding.top + 8,
             left: 16,
@@ -212,6 +219,7 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
                       isIncoming: widget.isIncoming,
                       existingService: svc,
                       initialSeconds: secs,
+                      existingConnected: isConnectedNow,
                     ),
                   );
                 },
@@ -236,7 +244,9 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '$displayName • ${_formatDuration(secs)}',
+                          isConnectedNow
+                              ? '$displayName • ${_formatDuration(secs)}'
+                              : '$displayName • Menghubungi...',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

@@ -144,7 +144,7 @@ func (s *Server) handleNearbyTourism(w http.ResponseWriter, r *http.Request) {
 	} else if googleKey != "" {
 		providerTag = "gp"
 	}
-	cacheKey := fmt.Sprintf("v5:%s:%.2f:%.2f:%.0f:%d:%s", providerTag, math.Round(lat*20)/20, math.Round(lng*20)/20, radiusKm, limit, strings.ToLower(q))
+	cacheKey := fmt.Sprintf("v5:%s:%.1f:%.1f:%.0f:%d:%s", providerTag, math.Round(lat*5)/5, math.Round(lng*5)/5, radiusKm, limit, strings.ToLower(q))
 	nearbyTourismCacheMu.RLock()
 	if entry, ok := nearbyTourismCache[cacheKey]; ok && time.Now().Before(entry.ExpiresAt) {
 		nearbyTourismCacheMu.RUnlock()
@@ -163,7 +163,7 @@ func (s *Server) handleNearbyTourism(w http.ResponseWriter, r *http.Request) {
 			nearbyTourismCacheMu.Lock()
 			nearbyTourismCache[cacheKey] = nearbyTourismCacheEntry{
 				Items:     spItems,
-				ExpiresAt: time.Now().Add(24 * time.Hour),
+				ExpiresAt: time.Now().Add(30 * 24 * time.Hour),
 			}
 			nearbyTourismCacheMu.Unlock()
 			writeJSON(w, http.StatusOK, map[string]any{
@@ -1544,7 +1544,7 @@ func (s *Server) handleTourismReviews(w http.ResponseWriter, r *http.Request) {
 						tourismReviewsCacheMu.Lock()
 						tourismReviewsCache[placeID] = tourismReviewsCacheEntry{
 							Payload:   cachePayload,
-							ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
+							ExpiresAt: time.Now().Add(30 * 24 * time.Hour),
 						}
 						tourismReviewsCacheMu.Unlock()
 					}

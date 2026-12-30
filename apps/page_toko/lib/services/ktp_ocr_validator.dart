@@ -168,9 +168,11 @@ class KtpOcrValidator {
         reason: 'OCR tidak tersedia di lingkungan pengujian ini.',
       );
     } catch (e) {
-      return KtpValidationResult(
+      debugPrint('[KtpOcrValidator] scan error: $e');
+      return const KtpValidationResult(
         isValid: false,
-        reason: 'Gagal memindai e-KTP: $e',
+        reason:
+            'Gagal memindai e-KTP. Pastikan foto jelas, tidak buram/silau, lalu coba lagi.',
       );
     } finally {
       await recognizer.close();

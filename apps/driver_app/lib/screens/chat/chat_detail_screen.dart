@@ -111,18 +111,25 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   }
 
   Future<void> _initLiveChatAndCalls(String orderId) async {
+    if (!DriverApiService().hasSession) {
+      await DriverApiService().restoreSession();
+    }
     if (DriverApiService().hasSession) {
       try {
         final serverMsgs = await DriverApiService().getOrderMessages(orderId);
         if (mounted && serverMsgs.isNotEmpty) {
           setState(() {
             _messages = [];
+            _seenMessageIds.clear();
             for (final raw in serverMsgs) {
               _appendRemoteMessage(raw);
             }
           });
+          _scrollToBottom();
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[ChatDetailScreen] getOrderMessages error: $e');
+      }
     }
 
     if (Firebase.apps.isNotEmpty) {

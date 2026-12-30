@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/constants/app_colors.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 
@@ -10,6 +11,7 @@ class ActivityDeliveryDetails extends StatelessWidget {
   final String? pickupLabel;
   final String? dropoffLabel;
   final double? distanceKm;
+  final String serviceType;
 
   const ActivityDeliveryDetails({
     super.key,
@@ -18,7 +20,20 @@ class ActivityDeliveryDetails extends StatelessWidget {
     this.pickupLabel,
     this.dropoffLabel,
     this.distanceKm,
+    this.serviceType = 'FlexFood',
   });
+
+  String get _pickupAsset {
+    switch (serviceType.toLowerCase()) {
+      case 'flexride':
+        return AppAssets.icFlexRide;
+      case 'flexsend':
+        return AppAssets.icFlexSend;
+      case 'flexfood':
+      default:
+        return AppAssets.icFlexFood;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,10 +58,17 @@ class ActivityDeliveryDetails extends StatelessWidget {
           children: [
             Column(
               children: [
-                const Icon(
-                  Icons.restaurant_rounded,
-                  size: 18,
-                  color: Color(0xFFEB5757),
+                Image.asset(
+                  _pickupAsset,
+                  width: 18,
+                  height: 18,
+                  color: const Color(0xFFEB5757),
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Icon(
+                    Icons.place_rounded,
+                    size: 18,
+                    color: Color(0xFFEB5757),
+                  ),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 2),

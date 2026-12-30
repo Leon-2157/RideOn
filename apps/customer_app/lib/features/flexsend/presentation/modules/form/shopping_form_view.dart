@@ -110,37 +110,6 @@ class ShoppingFormView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Title: FlexSend Titip Belanja Manual
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF17152B),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Icon(Icons.inventory_2_rounded,
-                            size: 14, color: Colors.white),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'FlexSend',
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF17152B),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Titip Belanja Manual',
-                    style: GoogleFonts.roboto(
-                        fontSize: 11, color: const Color(0xFF6B6680)),
-                  ),
-                  const SizedBox(height: 12),
-
                   // Shield Info Card
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -151,22 +120,24 @@ class ShoppingFormView extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        Image.asset(
-                          'assets/images/illustrations/il_driver_talangi.png',
-                          width: 24,
-                          height: 29,
-                          fit: BoxFit.contain,
-                          filterQuality: FilterQuality.high,
-                          errorBuilder: (context, error, stackTrace) => Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE2DCFE),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEDE8FF),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          alignment: Alignment.center,
+                          child: Image.asset(
+                            'assets/images/illustrations/il_driver_talangi.png',
+                            width: 22,
+                            height: 22,
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.high,
+                            errorBuilder: (context, error, stackTrace) =>
+                                const Icon(
                               Icons.shield_outlined,
-                              size: 16,
+                              size: 20,
                               color: Color(0xFF6B48FC),
                             ),
                           ),
@@ -227,19 +198,20 @@ class ShoppingFormView extends StatelessWidget {
                             child: Row(
                               children: [
                                 Container(
-                                  width: 34,
-                                  height: 34,
+                                  width: 36,
+                                  height: 36,
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFEDE8FF),
-                                    borderRadius: BorderRadius.circular(12),
+                                    borderRadius: BorderRadius.circular(11),
                                   ),
+                                  alignment: Alignment.center,
                                   child: const Icon(
                                     Icons.location_on_rounded,
-                                    size: 18,
+                                    size: 20,
                                     color: Color(0xFF6B48FC),
                                   ),
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -248,7 +220,7 @@ class ShoppingFormView extends StatelessWidget {
                                       Text(
                                         'Alamat Pengantaran',
                                         style: GoogleFonts.poppins(
-                                          fontSize: 11.5,
+                                          fontSize: 12,
                                           fontWeight: FontWeight.w700,
                                           color: const Color(0xFF17152B),
                                         ),

@@ -166,6 +166,20 @@ extension CustomerApiOrdersExt on CustomerApiService {
     await _requestJson('POST', '/v1/orders/$orderId/complete');
   }
 
+  Future<void> sendCallRing(
+    String orderId, {
+    String action = 'RING',
+  }) async {
+    if (!hasSession || orderId.isEmpty) return;
+    try {
+      await _requestJson(
+        'POST',
+        '/v1/orders/$orderId/call-ring',
+        body: {'action': action},
+      );
+    } catch (_) {}
+  }
+
   Future<void> submitRating(
     String orderId, {
     int? driverScore,

@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'driver_api_service.dart';
 
 /// Manages 2-way peer-to-peer VoIP voice calls via WebRTC + Firebase RTDB signaling
 /// under `/calls/{orderId}` without incurring PSTN telephony fees.
@@ -36,6 +37,7 @@ class WebRtcCallService {
   bool _isSpeakerOn = false;
   bool _disposed = false;
   bool _notifiedIncoming = false;
+  String? _activeOrderId;
 
   /// Callback invoked when peer connection state changes or signaling fails gracefully.
   final void Function(String status)? onStatusChanged;
@@ -52,6 +54,8 @@ class WebRtcCallService {
     required String callerRole,
   }) async {
     if (_disposed || orderId.isEmpty) return;
+    _activeOrderId = orderId;
+    unawaited(DriverApiService().sendCallRing(orderId, action: 'RING'));
 
     try {
       _peerConnection = await createPeerConnection(_rtcConfig);
@@ -173,6 +177,8 @@ class WebRtcCallService {
   /// Answers an incoming call on `/calls/{orderId}`, publishes SDP answer & callee ICE.
   Future<void> answerCall({required String orderId}) async {
     if (_disposed || orderId.isEmpty) return;
+    _activeOrderId = orderId;
+    unawaited(DriverApiService().sendCallRing(orderId, action: 'RING'));
     if (Firebase.apps.isEmpty) {
       onStatusChanged?.call('LOCAL_ONLY');
       return;
@@ -336,6 +342,10 @@ class WebRtcCallService {
   Future<void> endCall() async {
     if (_disposed) return;
     _disposed = true;
+    final oid = _activeOrderId;
+    if (oid != null && oid.isNotEmpty) {
+      unawaited(DriverApiService().sendCallRing(oid, action: 'END'));
+    }
 
     await _incomingCallSub?.cancel();
     await _answerSub?.cancel();

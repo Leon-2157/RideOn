@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../modules/receipt/activity_delivery_details.dart';
 import '../modules/receipt/activity_loyalty_card.dart';
@@ -401,10 +402,18 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                           color: const Color(0xFF17152B),
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: const Icon(
-                          Icons.restaurant_rounded,
-                          color: Colors.white,
-                          size: 16,
+                        child: Image.asset(
+                          _serviceWhiteAsset(
+                            widget.activity['service'] as String? ?? 'FlexRide',
+                          ),
+                          width: 18,
+                          height: 18,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const Icon(
+                            Icons.receipt_long_rounded,
+                            color: Colors.white,
+                            size: 16,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -570,6 +579,8 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
 
                   // Detail Pengantaran
                   ActivityDeliveryDetails(
+                    serviceType:
+                        widget.activity['service'] as String? ?? 'FlexRide',
                     pickupLabel:
                         (widget.activity['service'] == 'FlexFood')
                             ? 'Alamat restoran'
@@ -606,6 +617,18 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
         ],
       ),
     );
+  }
+
+  String _serviceWhiteAsset(String service) {
+    switch (service.toLowerCase()) {
+      case 'flexfood':
+        return AppAssets.icFlexFoodWhite;
+      case 'flexsend':
+        return AppAssets.icFlexSendWhite;
+      case 'flexride':
+      default:
+        return AppAssets.icFlexRideWhite;
+    }
   }
 
   String _buildVehicleInfo() {

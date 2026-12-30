@@ -271,11 +271,29 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
                 children: [
                   _buildFilterTab(0, 'Semua', Icons.all_inclusive_rounded),
                   const SizedBox(width: 8),
-                  _buildFilterTab(1, 'FlexRide', Icons.sports_motorsports_rounded),
+                  _buildFilterTab(
+                    1,
+                    'FlexRide',
+                    Icons.sports_motorsports_rounded,
+                    iconAsset: AppAssets.icFlexRide,
+                    iconWhiteAsset: AppAssets.icFlexRideWhite,
+                  ),
                   const SizedBox(width: 8),
-                  _buildFilterTab(2, 'FlexFood', Icons.lunch_dining_rounded),
+                  _buildFilterTab(
+                    2,
+                    'FlexFood',
+                    Icons.lunch_dining_rounded,
+                    iconAsset: AppAssets.icFlexFood,
+                    iconWhiteAsset: AppAssets.icFlexFoodWhite,
+                  ),
                   const SizedBox(width: 8),
-                  _buildFilterTab(3, 'FlexSend', Icons.local_shipping_rounded),
+                  _buildFilterTab(
+                    3,
+                    'FlexSend',
+                    Icons.local_shipping_rounded,
+                    iconAsset: AppAssets.icFlexSend,
+                    iconWhiteAsset: AppAssets.icFlexSendWhite,
+                  ),
                 ],
               ),
             ),
@@ -370,8 +388,15 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
     );
   }
 
-  Widget _buildFilterTab(int index, String title, IconData icon) {
+  Widget _buildFilterTab(
+    int index,
+    String title,
+    IconData icon, {
+    String? iconAsset,
+    String? iconWhiteAsset,
+  }) {
     final bool isSelected = _selectedFilterIndex == index;
+    final String? assetToUse = isSelected ? iconWhiteAsset : iconAsset;
     return GestureDetector(
       onTap: () => setState(() => _selectedFilterIndex = index),
       child: AnimatedContainer(
@@ -390,11 +415,24 @@ class _AktivitasScreenState extends State<AktivitasScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              size: 14,
-              color: isSelected ? Colors.white : const Color(0xFF6B48FC),
-            ),
+            if (assetToUse != null)
+              Image.asset(
+                assetToUse,
+                width: 15,
+                height: 15,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => Icon(
+                  icon,
+                  size: 14,
+                  color: isSelected ? Colors.white : const Color(0xFF6B48FC),
+                ),
+              )
+            else
+              Icon(
+                icon,
+                size: 14,
+                color: isSelected ? Colors.white : const Color(0xFF6B48FC),
+              ),
             const SizedBox(width: 6),
             Text(
               title,
