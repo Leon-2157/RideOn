@@ -72,16 +72,20 @@ class OsmNominatimService {
     double? nearLat,
     double? nearLng,
     int limit = 8,
+    double? maxDistanceKm,
   }) async {
     final normalized = query.trim();
     if (normalized.length < 2) {
       return const [];
     }
 
+    final hasReferenceCoords = nearLat != null && nearLng != null;
     final refLat = nearLat ?? defaultLat;
     final refLng = nearLng ?? defaultLng;
+    final effectiveMaxDistKm = hasReferenceCoords ? maxDistanceKm : null;
+    final distTag = effectiveMaxDistKm?.toStringAsFixed(0) ?? 'all';
     final cacheKey =
-        '${normalized.toLowerCase()}|${refLat.toStringAsFixed(2)}|${refLng.toStringAsFixed(2)}|$limit';
+        '${normalized.toLowerCase()}|${refLat.toStringAsFixed(2)}|${refLng.toStringAsFixed(2)}|$limit|$distTag';
 
     final cached = _cache[cacheKey];
     if (cached != null) {
@@ -92,7 +96,7 @@ class OsmNominatimService {
         '${(refLng - 0.35).toStringAsFixed(4)},${(refLat + 0.35).toStringAsFixed(4)},'
         '${(refLng + 0.35).toStringAsFixed(4)},${(refLat - 0.35).toStringAsFixed(4)}';
 
-    final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+    final queryParams = <String, String>{
       'q': normalized,
       'format': 'jsonv2',
       'addressdetails': '1',
@@ -100,7 +104,11 @@ class OsmNominatimService {
       'countrycodes': 'id',
       'accept-language': 'id',
       'viewbox': viewbox,
-    });
+    };
+    if (effectiveMaxDistKm != null) {
+      queryParams['bounded'] = '1';
+    }
+    final uri = Uri.https('nominatim.openstreetmap.org', '/search', queryParams);
 
     try {
       final rawBody = await _performGet(uri);
@@ -117,6 +125,10 @@ class OsmNominatimService {
 
         final parsed = _parseTitleAndSubtitle(item, displayName);
         final distMeters = Geolocator.distanceBetween(refLat, refLng, lat, lng);
+        final distKm = distMeters / 1000.0;
+        if (effectiveMaxDistKm != null && distKm > effectiveMaxDistKm) {
+          continue;
+        }
 
         results.add(
           OsmPlaceResult(
@@ -127,7 +139,7 @@ class OsmNominatimService {
             lat: lat,
             lng: lng,
             category: item['type'] as String? ?? item['category'] as String?,
-            distanceKm: distMeters / 1000.0,
+            distanceKm: distKm,
           ),
         );
       }

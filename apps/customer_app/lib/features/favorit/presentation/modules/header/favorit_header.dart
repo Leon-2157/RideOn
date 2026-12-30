@@ -109,7 +109,7 @@ class FavoritHeader extends StatelessWidget {
                               ],
                             ),
                             child: Text(
-                              'Cari Kembali favorit Mu!',
+                              'Cari Kembali Favoritmu!',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.roboto(

@@ -110,6 +110,16 @@ class _CheckoutViewState extends State<CheckoutView> {
   bool _isSubmittingOrder = false;
   String? _paymentError;
 
+  static String _formatPrice(int amount) {
+    final s = amount.toString();
+    final buf = StringBuffer();
+    for (int i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write('.');
+      buf.write(s[i]);
+    }
+    return buf.toString();
+  }
+
   @override
   void dispose() {
     _qrVerificationTimer?.cancel();
@@ -526,7 +536,7 @@ class _CheckoutViewState extends State<CheckoutView> {
                       _isSubmittingOrder
                           ? 'Membuat Pesanan...'
                           : canOrder
-                              ? 'Pesan Makanan Sekarang Rp ${widget.totalPrice}'
+                              ? 'Pesan Makanan Sekarang Rp ${_formatPrice(widget.totalPrice)}'
                               : 'Menunggu Pembayaran QRIS Selesai...',
                       style: GoogleFonts.roboto(
                         fontSize: 13,
@@ -534,7 +544,7 @@ class _CheckoutViewState extends State<CheckoutView> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
                 ],
               ),
             ),

@@ -28,7 +28,7 @@ export '../modules/rekomendasi_wisata/wisata_section_view.dart';
 ///
 /// Logika, data layer, dan widget tampilan detail masing-masing terisolasi rapi
 /// dalam folder `presentation/modules/` masing-masing fitur.
-class BerandaScreen extends StatelessWidget {
+class BerandaScreen extends StatefulWidget {
   final VoidCallback? onLoginTap;
   final VoidCallback? onProfileTap;
   final Function(int)? onServiceTap;
@@ -53,65 +53,101 @@ class BerandaScreen extends StatelessWidget {
   });
 
   @override
+  State<BerandaScreen> createState() => _BerandaScreenState();
+}
+
+class _BerandaScreenState extends State<BerandaScreen> {
+  double _statusBarOpacity = 0.0;
+
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical) return false;
+    final next = ((n.metrics.pixels - 120) / 80).clamp(0.0, 1.0);
+    if ((next - _statusBarOpacity).abs() > 0.05) {
+      setState(() => _statusBarOpacity = next);
+    }
+    return false;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final topInset = MediaQuery.paddingOf(context).top;
     return Scaffold(
       resizeToAvoidBottomInset: false,
       backgroundColor: AppColors.white,
-      body: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            child: HeaderBannerView(
-              isLoggedIn: isLoggedIn,
-              userName: userName,
-              photoUrl: photoUrl,
-              onLoginTap: onLoginTap,
-              onProfileTap: onProfileTap,
-              onSearchTap: onSearchTap ??
-                  () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (context) => const GlobalSearchScreen(),
-                      ),
-                    );
-                  },
-              activeServiceIndex: activeServiceIndex,
-              onServiceTap: onServiceTap,
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: PilihanTerlarisSection(
-              onFoodTap: (food) {
-                if (onFoodTap != null) {
-                  onFoodTap!(food);
-                } else {
-                  onServiceTap?.call(1);
-                }
-              },
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: CekPromoSection(
-              onPromoTap: (promo) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => PromoDetailScreen(promo: promo),
+      body: Stack(
+        children: [
+          NotificationListener<ScrollNotification>(
+            onNotification: _onScroll,
+            child: CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: HeaderBannerView(
+                    isLoggedIn: widget.isLoggedIn,
+                    userName: widget.userName,
+                    photoUrl: widget.photoUrl,
+                    onLoginTap: widget.onLoginTap,
+                    onProfileTap: widget.onProfileTap,
+                    onSearchTap: widget.onSearchTap ??
+                        () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (context) => const GlobalSearchScreen(),
+                            ),
+                          );
+                        },
+                    activeServiceIndex: widget.activeServiceIndex,
+                    onServiceTap: widget.onServiceTap,
                   ),
-                );
-              },
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: RekomendasiWisataSection(
-              onWisataTap: (wisata) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => WisataDetailScreen(wisata: wisata),
+                ),
+                SliverToBoxAdapter(
+                  child: PilihanTerlarisSection(
+                    onFoodTap: (food) {
+                      if (widget.onFoodTap != null) {
+                        widget.onFoodTap!(food);
+                      } else {
+                        widget.onServiceTap?.call(1);
+                      }
+                    },
                   ),
-                );
-              },
+                ),
+                SliverToBoxAdapter(
+                  child: CekPromoSection(
+                    onPromoTap: (promo) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => PromoDetailScreen(promo: promo),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: RekomendasiWisataSection(
+                    onWisataTap: (wisata) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => WisataDetailScreen(wisata: wisata),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 80)),
+              ],
             ),
           ),
-          const SliverToBoxAdapter(child: SizedBox(height: 80)),
+          if (topInset > 0 && _statusBarOpacity > 0)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: topInset,
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: AppColors.white.withValues(alpha: _statusBarOpacity),
+                ),
+              ),
+            ),
         ],
       ),
     );

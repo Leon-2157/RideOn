@@ -37,17 +37,17 @@ class PromoCardItem extends StatelessWidget {
                   right: 0,
                   bottom: 0,
                   child: Container(
-                    padding: const EdgeInsets.fromLTRB(10, 20, 10, 8),
+                    padding: const EdgeInsets.fromLTRB(10, 26, 10, 8),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
                           Colors.transparent,
-                          const Color(0xFF17152B).withValues(alpha: 0.72),
-                          const Color(0xFF17152B).withValues(alpha: 0.92),
+                          const Color(0xFF17152B).withValues(alpha: 0.82),
+                          const Color(0xFF17152B).withValues(alpha: 0.96),
                         ],
-                        stops: const [0.0, 0.45, 1.0],
+                        stops: const [0.0, 0.42, 1.0],
                       ),
                     ),
                     child: Row(

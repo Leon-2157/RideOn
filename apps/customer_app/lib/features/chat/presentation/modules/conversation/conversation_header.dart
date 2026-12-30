@@ -36,7 +36,7 @@ class ConversationHeader extends StatelessWidget {
                 : 'Mitra Driver RideOn'));
     final String displaySubtitle = customSubtitle ??
         (isCustomerService
-            ? 'Online ( Siap Membantu 24/7 )'
+            ? 'Online (Siap Membantu 24/7)'
             : (CustomerApiService.enableLocalFallback
                 ? 'Online ( Sedang di Toko )'
                 : (isOnline ? 'Online' : 'Offline')));

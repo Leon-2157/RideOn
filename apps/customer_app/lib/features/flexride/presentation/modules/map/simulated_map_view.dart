@@ -275,7 +275,7 @@ class _SimulatedMapViewState extends State<SimulatedMapView>
             _mapController.fitCamera(
               CameraFit.bounds(
                 bounds: bounds,
-                padding: const EdgeInsets.fromLTRB(48, 110, 48, 280),
+                padding: const EdgeInsets.fromLTRB(48, 120, 48, 420),
               ),
             );
           } else {

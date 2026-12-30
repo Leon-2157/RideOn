@@ -321,7 +321,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                       icon: Icons.chat_bubble_outline_rounded,
                       title: 'Nomor WhatsApp',
                       subtitle: _isPhoneAdded
-                          ? '• $_phoneNumber'
+                          ? _phoneNumber
                           : 'Belum ditambahkan',
                       badgeText: _isPhoneAdded ? 'Aktif' : '+Tambahkan',
                       badgeColor: _isPhoneAdded
@@ -423,7 +423,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                   _buildSettingsCard([
                     MenuItemTile(
                       icon: Icons.verified_user_outlined,
-                      title: 'Kebijakan Privasi & syarat',
+                      title: 'Kebijakan Privasi & Syarat',
                       subtitle: 'Ketentuan Penggunaan Platform',
                       onTap: () {
                         Navigator.of(context).push(
@@ -452,7 +452,7 @@ class _PengaturanAkunScreenState extends State<PengaturanAkunScreen> {
                   ]),
                   const SizedBox(height: 24),
                   const TombolKeluarAkun(),
-                  const SizedBox(height: 24),
+                  SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
                 ],
               ),
             ),

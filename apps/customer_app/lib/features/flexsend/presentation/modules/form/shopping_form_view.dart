@@ -157,7 +157,7 @@ class ShoppingFormView extends StatelessWidget {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'Batas talangan tunai belanja driver maks. Rp 300.000',
+                                'Batas talangan tunai belanja driver maks. Rp\u00A0300.000',
                                 style: GoogleFonts.roboto(
                                   fontSize: 10.5,
                                   color: const Color(0xFF6B6680),

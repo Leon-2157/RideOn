@@ -146,33 +146,42 @@ class FavoritFlexFoodSection extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
+          child: Row(
             children: [
-              _buildSubFilterChip(
-                label: 'Makanan',
-                icon: Icons.lunch_dining_rounded,
-                isSelected: selectedFoodSubFilter == 0,
-                onTap: () => onSelectSubFilter(0),
+              Expanded(
+                child: _buildSubFilterChip(
+                  label: 'Makanan',
+                  icon: Icons.lunch_dining_rounded,
+                  isSelected: selectedFoodSubFilter == 0,
+                  onTap: () => onSelectSubFilter(0),
+                ),
               ),
-              _buildSubFilterChip(
-                label: 'Minuman',
-                icon: Icons.local_drink_rounded,
-                isSelected: selectedFoodSubFilter == 1,
-                onTap: () => onSelectSubFilter(1),
+              const SizedBox(width: 4),
+              Expanded(
+                child: _buildSubFilterChip(
+                  label: 'Minuman',
+                  icon: Icons.local_drink_rounded,
+                  isSelected: selectedFoodSubFilter == 1,
+                  onTap: () => onSelectSubFilter(1),
+                ),
               ),
-              _buildSubFilterChip(
-                label: 'Cemilan',
-                icon: Icons.bakery_dining_rounded,
-                isSelected: selectedFoodSubFilter == 2,
-                onTap: () => onSelectSubFilter(2),
+              const SizedBox(width: 4),
+              Expanded(
+                child: _buildSubFilterChip(
+                  label: 'Cemilan',
+                  icon: Icons.bakery_dining_rounded,
+                  isSelected: selectedFoodSubFilter == 2,
+                  onTap: () => onSelectSubFilter(2),
+                ),
               ),
-              _buildSubFilterChip(
-                label: 'Restoran',
-                icon: Icons.storefront_rounded,
-                isSelected: selectedFoodSubFilter == 3,
-                onTap: () => onSelectSubFilter(3),
+              const SizedBox(width: 4),
+              Expanded(
+                child: _buildSubFilterChip(
+                  label: 'Restoran',
+                  icon: Icons.storefront_rounded,
+                  isSelected: selectedFoodSubFilter == 3,
+                  onTap: () => onSelectSubFilter(3),
+                ),
               ),
             ],
           ),
@@ -463,24 +472,27 @@ class FavoritFlexFoodSection extends StatelessWidget {
             width: 1,
           ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 12,
-              color: isSelected ? Colors.white : const Color(0xFF6B48FC),
-            ),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: GoogleFonts.poppins(
-                fontSize: 10,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: isSelected ? Colors.white : const Color(0xFF17152B),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 12,
+                color: isSelected ? Colors.white : const Color(0xFF6B48FC),
               ),
-            ),
-          ],
+              const SizedBox(width: 3),
+              Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 10,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? Colors.white : const Color(0xFF17152B),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

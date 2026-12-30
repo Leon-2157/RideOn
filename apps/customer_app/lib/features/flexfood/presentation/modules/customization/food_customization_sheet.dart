@@ -313,7 +313,7 @@ void showFoodCustomizationSheet({
                         ),
                         decoration: InputDecoration(
                           border: InputBorder.none,
-                          hintText: 'Masukan request khusus anda ....',
+                          hintText: 'Masukkan permintaan khusus Anda...',
                           hintStyle: GoogleFonts.roboto(
                             fontSize: 12,
                             color: const Color(0xFFA6A3B3),
@@ -324,7 +324,9 @@ void showFoodCustomizationSheet({
                     const SizedBox(height: 18),
 
                     // Counter & Confirmation Button
-                    Row(
+                    SafeArea(
+                      top: false,
+                      child: Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -446,6 +448,7 @@ void showFoodCustomizationSheet({
                           ),
                         ),
                       ],
+                      ),
                     ),
                   ],
                 ),

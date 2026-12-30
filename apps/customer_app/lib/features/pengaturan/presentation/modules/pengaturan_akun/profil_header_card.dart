@@ -143,7 +143,7 @@ class ProfilHeaderCard extends StatelessWidget {
                 ],
               ),
               child: Text(
-                'Verified',
+                'Terverifikasi',
                 style: GoogleFonts.roboto(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w700,

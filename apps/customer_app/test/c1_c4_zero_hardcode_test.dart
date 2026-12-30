@@ -1245,7 +1245,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final orderBtn = find.text('Pesan Makanan Sekarang Rp 23000');
+      final orderBtn = find.text('Pesan Makanan Sekarang Rp 23.000');
       await tester.ensureVisible(orderBtn);
       await tester.tap(orderBtn);
       await tester.pumpAndSettle();

@@ -172,7 +172,7 @@ class CheckoutPaymentMethodCard extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'Scan barcode pembayaran ke driver/resto',
+                          'Scan QRIS pembayaran resmi RideOn',
                           style: GoogleFonts.poppins(
                             fontSize: 9.5,
                             color: const Color(0xFF8E88A8),

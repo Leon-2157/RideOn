@@ -35,7 +35,7 @@ class GlobalSearchTiles {
         const SizedBox(width: 6),
         Expanded(
           child: Text(
-            'Tujuan & Lokasi (OpenStreetMap)',
+            'Tujuan & Lokasi',
             style: GoogleFonts.poppins(
               fontSize: 13,
               fontWeight: FontWeight.w700,
@@ -204,7 +204,7 @@ class GlobalSearchTiles {
     final dist = place.formattedDistance;
     final sub = place.subtitle.isNotEmpty
         ? (dist != null ? '${place.subtitle} • $dist' : place.subtitle)
-        : (dist ?? 'OpenStreetMap');
+        : (dist ?? 'Lokasi');
     return _buildCardTile(
       leading: Container(
         width: 42,
@@ -221,7 +221,7 @@ class GlobalSearchTiles {
       ),
       title: place.title,
       subtitle: sub,
-      badge: 'Peta OSM',
+      badge: 'Lokasi',
       badgeColor: const Color(0xFF16A34A),
       badgeBg: const Color(0xFFE8F9EE),
       onTap: onTap,

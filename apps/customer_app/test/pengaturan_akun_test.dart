@@ -46,7 +46,7 @@ void main() {
     expect(find.text('Lokasi Anda'), findsOneWidget);
 
     // Terms & Logout
-    expect(find.text('Kebijakan Privasi & syarat'), findsOneWidget);
+    expect(find.text('Kebijakan Privasi & Syarat'), findsOneWidget);
     expect(find.text('KELUAR AKUN'), findsOneWidget);
   });
 
@@ -155,7 +155,7 @@ void main() {
     expect(find.byType(PengaturanAkunScreen), findsOneWidget);
 
     // Test Kebijakan Privasi navigation
-    await tester.tap(find.text('Kebijakan Privasi & syarat'));
+    await tester.tap(find.text('Kebijakan Privasi & Syarat'));
     await tester.pumpAndSettle();
     expect(find.byType(KebijakanPrivasiScreen), findsOneWidget);
     expect(find.text('Syarat & Ketentuan RideOn'), findsOneWidget);

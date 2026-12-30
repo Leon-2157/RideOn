@@ -254,7 +254,7 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                             isDense: true,
                             contentPadding: EdgeInsets.zero,
                             border: InputBorder.none,
-                            hintText: 'Masukan patokan penjemputan anda',
+                            hintText: 'Masukkan patokan penjemputan Anda',
                             hintStyle: GoogleFonts.roboto(
                               fontSize: 11.5,
                               color: AppColors.textMuted,
@@ -418,7 +418,9 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                 const SizedBox(height: 12),
 
                 // SECTION 4: TOMBOL ORDER (Aktif jika Tunai atau QRIS Lunas)
-                Align(
+                SafeArea(
+                  top: false,
+                  child: Align(
                   alignment: Alignment.center,
                   child: SizedBox(
                     width: 260,
@@ -461,6 +463,7 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                       ),
                     ),
                   ),
+                ),
                 ),
               ],
             ),

@@ -292,6 +292,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
         nearLat: _userLatLng?.latitude,
         nearLng: _userLatLng?.longitude,
         limit: 8,
+        maxDistanceKm: 80,
       );
       if (!mounted || gen != _searchGeneration) return;
       setState(() {

@@ -11,7 +11,7 @@ class KebijakanPrivasiScreen extends StatelessWidget {
       backgroundColor: Colors.white,
       body: Column(
         children: [
-          buildSubHeader(context, 'Kebijakan Privasi & syarat'),
+          buildSubHeader(context, 'Kebijakan Privasi & Syarat'),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(16.0),

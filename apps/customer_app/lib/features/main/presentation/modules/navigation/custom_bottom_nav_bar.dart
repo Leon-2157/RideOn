@@ -35,7 +35,7 @@ class CustomBottomNavBar extends StatelessWidget {
       keyName: 'btn_nav_beranda',
     ),
     CustomNavItem(
-      label: 'Favorite',
+      label: 'Favorit',
       iconAsset: 'assets/icons/navbar/ic_nav_favorite.png',
       keyName: 'btn_nav_favorite',
     ),

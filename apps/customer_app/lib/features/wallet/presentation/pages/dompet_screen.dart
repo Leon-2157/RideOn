@@ -97,7 +97,9 @@ class _DompetScreenState extends State<DompetScreen> {
               20,
               16,
               20,
-              MediaQuery.of(ctx).viewInsets.bottom + 24,
+              MediaQuery.of(ctx).viewInsets.bottom +
+                  MediaQuery.of(ctx).viewPadding.bottom +
+                  24,
             ),
             decoration: const BoxDecoration(
               color: Colors.white,
@@ -370,7 +372,9 @@ class _DompetScreenState extends State<DompetScreen> {
               20,
               16,
               20,
-              MediaQuery.of(ctx).viewInsets.bottom + 24,
+              MediaQuery.of(ctx).viewInsets.bottom +
+                  MediaQuery.of(ctx).viewPadding.bottom +
+                  24,
             ),
             decoration: const BoxDecoration(
               color: Colors.white,
@@ -406,8 +410,19 @@ class _DompetScreenState extends State<DompetScreen> {
                       color: const Color(0xFF6B48FC),
                     ),
                   ),
+                  if (_balance < 10000) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Minimal saldo untuk penarikan adalah Rp 10.000.',
+                      style: GoogleFonts.roboto(
+                        fontSize: 11.5,
+                        color: const Color(0xFF6B6680),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: selectedBank,
                     decoration: InputDecoration(
                       labelText: 'Bank / E-Wallet Tujuan',
@@ -468,7 +483,7 @@ class _DompetScreenState extends State<DompetScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
-                      onPressed: submitting
+                      onPressed: (submitting || _balance < 10000)
                           ? null
                           : () async {
                               final amt = int.tryParse(amountCtrl.text.trim()) ?? 0;
@@ -711,7 +726,7 @@ class _DompetScreenState extends State<DompetScreen> {
                   height: 180,
                   width: double.infinity,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Text(
+                  errorBuilder: (_, _, _) => Text(
                     proofUrl,
                     style: GoogleFonts.roboto(
                       fontSize: 11.5,
@@ -847,13 +862,18 @@ class _DompetScreenState extends State<DompetScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              'Saldo Aktif RideOn',
-                              style: GoogleFonts.roboto(
-                                fontSize: 12.5,
-                                color: Colors.white.withValues(alpha: 0.78),
+                            Expanded(
+                              child: Text(
+                                'Saldo Aktif RideOn',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.roboto(
+                                  fontSize: 12.5,
+                                  color: Colors.white.withValues(alpha: 0.78),
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,

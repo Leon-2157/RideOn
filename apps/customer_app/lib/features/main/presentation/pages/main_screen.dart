@@ -193,7 +193,15 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: _currentIndex == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _currentIndex != 0) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          setState(() => _currentIndex = 0);
+        }
+      },
+      child: Scaffold(
       resizeToAvoidBottomInset: false,
       body: IndexedStack(
         index: _currentIndex,
@@ -277,6 +285,7 @@ class _MainScreenState extends State<MainScreen> {
             if (index == 4) _chatRefreshTick++;
           });
         },
+      ),
       ),
     );
   }

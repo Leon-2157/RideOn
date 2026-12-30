@@ -180,18 +180,28 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
       }
       final pos = await OsmNominatimService.requestAndGetUserPosition();
       if (!mounted || pos == null) return;
+      final fallbackAddr =
+          'Koordinat GPS ${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)}';
       setState(() {
         _dropoffLat = pos.latitude;
         _dropoffLng = pos.longitude;
         if (_deliveryAddress.trim().isEmpty ||
             _deliveryAddress.toLowerCase().contains('belum diatur')) {
           _deliveryLabel = 'Lokasi Saat Ini';
-          _deliveryAddress =
-              'GPS (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
+          _deliveryAddress = fallbackAddr;
         }
       });
       if (_currentState == FlexFoodState.checkout || _cartQuantity > 0) {
         unawaited(_refreshLiveEstimate());
+      }
+      final resolvedAddr =
+          await OsmNominatimService().reverseGeocode(pos.latitude, pos.longitude);
+      if (!mounted) return;
+      final cleanResolved = resolvedAddr.trim();
+      if (cleanResolved.isNotEmpty &&
+          !cleanResolved.toLowerCase().startsWith('titik peta') &&
+          _deliveryAddress == fallbackAddr) {
+        setState(() => _deliveryAddress = cleanResolved);
       }
     } catch (_) {}
   }

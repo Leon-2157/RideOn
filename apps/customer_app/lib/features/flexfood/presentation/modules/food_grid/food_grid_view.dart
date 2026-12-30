@@ -187,7 +187,7 @@ class _FoodGridViewState extends State<FoodGridView> {
         'logo': profileLogo,
         'tag': hasStorePromo
             ? 'Promo Diskon'
-            : (s.isOpen ? 'Buka Sekarang' : 'Tutup'),
+            : (s.isOpen ? 'Buka' : 'Tutup'),
         'badge': s.ratingAvg >= 4.8
             ? 'Super Partner'
             : (s.isOpen ? 'Mitra Resmi' : 'Tutup'),
@@ -252,8 +252,9 @@ class _FoodGridViewState extends State<FoodGridView> {
             userPos,
             LatLng(lat, lng),
           );
+          final meters = (km * 1000).round();
           item['distance'] = km < 1.0
-              ? '${(km * 1000).round()} m'
+              ? (meters < 50 ? '< 50 m' : '$meters m')
               : '${km.toStringAsFixed(1)} km';
         }
       }
@@ -266,8 +267,9 @@ class _FoodGridViewState extends State<FoodGridView> {
             userPos,
             LatLng(lat, lng),
           );
+          final meters = (km * 1000).round();
           store['distance'] = km < 1.0
-              ? '${(km * 1000).round()} m'
+              ? (meters < 50 ? '< 50 m' : '$meters m')
               : '${km.toStringAsFixed(1)} km';
           final minEst = (10 + km * 3).round().clamp(10, 45);
           store['duration'] = '$minEst-${minEst + 5} mnt';

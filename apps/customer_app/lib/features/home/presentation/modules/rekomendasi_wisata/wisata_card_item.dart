@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_colors.dart';
@@ -53,57 +52,57 @@ class WisataCardItem extends StatelessWidget {
                   child: SizedBox(
                     width: double.infinity,
                     height: 95,
-                    child: RideOnNetworkImage(
-                      imageUrl: item.imageAsset,
-                      fit: BoxFit.cover,
-                      fallbackIcon: Icons.landscape_rounded,
-                      fallbackIconSize: 32,
-                    ),
+                    child: item.imageAsset.trim().isEmpty
+                        ? Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Color(0xFFEDE8FF), Color(0xFFD9CFFE)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                            ),
+                            child: const Center(
+                              child: Icon(
+                                Icons.landscape_rounded,
+                                size: 36,
+                                color: Color(0xFF6B48FC),
+                              ),
+                            ),
+                          )
+                        : RideOnNetworkImage(
+                            imageUrl: item.imageAsset,
+                            fit: BoxFit.cover,
+                            fallbackIcon: Icons.landscape_rounded,
+                            fallbackIconSize: 32,
+                          ),
                   ),
                 ),
                 if (item.isBestseller)
                   Positioned(
                     top: 8,
                     left: 8,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2.5,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF6B48FC),
+                        borderRadius: BorderRadius.circular(6),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.16),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
                           ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.22),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.70),
-                              width: 0.6,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.10),
-                                blurRadius: 10,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Text(
-                            'Bestseller',
-                            style: GoogleFonts.roboto(
-                              fontSize: 8.5,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                              shadows: [
-                                Shadow(
-                                  color: Colors.black.withValues(alpha: 0.35),
-                                  offset: const Offset(0.5, 0.5),
-                                  blurRadius: 1.0,
-                                ),
-                              ],
-                            ),
-                          ),
+                        ],
+                      ),
+                      child: Text(
+                        'Bestseller',
+                        style: GoogleFonts.roboto(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
                         ),
                       ),
                     ),

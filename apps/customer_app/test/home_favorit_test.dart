@@ -55,7 +55,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Cari Kembali favorit Mu!'), findsOneWidget);
+    expect(find.text('Cari Kembali Favoritmu!'), findsOneWidget);
     expect(find.text('Makanan Favoritmu'), findsOneWidget);
     expect(find.text('Daftar Favorit Tersimpan'), findsOneWidget);
   });
@@ -70,7 +70,7 @@ void main() {
     expect(find.byType(BerandaScreen), findsOneWidget);
 
     // Tap on Favorite tab
-    await tester.tap(find.text('Favorite'));
+    await tester.tap(find.text('Favorit'));
     await tester.pumpAndSettle();
 
     expect(find.byType(FavoritScreen), findsOneWidget);
@@ -162,7 +162,7 @@ void main() {
     );
 
     // Switch to Favorit tab
-    await tester.tap(find.text('Favorite'));
+    await tester.tap(find.text('Favorit'));
     await tester.pumpAndSettle();
     expect(find.byType(FavoritScreen), findsOneWidget);
 

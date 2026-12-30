@@ -699,7 +699,12 @@ class _FlexRideScreenState extends State<FlexRideScreen> with DriverSearchGuard<
   @override
   Widget build(BuildContext context) {
     final bool isMapState = _currentState != FlexRideState.inputLocation;
-    return guardBack(Scaffold(
+    return PopScope(
+      canPop: _currentState == FlexRideState.inputLocation && !isSearching,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBack();
+      },
+      child: Scaffold(
       backgroundColor: Colors.white,
       body: isMapState
           ? Stack(
