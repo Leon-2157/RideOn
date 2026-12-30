@@ -49,7 +49,7 @@ class RegisterUploadDocsScreen extends StatefulWidget {
     this.password,
     this.vehicleType = 'MOTOR',
     this.vehicleBrand = 'Honda Beat',
-    this.vehiclePlate = 'BL 0000 XX',
+    this.vehiclePlate = '',
   });
 
   @override
@@ -86,9 +86,17 @@ class _RegisterUploadDocsScreenState extends State<RegisterUploadDocsScreen> {
     ),
   ];
 
+  late final TextEditingController _plateController =
+      TextEditingController(text: widget.vehiclePlate);
   bool _agreeToTerms = false;
   bool _isSubmitting = false;
   String? _errorMessage;
+
+  @override
+  void dispose() {
+    _plateController.dispose();
+    super.dispose();
+  }
 
   Future<void> _handleUploadDocument(RequiredDocument doc) async {
     final result = await PhotoPickerSheet.show(
@@ -207,7 +215,7 @@ class _RegisterUploadDocsScreenState extends State<RegisterUploadDocsScreen> {
           password: widget.password ?? '',
           vehicleType: widget.vehicleType,
           vehicleBrand: widget.vehicleBrand,
-          vehiclePlate: widget.vehiclePlate,
+          vehiclePlate: _plateController.text.trim().toUpperCase(),
           ktpPhotoUrl: ktpUrl,
           simPhotoUrl: simUrl,
           stnkPhotoUrl: stnkUrl,
@@ -313,6 +321,42 @@ class _RegisterUploadDocsScreenState extends State<RegisterUploadDocsScreen> {
                             (doc) => Padding(
                               padding: const EdgeInsets.only(bottom: 12.0),
                               child: _buildDocumentTile(doc),
+                            ),
+                          ),
+
+                          // Plat Nomor Kendaraan (Opsional; jika kosong dibuat otomatis oleh server)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 12.0),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.55),
+                              ),
+                            ),
+                            child: TextField(
+                              key: const Key('input_driver_vehicle_plate'),
+                              controller: _plateController,
+                              textCapitalization: TextCapitalization.characters,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.dark,
+                              ),
+                              decoration: InputDecoration(
+                                border: InputBorder.none,
+                                icon: Icon(
+                                  Icons.pin_outlined,
+                                  size: 18,
+                                  color: AppColors.dark.withValues(alpha: 0.75),
+                                ),
+                                hintText: 'Plat Nomor Kendaraan (cth: BL 1234 AB)',
+                                hintStyle: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.dark.withValues(alpha: 0.6),
+                                ),
+                              ),
                             ),
                           ),
 

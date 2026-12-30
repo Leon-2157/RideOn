@@ -657,7 +657,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			vBrand = "Honda Beat"
 		}
 		vPlate := strings.TrimSpace(req.VehiclePlate)
-		if vPlate == "" {
+		if vPlate == "" || strings.EqualFold(vPlate, "BL 0000 XX") {
 			vPlate = "BL " + strings.ToUpper(driverID[:4]) + " N"
 		}
 		lat := req.Lat
@@ -673,7 +673,11 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 100000, ?, ?)
 		`, driverID, userID, vType, vBrand, vPlate, req.KTPNumber, req.SIMNumber, req.KTPPhotoURL, req.SIMPhotoURL, req.STNKPhotoURL, lat, lng)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Gagal membuat profil driver: " + err.Error()})
+			msg := "Gagal membuat profil driver: " + err.Error()
+			if strings.Contains(err.Error(), "uk_drivers_vehicle_plate") {
+				msg = "Plat nomor kendaraan sudah terdaftar. Gunakan plat nomor lain."
+			}
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": msg})
 			return
 		}
 		_, err = tx.ExecContext(r.Context(), `
