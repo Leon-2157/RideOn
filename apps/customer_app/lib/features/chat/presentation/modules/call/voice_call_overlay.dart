@@ -78,7 +78,6 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
   bool _isConnected = false;
   int _secondsElapsed = 0;
   Timer? _timer;
-  Timer? _connectTimer;
   bool _isMuted = false;
   bool _isSpeaker = false;
   WebRtcCallService? _rtc;
@@ -131,30 +130,13 @@ class _VoiceCallOverlayState extends State<VoiceCallOverlay> {
       } else {
         _rtc!.startCall(orderId: oid);
       }
-    }
-
-    if (CustomerApiService.enableLocalFallback && oid.isEmpty) {
-      _connectTimer = Timer(const Duration(seconds: 2), () {
-        if (mounted && !_isConnected) {
-          setState(() {
-            _isConnected = true;
-            _secondsElapsed = 0;
-          });
-          _timer ??= Timer.periodic(const Duration(seconds: 1), (timer) {
-            if (mounted) {
-              setState(() {
-                _secondsElapsed++;
-              });
-            }
-          });
-        }
-      });
+    } else {
+      _rtcStatus = 'UNAVAILABLE';
     }
   }
 
   @override
   void dispose() {
-    _connectTimer?.cancel();
     _timer?.cancel();
     if (!_handedOffToMiniBar) {
       _rtc?.endCall();

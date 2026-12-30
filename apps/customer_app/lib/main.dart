@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -55,7 +54,6 @@ void main() async {
       api.restoreSession(),
       api.restoreCatalogCache(),
     ]);
-    unawaited(api.prefetchHomeCatalog());
     if (api.hasSession) {
       CustomerPushService.instance.initAndSync(api: api);
     }

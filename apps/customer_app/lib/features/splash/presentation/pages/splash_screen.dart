@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
+import '../../../../core/services/customer_api_service.dart';
+import '../../../../core/widgets/rideon_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -41,6 +44,24 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || CustomerApiService.enableLocalFallback) return;
+      final api = CustomerApiService();
+      final requested = <String>{};
+      void warmPhotos(Iterable<String> urls) {
+        if (!mounted) return;
+        for (final url in urls.take(3)) {
+          if (requested.add(url)) {
+            unawaited(RideOnNetworkImage.preloadThumbnail(context, url));
+          }
+        }
+      }
+
+      warmPhotos(api.cachedPublicMenus?.map((m) => m.photoUrl) ?? const []);
+      unawaited(api.prefetchHomeCatalog(
+        onMenusReady: (menus) => warmPhotos(menus.map((m) => m.photoUrl)),
+      ));
+    });
 
     _controller = AnimationController(
       vsync: this,

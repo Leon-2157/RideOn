@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/rideon_network_image.dart';
 import 'package:rideon/features/home/presentation/modules/cek_promo/promo_section_view.dart';
 import 'package:rideon/features/home/presentation/modules/pilihan_terlaris/food_section_view.dart';
 import 'package:rideon/features/home/presentation/modules/rekomendasi_wisata/wisata_section_view.dart';
@@ -63,6 +64,37 @@ void main() {
 
     // Even before network completes, cached sections must render immediately with NO spinner!
     expect(api.cachedPublicMenus!.first.name, 'Kopi Susu Gula Aren');
+  });
+
+  testWidgets('Best sellers render before favorites finish loading', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'customer_jwt_token': 'test',
+      'customer_user_id': 'user',
+    });
+    final favorites = Completer<http.Response>();
+    var waiting = false;
+    CustomerApiService().resetForTest(client: MockClient((request) async {
+      if (request.url.path == '/v1/favorites') {
+        waiting = true;
+        return favorites.future;
+      }
+      return http.Response(jsonEncode({
+        'menus': [
+          {'id': 'menu', 'name': 'Bihun Goreng', 'price': 12000},
+        ],
+      }), 200);
+    }));
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(body: PilihanTerlarisSection()),
+    ));
+    await tester.pump();
+    await tester.pump();
+    expect(waiting, isTrue);
+    expect(find.text('Bihun Goreng'), findsOneWidget);
+    final photo = tester.widget<RideOnNetworkImage>(find.byType(RideOnNetworkImage));
+    expect(photo.cacheThumbnail, isTrue);
+    favorites.complete(http.Response('{"favorites":[]}', 200));
+    await tester.pump();
   });
 
   testWidgets('Home sections render cached items immediately on first frame without CircularProgressIndicator', (tester) async {
