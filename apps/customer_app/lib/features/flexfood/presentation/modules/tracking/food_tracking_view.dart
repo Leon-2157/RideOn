@@ -59,6 +59,7 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
   double? _dropoffLng;
   double? _driverLat;
   double? _driverLng;
+  double? _driverHeading;
   String _driverAvatarUrl = '';
   String _driverRating = '4.9';
   String _orderCode = '';
@@ -213,10 +214,14 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
       if (raw is Map && mounted) {
         final lat = (raw['lat'] as num?)?.toDouble();
         final lng = (raw['lng'] as num?)?.toDouble();
+        final heading = (raw['heading'] as num?)?.toDouble();
         if (lat != null && lng != null) {
           setState(() {
             _driverLat = lat;
             _driverLng = lng;
+            if (heading != null && heading.isFinite) {
+              _driverHeading = heading;
+            }
           });
         }
       }
@@ -389,6 +394,7 @@ class _FoodTrackingViewState extends State<FoodTrackingView> {
               dropoffLng: _dropoffLng,
               driverLat: _driverLat,
               driverLng: _driverLng,
+              driverHeading: _driverHeading,
             ),
           ),
           Positioned(

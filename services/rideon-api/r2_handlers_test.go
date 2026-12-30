@@ -310,9 +310,9 @@ func TestOrderCallRingRoutesStoreToDriverAndCustomerToDriver(t *testing.T) {
 	secret := "test-rideon-jwt-secret-32-characters"
 	db, _ := openStubDB(t, []stubQueryRule{
 		{
-			match:   "SELECT o.order_code, o.customer_id, d.user_id, st.user_id",
-			columns: []string{"order_code", "customer_id", "driver_user_id", "store_user_id"},
-			rows:    [][]driver.Value{{"FD-8821", "cust-u-1", "drv-u-1", "store-u-1"}},
+			match:   "SELECT o.order_code, o.customer_id, d.user_id, st.user_id, o.service_type",
+			columns: []string{"order_code", "customer_id", "driver_user_id", "store_user_id", "service_type"},
+			rows:    [][]driver.Value{{"FD-8821", "cust-u-1", "drv-u-1", "store-u-1", "FLEX_FOOD"}},
 		},
 		{
 			match:   "SELECT COALESCE(store_name, '') FROM stores",

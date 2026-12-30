@@ -340,6 +340,8 @@ class _MapDestinationPickerViewState extends State<MapDestinationPickerView> {
                         child: OutlinedButton(
                           onPressed: widget.onCancel,
                           style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            alignment: Alignment.center,
                             foregroundColor: const Color(0xFF17152B),
                             side: const BorderSide(color: Color(0xFFD5D2E3)),
                             minimumSize: const Size(0, 46),
@@ -347,7 +349,10 @@ class _MapDestinationPickerViewState extends State<MapDestinationPickerView> {
                               borderRadius: BorderRadius.circular(14),
                             ),
                           ),
-                          child: const Text('Kembali'),
+                          child: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('Kembali', maxLines: 1, softWrap: false),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 10),

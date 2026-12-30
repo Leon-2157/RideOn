@@ -61,6 +61,7 @@ class _FlexSendScreenState extends State<FlexSendScreen>
   double? _pickupLng;
   double? _driverLat;
   double? _driverLng;
+  double? _driverHeading;
   String _driverName = '';
   String _driverPlate = '';
   String _driverVehicleBrand = '';
@@ -529,10 +530,14 @@ class _FlexSendScreenState extends State<FlexSendScreen>
       if (raw is Map && mounted) {
         final lat = (raw['lat'] as num?)?.toDouble();
         final lng = (raw['lng'] as num?)?.toDouble();
+        final heading = (raw['heading'] as num?)?.toDouble();
         if (lat != null && lng != null) {
           setState(() {
             _driverLat = lat;
             _driverLng = lng;
+            if (heading != null && heading.isFinite) {
+              _driverHeading = heading;
+            }
           });
         }
       }
@@ -738,6 +743,7 @@ class _FlexSendScreenState extends State<FlexSendScreen>
       dropoffLng: _dropoffLng != 0 ? _dropoffLng : null,
       driverLat: _driverLat,
       driverLng: _driverLng,
+      driverHeading: _driverHeading,
       onAddLocation: _openPlacePicker,
       onDeleteLocation: (index) {
         setState(() => _locations.removeAt(index));

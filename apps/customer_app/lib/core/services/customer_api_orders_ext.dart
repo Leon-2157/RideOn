@@ -215,6 +215,52 @@ extension CustomerApiOrdersExt on CustomerApiService {
     return QrisPaymentResult.fromJson(data);
   }
 
+  Future<Map<String, dynamic>> getCustomerWallet() async {
+    await getToken();
+    final uid = _userId ?? '';
+    if (uid.isEmpty) {
+      return {'balance': 0, 'transactions': const []};
+    }
+    return _requestJson('GET', '/v1/wallets/CUSTOMER/$uid');
+  }
+
+  Future<QrisPaymentResult> generateCustomerTopUpQris({
+    required int baseAmount,
+  }) async {
+    await getToken();
+    final body = <String, dynamic>{
+      'purpose': 'CUSTOMER_TOPUP',
+      'base_amount': baseAmount,
+      'amount': baseAmount,
+    };
+    if (_userId != null && _userId!.isNotEmpty) body['user_id'] = _userId;
+    final data = await _requestJson('POST', '/pay/qris/generate', body: body);
+    return QrisPaymentResult.fromJson(data);
+  }
+
+  Future<Map<String, dynamic>> requestCustomerWithdrawal({
+    required int amount,
+    required String bankName,
+    required String accountNumber,
+    required String accountHolder,
+  }) async {
+    await getToken();
+    final uid = _userId ?? '';
+    return _requestJson(
+      'POST',
+      '/v1/withdrawals',
+      body: {
+        'owner_type': 'CUSTOMER',
+        'owner_id': uid,
+        'requester_user_id': uid,
+        'amount': amount,
+        'bank_name': bankName,
+        'bank_account_number': accountNumber,
+        'bank_account_holder': accountHolder,
+      },
+    );
+  }
+
   Future<String> aiChat({
     required String sessionId,
     required String message,

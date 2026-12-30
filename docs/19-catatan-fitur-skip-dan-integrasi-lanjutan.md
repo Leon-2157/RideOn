@@ -103,6 +103,45 @@ Sesuai kesepakatan, langkah deploy dan build APK rilis **dihilangkan dari Tahap 
 
 ---
 
+---
+
+## 5. [RENCANA PENGEMBANGAN] Peningkatan Pergerakan Driver Realtime di Map (`customer_app` & `driver_app`)
+
+Saat ini sinkronisasi posisi GPS dasar (`Geolocator.getPositionStream` → Firebase RTDB `driver_locations/$driverId` → `customer_app`) dan polyline rute berbasis **OSRM** (`router.project-osrm.org`) sudah berjalan. Berikut 4 peningkatan yang dijadwalkan pada tahap pengembangan berikutnya:
+
+1. **Animasi interpolasi halus (*smooth gliding*) di map**:
+   - Pada [simulated_map_view.dart](file:///d:/RideOn/apps/customer_app/lib/features/flexride/presentation/modules/map/simulated_map_view.dart) (`customer_app`) dan [driver_live_map.dart](file:///d:/RideOn/apps/driver_app/lib/widgets/driver_live_map.dart) (`driver_app`), marker driver saat ini langsung berpindah (*snap*) ke koordinat `lat/lng` terbaru.
+   - Tambahkan `AnimationController` / `Tween` interpolasi koordinat agar pergerakan ikon driver terlihat mulus di antara pembaruan GPS.
+2. **Rotasi arah kendaraan (*heading/bearing*)**:
+   - `driver_app` sudah mengirim nilai `heading` ke RTDB `driver_locations/$driverId`, namun `customer_app` belum membaca `raw['heading']` dan belum memutar ikon motor/mobil mengikuti arah jalan.
+3. **Recalculate rute & ETA dinamis di `customer_app`**:
+   - `driver_app` (`DriverLiveMap`) sudah meminta rute OSRM dengan waypoint `driver → pickup → dropoff` dan otomatis *re-fetch* saat posisi driver berubah.
+   - `customer_app` (`SimulatedMapView`) saat ini masih hanya meminta rute `pickup → dropoff`; perlu ditingkatkan agar juga mengikuti posisi driver terkini ke titik jemput/tujuan beserta ETA dinamis.
+4. **Background location tracking penuh di Android (`driver_app`)**:
+   - [location_service.dart](file:///d:/RideOn/apps/driver_app/lib/services/location_service.dart) masih memakai stream GPS foreground standar.
+   - Tambahkan *Android Foreground Service notification* agar pengiriman lokasi ke RTDB tetap aktif saat driver berpindah ke aplikasi navigasi eksternal (Google Maps) atau saat layar mati.
+
+---
+
+## 6. [RENCANA PENGEMBANGAN] Auto-Cancel Pencarian Kurir & Auto-Refund ke Wallet `CUSTOMER` (Opsi B)
+
+Saat ini di `services/rideon-api/handlers_orders.go`, order `SEARCHING_DRIVER` hilang dari radar driver setelah 15 menit (`offer_expires_at >= NOW() - 15 MINUTE`), namun status order tetap `SEARCHING_DRIVER` (*stuck*) dan belum ada *auto-refund* untuk pesanan `QRIS (PAID)`. Fondasi database **`wallets` (`owner_type = 'CUSTOMER'`)** dan **`orders.payment_status = 'REFUNDED'`** sudah tersedia.
+
+1. **Background worker auto-timeout di `services/rideon-api`**:
+   - Ticker periodik (tiap 30–60 detik) memantau order `SEARCHING_DRIVER`:
+     - Menit ke-3: perluas radius & *re-broadcast* ke seluruh driver online.
+     - Menit ke-5–7: notifikasi ke toko & customer (opsi **Cari Ulang**, **Ambil Sendiri**, atau **Batalkan**).
+     - Batas akhir (5/10 menit sesuai konfigurasi): ubah status ke `CANCELLED` (`cancel_reason: "Tidak ada kurir yang tersedia"`) dan push update ke RTDB `live_orders/$orderId`.
+2. **Auto-refund atomic & idempotent ke Wallet `CUSTOMER`**:
+   - Jika order yang dibatalkan memiliki `payment_status = 'PAID'`, kreditkan `total_customer_pay` ke `wallets` (`owner_type = 'CUSTOMER'`), catat `wallet_transactions` bertipe **`REFUND_ORDER`**, dan ubah `orders.payment_status = 'REFUNDED'` dalam satu transaksi SQL.
+   - Kirim notifikasi push ke customer bahwa dana telah dikembalikan ke Saldo Refund.
+3. **Kontrol manual di `apps/page_toko` (`Detail Pesanan`)**:
+   - Tambahkan timer pencarian kurir saat status `SEARCHING_DRIVER` serta tombol **Cari Ulang** dan **Batalkan (Kurir Tidak Ada)**.
+4. **Tampilan Wallet / Dompet Utama di `apps/customer_app` (Tab Tengah Navbar)**:
+   - Lokasi utama: **tab tengah `Dompet`** pada bottom navigation 5-tab simetris (`Beranda` | `Favorite` | **`Dompet`** | `Aktivitas` | `Chat`).
+   - Fitur di halaman `Dompet`: kartu **Saldo RideOn**, tombol **Top Up QRIS** (`CUSTOMER_TOPUP`), tombol **Tarik Saldo** (`POST /v1/withdrawals` `owner_type: CUSTOMER`), daftar **Riwayat Transaksi & Refund** (`REFUND_ORDER`, `TOPUP_QRIS`, `WITHDRAWAL`), serta banner info pembayaran 1-klik pakai saldo.
+   - Lokasi pendukung: **banner "Dana Dikembalikan ke Saldo Dompet"** pada detail order batal (`RangkumanAktivitasScreen`).
+
 > [!NOTE]
 > Lihat dokumen **[docs/20_revisi.md](file:///home/leon/Documents/Project/RideOn/docs/20_revisi.md)** untuk arsitektur direktori `uploads/`, katalog 8 toko & 15 menu, serta kredensial akun seed `page_toko` yang telah disepakati pada revisi final Tahap C5.
 

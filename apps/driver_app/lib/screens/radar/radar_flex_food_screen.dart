@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import '../../services/location_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
@@ -38,6 +40,7 @@ class RadarFlexFoodScreen extends StatefulWidget {
   final String plateNumber;
   final String? orderId;
   final OrderModel? liveOrder;
+  final ValueNotifier<Position?>? driverPosition;
   final bool initialIsOnline;
   final FlexFoodOrderState initialOrderState;
   final bool enableRadarAnimation;
@@ -50,6 +53,7 @@ class RadarFlexFoodScreen extends StatefulWidget {
     this.plateNumber = 'BK 4892 ABC',
     this.orderId,
     this.liveOrder,
+    this.driverPosition,
     this.initialIsOnline = true,
     this.initialOrderState = FlexFoodOrderState.searching,
     this.enableRadarAnimation = true,
@@ -123,20 +127,37 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     return 'Total Jarak Tempuh: -';
   }
 
-  String get _pinCode {
+  String _pickupPin = '';
+  bool _refreshing = false;
+  final _location = LocationService();
+  Position? _position;
+
+  String get _oid => (widget.orderId ?? widget.liveOrder?.id ?? '').trim();
+
+  String get _mapTarget {
     final live = widget.liveOrder;
-    final seed = (live?.orderCode.isNotEmpty == true)
-        ? live!.orderCode
-        : (widget.orderId ?? live?.id ?? '');
-    final clean =
-        seed.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
-    if (clean.isEmpty) return '-';
-    int h = 0;
-    for (final code in clean.codeUnits) {
-      h = (h * 31 + code) & 0x7fffffff;
+    final delivery = _orderState == FlexFoodOrderState.delivering;
+    final lat = delivery ? live?.dropoffLat : live?.pickupLat;
+    final lng = delivery ? live?.dropoffLng : live?.pickupLng;
+    if (lat != null && lng != null && (lat != 0 || lng != 0)) {
+      return '$lat,$lng';
     }
-    final pin = (1000 + (h % 9000)).toString();
-    return pin.split('').join(' ');
+    if (delivery) return live?.deliveryAddress ?? _customerAddress;
+    return live != null && live.pickupAddress.isNotEmpty
+        ? live.pickupAddress
+        : _storeName;
+  }
+
+  void _syncLocation() {
+    if (mounted) setState(() => _position = widget.driverPosition?.value);
+  }
+
+  Future<void> _trackFromActivity() async {
+    final allowed = await _location.checkAndRequestPermission();
+    if (!mounted || !allowed) return;
+    _location.startLocationUpdates(onLocationChanged: (p) {
+      if (mounted) setState(() => _position = p);
+    });
   }
 
   String get _orderId {
@@ -151,6 +172,14 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     super.initState();
     _isOnline = widget.initialIsOnline;
     _orderState = widget.initialOrderState;
+    _pickupPin = widget.liveOrder?.pickupPin ?? '';
+    _position = widget.driverPosition?.value;
+    widget.driverPosition?.addListener(_syncLocation);
+    if (widget.driverPosition == null &&
+        _oid.isNotEmpty &&
+        DriverApiService().hasSession) {
+      unawaited(_trackFromActivity());
+    }
 
     _pulseController = AnimationController(
       vsync: this,
@@ -196,7 +225,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
   }
 
   void _startIncomingCallWatcher() {
-    final oid = (widget.orderId ?? widget.liveOrder?.id ?? '').trim();
+    final oid = _oid;
     if (oid.isEmpty || Firebase.apps.isEmpty) return;
     _incomingCallWatcher?.stopListeningIncomingCalls();
     _incomingCallWatcher = WebRtcCallService();
@@ -242,7 +271,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
   }
 
   void _startOrderStatusSync() {
-    final oid = (widget.orderId ?? widget.liveOrder?.id ?? '').trim();
+    final oid = _oid;
     if (oid.isEmpty || !DriverApiService().hasSession) return;
 
     void handleRemoteStatus(String rawStatus) {
@@ -258,10 +287,35 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Pesanan dibatalkan oleh pelanggan.')),
         );
-        Navigator.of(context).maybePop();
+        setState(() => _orderState = FlexFoodOrderState.searching);
+        if (Navigator.of(context).canPop()) Navigator.of(context).pop();
       }
     }
 
+    Future<void> refresh() async {
+      if (!mounted || _refreshing || _orderState == FlexFoodOrderState.completed) {
+        return;
+      }
+      _refreshing = true;
+      try {
+        final latest = await DriverApiService().getOrder(oid);
+        if (!mounted || latest.id != oid) return;
+        if (_orderState == FlexFoodOrderState.pickupPin) {
+          if (latest.foodPickedUp) {
+            setState(() => _orderState = FlexFoodOrderState.delivering);
+          } else if (latest.pickupPin != _pickupPin) {
+            setState(() => _pickupPin = latest.pickupPin);
+          }
+        }
+        handleRemoteStatus(latest.status);
+      } catch (_) {
+        // Keep the current destination until the API confirms pickup.
+      } finally {
+        _refreshing = false;
+      }
+    }
+
+    unawaited(refresh());
     if (Firebase.apps.isNotEmpty) {
       try {
         _orderRtdbSub?.cancel();
@@ -271,28 +325,27 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
             .listen((event) {
           final raw = event.snapshot.value;
           if (raw is Map && raw['status'] != null) {
-            handleRemoteStatus(raw['status'].toString());
+            if (raw['status'] == 'IN_TRANSIT') {
+              unawaited(refresh());
+            } else {
+              handleRemoteStatus(raw['status'].toString());
+            }
           }
         }, onError: (_) {});
       } catch (_) {}
     }
 
     _orderStatusPollTimer?.cancel();
-    _orderStatusPollTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
-      if (!mounted || _orderState == FlexFoodOrderState.completed) {
-        _orderStatusPollTimer?.cancel();
-        return;
-      }
-      try {
-        final latest = await DriverApiService().getOrder(oid);
-        handleRemoteStatus(latest.status);
-      } catch (_) {}
-    });
+    _orderStatusPollTimer = Timer.periodic(
+      const Duration(seconds: 5), (_) => unawaited(refresh()),
+    );
   }
 
   @override
   void dispose() {
     DriverApiService().profileRevision.removeListener(_onProfileUpdated);
+    widget.driverPosition?.removeListener(_syncLocation);
+    _location.stopLocationUpdates();
     _pulseController.dispose();
     _countdownTimer?.cancel();
     _orderStatusPollTimer?.cancel();
@@ -345,19 +398,6 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     _countdownTimer?.cancel();
     setState(() {
       _orderState = FlexFoodOrderState.searching;
-    });
-  }
-
-  void _verifyPinAndPickup() {
-    if (widget.orderId != null && DriverApiService().hasSession) {
-      unawaited(
-        DriverApiService()
-            .updateOrderStatus(widget.orderId!, 'IN_TRANSIT')
-            .then((_) {}, onError: (_) {}),
-      );
-    }
-    setState(() {
-      _orderState = FlexFoodOrderState.delivering;
     });
   }
 
@@ -512,36 +552,42 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
 
   /// 1. Tampilan Background Peta Realtime (OpenStreetMap)
   Widget _buildMapBackground() {
+    final delivery = _orderState == FlexFoodOrderState.delivering;
+    final pickup = _orderState == FlexFoodOrderState.pickupPin ||
+        _orderState == FlexFoodOrderState.incoming;
     return Stack(
       fit: StackFit.expand,
       children: [
         DriverLiveMap(
-          pickupLat: widget.liveOrder?.pickupLat,
-          pickupLng: widget.liveOrder?.pickupLng,
-          dropoffLat: widget.liveOrder?.dropoffLat,
-          dropoffLng: widget.liveOrder?.dropoffLng,
-          showRoute: _orderState != FlexFoodOrderState.searching,
+          key: ValueKey(delivery),
+          driverLat: _position?.latitude,
+          driverLng: _position?.longitude,
+          pickupLat: pickup ? widget.liveOrder?.pickupLat : null,
+          pickupLng: pickup ? widget.liveOrder?.pickupLng : null,
+          dropoffLat: delivery ? widget.liveOrder?.dropoffLat : null,
+          dropoffLng: delivery ? widget.liveOrder?.dropoffLng : null,
+          showRoute: pickup || delivery,
         ),
 
-        // Pin Titik Pengemudi (Pusat Radar)
-        Center(
-          child: Container(
-            width: 16,
-            height: 16,
-            decoration: BoxDecoration(
-              color: const Color(0xFF00FF66),
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 3),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF00FF66).withValues(alpha: 0.6),
-                  blurRadius: 10,
-                  spreadRadius: 3,
-                ),
-              ],
+        if (_orderState == FlexFoodOrderState.searching)
+          Center(
+            child: Container(
+              width: 16,
+              height: 16,
+              decoration: BoxDecoration(
+                color: const Color(0xFF00FF66),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 3),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF00FF66).withValues(alpha: 0.6),
+                    blurRadius: 10,
+                    spreadRadius: 3,
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
 
         // POI Marker 1: Resto
         if (_orderState == FlexFoodOrderState.searching)
@@ -816,7 +862,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
           ),
           Switch(
             value: _isOnline,
-            onChanged: _toggleOnlineStatus,
+            onChanged: _isHandlingOrder ? null : _toggleOnlineStatus,
             activeThumbColor: Colors.white,
             activeTrackColor: AppColors.onlineGreen,
             inactiveThumbColor: Colors.white,
@@ -866,7 +912,12 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
       case FlexFoodOrderState.incoming:
         return _buildIncomingFoodOrderModal();
       case FlexFoodOrderState.pickupPin:
-        return _buildStorePinModal();
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.58,
+          ),
+          child: SingleChildScrollView(child: _buildStorePinModal()),
+        );
       case FlexFoodOrderState.delivering:
         return _buildDeliveringCard();
       case FlexFoodOrderState.completed:
@@ -1114,7 +1165,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
                     ),
                     _buildKlikMapsButton(
                       key: const Key('btn_maps_resto'),
-                      onTap: () => _openMaps(_storeName),
+                      onTap: () => _openMaps(_mapTarget),
                     ),
                   ],
                 ),
@@ -1140,10 +1191,6 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
                           fontSize: 12,
                         ),
                       ),
-                    ),
-                    _buildKlikMapsButton(
-                      key: const Key('btn_maps_destination'),
-                      onTap: () => _openMaps(_customerAddress),
                     ),
                   ],
                 ),
@@ -1334,22 +1381,23 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
           ),
           const SizedBox(height: 12),
 
-          // Spinner Indikator Loading
-          SizedBox(
-            width: 32,
-            height: 32,
-            child: widget.enableRadarAnimation
-                ? const CircularProgressIndicator(
-                    strokeWidth: 3,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  )
-                : const Icon(
-                    Icons.check_circle_outline,
-                    color: Colors.white,
-                    size: 28,
-                  ),
+          Row(
+            children: [
+              const Icon(Icons.storefront_rounded, color: Colors.white),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('Menuju $_storeName',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+              _buildKlikMapsButton(
+                key: const Key('btn_maps_resto'),
+                onTap: () => _openMaps(_mapTarget),
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
           // Card 1: TUNJUKKAN / SEBUTKAN PIN KE KASIR TOKO & Digit 4 0 9 2
           Container(
@@ -1373,7 +1421,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  _pinCode,
+                  _pickupPin.isEmpty ? '—' : _pickupPin,
                   style: const TextStyle(
                     color: Color(0xFF17152B),
                     fontSize: 34,
@@ -1450,28 +1498,11 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
           ),
           const SizedBox(height: 14),
 
-          // Tombol Konfirmasi Kasir
-          InkWell(
-            onTap: _verifyPinAndPickup,
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              width: double.infinity,
-              height: 50,
-              decoration: BoxDecoration(
-                color: const Color(0xFF17152B),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Center(
-                child: Text(
-                  'Kasir Sudah Verifikasi PIN & Makanan Diterima',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-            ),
+          Text(
+            _pickupPin.isEmpty
+                ? 'Menunggu PIN dari server…'
+                : 'Menunggu verifikasi PIN oleh kasir',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
           ),
         ],
       ),
@@ -1536,7 +1567,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
                 ),
                 _buildKlikMapsButton(
                   key: const Key('btn_maps_delivering'),
-                  onTap: () => _openMaps(_customerAddress),
+                  onTap: () => _openMaps(_mapTarget),
                 ),
               ],
             ),

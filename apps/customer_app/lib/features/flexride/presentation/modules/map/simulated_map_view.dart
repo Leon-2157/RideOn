@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -15,10 +16,12 @@ class SimulatedMapView extends StatefulWidget {
   final double? dropoffLng;
   final double? driverLat;
   final double? driverLng;
+  final double? driverHeading;
   final List<latlong.LatLng>? routePoints;
   final bool useLiveOsm;
   final String? driverLabel;
   final void Function(double lat, double lng)? onMapMoved;
+  final void Function(double distanceKm, int durationMin)? onRouteInfo;
   final int cameraMoveTick;
 
   const SimulatedMapView({
@@ -32,10 +35,12 @@ class SimulatedMapView extends StatefulWidget {
     this.dropoffLng,
     this.driverLat,
     this.driverLng,
+    this.driverHeading,
     this.routePoints,
     this.useLiveOsm = false,
     this.driverLabel,
     this.onMapMoved,
+    this.onRouteInfo,
     this.cameraMoveTick = 0,
   });
 
@@ -43,50 +48,138 @@ class SimulatedMapView extends StatefulWidget {
   State<SimulatedMapView> createState() => _SimulatedMapViewState();
 }
 
-class _SimulatedMapViewState extends State<SimulatedMapView> {
+class _SimulatedMapViewState extends State<SimulatedMapView>
+    with SingleTickerProviderStateMixin {
   final MapController _mapController = MapController();
   List<latlong.LatLng> _autoRoutePoints = const [];
   String _lastRouteKey = '';
+  double? _routeDistanceKm;
+  int? _routeDurationMin;
+  bool _hasInitialRouteFit = false;
+
+  late final AnimationController _driverAnimController;
+  latlong.LatLng? _animFromDriver;
+  latlong.LatLng? _animToDriver;
+  double _animFromHeading = 0.0;
+  double _animToHeading = 0.0;
 
   bool _hasValidCoord(double? lat, double? lng) =>
       lat != null && lng != null && (lat != 0 || lng != 0);
 
+  double _normalizeHeading(double deg) {
+    final m = deg % 360.0;
+    return m < 0 ? m + 360.0 : m;
+  }
+
+  double _shortestAngleDelta(double fromDeg, double toDeg) {
+    double diff = (toDeg - fromDeg) % 360.0;
+    if (diff > 180.0) diff -= 360.0;
+    if (diff < -180.0) diff += 360.0;
+    return diff;
+  }
+
+  latlong.LatLng? _interpolatedDriverPoint() {
+    if (_animToDriver == null) return null;
+    if (_animFromDriver == null) return _animToDriver;
+    final t = Curves.easeInOut.transform(_driverAnimController.value);
+    final lat = _animFromDriver!.latitude +
+        (_animToDriver!.latitude - _animFromDriver!.latitude) * t;
+    final lng = _animFromDriver!.longitude +
+        (_animToDriver!.longitude - _animFromDriver!.longitude) * t;
+    return latlong.LatLng(lat, lng);
+  }
+
+  double _interpolatedHeading() {
+    final t = Curves.easeInOut.transform(_driverAnimController.value);
+    final delta = _shortestAngleDelta(_animFromHeading, _animToHeading);
+    return _animFromHeading + delta * t;
+  }
+
+  void _syncDriverAnimation({bool animate = true}) {
+    if (!_hasValidCoord(widget.driverLat, widget.driverLng)) return;
+    final target = latlong.LatLng(widget.driverLat!, widget.driverLng!);
+    final targetHeading = widget.driverHeading != null &&
+            widget.driverHeading!.isFinite &&
+            widget.driverHeading! >= 0
+        ? _normalizeHeading(widget.driverHeading!)
+        : _animToHeading;
+
+    if (!animate || _animToDriver == null) {
+      _animFromDriver = target;
+      _animToDriver = target;
+      _animFromHeading = targetHeading;
+      _animToHeading = targetHeading;
+      _driverAnimController.value = 1.0;
+      return;
+    }
+
+    _animFromDriver = _interpolatedDriverPoint() ?? _animToDriver;
+    _animToDriver = target;
+    _animFromHeading = _interpolatedHeading();
+    _animToHeading = targetHeading;
+    _driverAnimController.forward(from: 0.0);
+  }
+
   @override
   void initState() {
     super.initState();
+    _driverAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 650),
+    );
+    _syncDriverAnimation(animate: false);
     _maybeFetchOsrmRoute();
+  }
+
+  @override
+  void dispose() {
+    _driverAnimController.dispose();
+    super.dispose();
   }
 
   Future<void> _maybeFetchOsrmRoute() async {
     if (!widget.useLiveOsm || !widget.showRoute) return;
-    if (widget.routePoints != null && widget.routePoints!.isNotEmpty) return;
-    if (!_hasValidCoord(widget.pickupLat, widget.pickupLng) ||
-        !_hasValidCoord(widget.dropoffLat, widget.dropoffLng)) {
-      return;
-    }
+    final hasDriver =
+        widget.showDriver && _hasValidCoord(widget.driverLat, widget.driverLng);
+    final hasPickup = _hasValidCoord(widget.pickupLat, widget.pickupLng);
+    final hasDropoff = _hasValidCoord(widget.dropoffLat, widget.dropoffLng);
 
-    final pLat = widget.pickupLat!;
-    final pLng = widget.pickupLng!;
-    final dLat = widget.dropoffLat!;
-    final dLng = widget.dropoffLng!;
-    final key =
-        '${pLat.toStringAsFixed(5)},${pLng.toStringAsFixed(5)};${dLat.toStringAsFixed(5)},${dLng.toStringAsFixed(5)}';
+    final waypoints = <latlong.LatLng>[];
+    if (hasDriver && hasPickup && !widget.isArrived) {
+      waypoints.add(latlong.LatLng(widget.driverLat!, widget.driverLng!));
+      waypoints.add(latlong.LatLng(widget.pickupLat!, widget.pickupLng!));
+      if (hasDropoff) {
+        waypoints.add(latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!));
+      }
+    } else if (hasDriver && widget.isArrived && hasDropoff) {
+      waypoints.add(latlong.LatLng(widget.driverLat!, widget.driverLng!));
+      waypoints.add(latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!));
+    } else if (hasPickup && hasDropoff) {
+      if (widget.routePoints != null && widget.routePoints!.isNotEmpty) return;
+      waypoints.add(latlong.LatLng(widget.pickupLat!, widget.pickupLng!));
+      waypoints.add(latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!));
+    }
+    if (waypoints.length < 2) return;
+
+    final key = waypoints
+        .map((p) =>
+            '${p.longitude.toStringAsFixed(4)},${p.latitude.toStringAsFixed(4)}')
+        .join(';');
     if (key == _lastRouteKey) return;
     _lastRouteKey = key;
 
     try {
       final uri = Uri.parse(
-        'https://router.project-osrm.org/route/v1/driving/$pLng,$pLat;$dLng,$dLat?overview=full&geometries=geojson',
+        'https://router.project-osrm.org/route/v1/driving/$key?overview=full&geometries=geojson',
       );
       final res = await http.get(uri).timeout(const Duration(seconds: 6));
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body) as Map<String, dynamic>;
         final routes = decoded['routes'] as List? ?? [];
         if (routes.isNotEmpty) {
+          final firstRoute = routes.first as Map;
           final coords =
-              ((routes.first as Map)['geometry'] as Map)['coordinates']
-                      as List? ??
-                  [];
+              (firstRoute['geometry'] as Map)['coordinates'] as List? ?? [];
           final pts = coords
               .whereType<List>()
               .where((c) => c.length >= 2)
@@ -97,9 +190,25 @@ class _SimulatedMapViewState extends State<SimulatedMapView> {
                 ),
               )
               .toList();
+          final distM = (firstRoute['distance'] as num?)?.toDouble();
+          final durS = (firstRoute['duration'] as num?)?.toDouble();
           if (pts.length >= 2 && mounted && key == _lastRouteKey) {
-            setState(() => _autoRoutePoints = pts);
-            _fitRouteBounds(pts);
+            setState(() {
+              _autoRoutePoints = pts;
+              if (distM != null && distM > 0) {
+                _routeDistanceKm = distM / 1000.0;
+              }
+              if (durS != null && durS > 0) {
+                _routeDurationMin = (durS / 60.0).ceil();
+              }
+            });
+            if (_routeDistanceKm != null && _routeDurationMin != null) {
+              widget.onRouteInfo?.call(_routeDistanceKm!, _routeDurationMin!);
+            }
+            if (!_hasInitialRouteFit) {
+              _hasInitialRouteFit = true;
+              _fitRouteBounds(pts);
+            }
           }
         }
       }
@@ -127,16 +236,25 @@ class _SimulatedMapViewState extends State<SimulatedMapView> {
     super.didUpdateWidget(oldWidget);
     if (!widget.useLiveOsm) return;
 
+    final driverChanged = widget.driverLat != oldWidget.driverLat ||
+        widget.driverLng != oldWidget.driverLng ||
+        widget.driverHeading != oldWidget.driverHeading;
     final pickupChanged = widget.pickupLat != oldWidget.pickupLat ||
         widget.pickupLng != oldWidget.pickupLng;
     final dropoffChanged = widget.dropoffLat != oldWidget.dropoffLat ||
         widget.dropoffLng != oldWidget.dropoffLng;
-    final routeFlagChanged = widget.showRoute != oldWidget.showRoute;
+    final routeFlagChanged = widget.showRoute != oldWidget.showRoute ||
+        widget.isArrived != oldWidget.isArrived;
     final tickChanged = widget.cameraMoveTick != oldWidget.cameraMoveTick;
 
-    if (pickupChanged || dropoffChanged || routeFlagChanged) {
+    if (driverChanged) {
+      _syncDriverAnimation(animate: true);
+    }
+
+    if (pickupChanged || dropoffChanged || routeFlagChanged || driverChanged) {
       if (pickupChanged || dropoffChanged) {
         _autoRoutePoints = const [];
+        _hasInitialRouteFit = false;
       }
       _maybeFetchOsrmRoute();
     }
@@ -187,97 +305,166 @@ class _SimulatedMapViewState extends State<SimulatedMapView> {
       final dropoff = hasDropoff
           ? latlong.LatLng(widget.dropoffLat!, widget.dropoffLng!)
           : null;
-      final driver = hasDriver
+      final staticDriver = hasDriver
           ? latlong.LatLng(widget.driverLat!, widget.driverLng!)
           : (widget.isArrived && pickup != null ? pickup : null);
-      final polyline =
-          (widget.routePoints != null && widget.routePoints!.isNotEmpty)
+      final polyline = _autoRoutePoints.length >= 2
+          ? _autoRoutePoints
+          : ((widget.routePoints != null && widget.routePoints!.isNotEmpty)
               ? widget.routePoints!
-              : (_autoRoutePoints.length >= 2
-                  ? _autoRoutePoints
-                  : (pickup != null && dropoff != null
-                      ? [pickup, dropoff]
-                      : const <latlong.LatLng>[]));
+              : (pickup != null && dropoff != null
+                  ? [pickup, dropoff]
+                  : const <latlong.LatLng>[]));
 
-      return FlutterMap(
-        mapController: _mapController,
-        options: MapOptions(
-          initialCenter: center,
-          initialZoom: hasPickup || hasDropoff ? 14.5 : 5.0,
-          onPositionChanged: (camera, hasGesture) {
-            if (hasGesture) {
-              widget.onMapMoved
-                  ?.call(camera.center.latitude, camera.center.longitude);
-            }
-          },
-        ),
+      return Stack(
         children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'app.rideons.customer',
-          ),
-          if (widget.showRoute && polyline.length >= 2)
-            PolylineLayer(
-              polylines: [
-                Polyline(
-                  points: polyline,
-                  strokeWidth: 7.5,
-                  color: Colors.white.withValues(alpha: 0.92),
-                  strokeCap: StrokeCap.round,
-                  strokeJoin: StrokeJoin.round,
-                ),
-                Polyline(
-                  points: polyline,
-                  strokeWidth: 4.5,
-                  color: const Color(0xFF6B48FC),
-                  strokeCap: StrokeCap.round,
-                  strokeJoin: StrokeJoin.round,
-                ),
-              ],
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: center,
+              initialZoom: hasPickup || hasDropoff ? 14.5 : 5.0,
+              onPositionChanged: (camera, hasGesture) {
+                if (hasGesture) {
+                  widget.onMapMoved
+                      ?.call(camera.center.latitude, camera.center.longitude);
+                }
+              },
             ),
-          MarkerLayer(
-            markers: [
-              if (pickup != null)
-                Marker(
-                  point: pickup,
-                  width: 36,
-                  height: 36,
-                  child: const Icon(
-                    Icons.location_on_rounded,
-                    color: Color(0xFF27AE60),
-                    size: 32,
-                  ),
-                ),
-              if (dropoff != null)
-                Marker(
-                  point: dropoff,
-                  width: 36,
-                  height: 36,
-                  child: const Icon(
-                    Icons.location_pin,
-                    color: Color(0xFFEB5757),
-                    size: 32,
-                  ),
-                ),
-              if (widget.showDriver && driver != null)
-                Marker(
-                  point: driver,
-                  width: 36,
-                  height: 36,
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF17152B),
-                      shape: BoxShape.circle,
+            children: [
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'app.rideons.customer',
+              ),
+              if (widget.showRoute && polyline.length >= 2)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: polyline,
+                      strokeWidth: 7.5,
+                      color: Colors.white.withValues(alpha: 0.92),
+                      strokeCap: StrokeCap.round,
+                      strokeJoin: StrokeJoin.round,
                     ),
-                    child: const Icon(
-                      Icons.two_wheeler_rounded,
-                      color: Colors.white,
-                      size: 20,
+                    Polyline(
+                      points: polyline,
+                      strokeWidth: 4.5,
+                      color: const Color(0xFF6B48FC),
+                      strokeCap: StrokeCap.round,
+                      strokeJoin: StrokeJoin.round,
                     ),
-                  ),
+                  ],
                 ),
+              AnimatedBuilder(
+                animation: _driverAnimController,
+                builder: (context, _) {
+                  final animatedDriver =
+                      _interpolatedDriverPoint() ?? staticDriver;
+                  final headingDeg = _interpolatedHeading();
+                  return MarkerLayer(
+                    markers: [
+                      if (pickup != null)
+                        Marker(
+                          point: pickup,
+                          width: 36,
+                          height: 36,
+                          child: const Icon(
+                            Icons.location_on_rounded,
+                            color: Color(0xFF27AE60),
+                            size: 32,
+                          ),
+                        ),
+                      if (dropoff != null)
+                        Marker(
+                          point: dropoff,
+                          width: 36,
+                          height: 36,
+                          child: const Icon(
+                            Icons.location_pin,
+                            color: Color(0xFFEB5757),
+                            size: 32,
+                          ),
+                        ),
+                      if (widget.showDriver && animatedDriver != null)
+                        Marker(
+                          point: animatedDriver,
+                          width: 40,
+                          height: 40,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF17152B),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 2.2,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Colors.black26,
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Transform.rotate(
+                              angle: headingDeg * math.pi / 180.0,
+                              child: Icon(
+                                widget.driverHeading != null
+                                    ? Icons.navigation_rounded
+                                    : Icons.two_wheeler_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
             ],
           ),
+          if (widget.showDriver &&
+              hasDriver &&
+              _routeDistanceKm != null &&
+              _routeDurationMin != null)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 64,
+              left: 16,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.94),
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black12,
+                      blurRadius: 6,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.route_rounded,
+                      size: 14,
+                      color: Color(0xFF6B48FC),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '${_routeDistanceKm! < 1 ? '${(_routeDistanceKm! * 1000).round()} m' : '${_routeDistanceKm!.toStringAsFixed(1)} km'} • ~$_routeDurationMin mnt',
+                      style: GoogleFonts.roboto(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF17152B),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       );
     }

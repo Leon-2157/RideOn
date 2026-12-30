@@ -735,12 +735,23 @@ class TokoApiService {
     _decodeOrThrow(res);
   }
 
-  Future<void> updateOrderStatus(String orderId, String status) async {
+  Future<void> updateOrderStatus(
+    String orderId,
+    String status, {
+    String? pickupPin,
+    String? cancelReason,
+  }) async {
+    final body = <String, dynamic>{
+      'status': status,
+      if (pickupPin != null && pickupPin.isNotEmpty) 'pickup_pin': pickupPin,
+      if (cancelReason != null && cancelReason.isNotEmpty)
+        'cancel_reason': cancelReason,
+    };
     final res = await _requestWithFallback(
       (base, headers) => _client.post(
         Uri.parse('$base/v1/orders/$orderId/status'),
         headers: headers,
-        body: jsonEncode({'status': status}),
+        body: jsonEncode(body),
       ),
     );
     _decodeOrThrow(res);
@@ -801,6 +812,36 @@ class TokoApiService {
       (base, headers) => _client.get(Uri.parse('$base/v1/wallets/STORE/$storeId'), headers: headers),
     );
     return StoreWalletModel.fromJson(_decodeOrThrow(res));
+  }
+
+  Future<QrisTopUpResult> generateTopUpQris({
+    required int baseAmount,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty) ? userId : (_userId ?? '');
+    final res = await _requestWithFallback(
+      (base, headers) => _client.post(
+        Uri.parse('$base/pay/qris/generate'),
+        headers: headers,
+        body: jsonEncode({
+          'purpose': 'STORE_TOPUP',
+          'user_id': uid,
+          'base_amount': baseAmount,
+          'amount': baseAmount,
+        }),
+      ),
+    );
+    return QrisTopUpResult.fromJson(_decodeOrThrow(res));
+  }
+
+  Future<QrisTopUpResult> getQrisStatus(String referenceId) async {
+    final res = await _requestWithFallback(
+      (base, headers) => _client.get(
+        Uri.parse('$base/pay/qris/$referenceId/status'),
+        headers: headers,
+      ),
+    );
+    return QrisTopUpResult.fromJson(_decodeOrThrow(res));
   }
 
   Future<Map<String, dynamic>> requestWithdrawal({

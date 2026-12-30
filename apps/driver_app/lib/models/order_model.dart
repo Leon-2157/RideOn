@@ -73,6 +73,7 @@ class OrderItem {
 class OrderModel {
   final String id;
   final String orderCode;
+  final String pickupPin;
   final String serviceType;
   final String status;
   final String paymentMethod;
@@ -104,6 +105,7 @@ class OrderModel {
   const OrderModel({
     required this.id,
     this.orderCode = '',
+    this.pickupPin = '',
     required this.serviceType,
     required this.status,
     this.paymentMethod = 'CASH',
@@ -154,6 +156,7 @@ class OrderModel {
     return OrderModel(
       id: (j['id'] ?? '').toString(),
       orderCode: (j['order_code'] ?? '').toString(),
+      pickupPin: (j['pickup_pin'] ?? '').toString(),
       serviceType: (j['service_type'] ?? '').toString(),
       status: (j['status'] ?? '').toString(),
       paymentMethod: (j['payment_method'] ?? 'CASH').toString(),
@@ -230,6 +233,10 @@ class OrderModel {
         'items': items.map((e) => e.toJson()).toList(),
         'pickup_stops': pickupStops.map((e) => e.toJson()).toList(),
       };
+
+  bool get foodPickedUp => const {
+    'IN_TRANSIT', 'ON_THE_WAY', 'PICKED_UP', 'DELIVERED',
+  }.contains(status.toUpperCase());
 
   bool get isFlexFood =>
       serviceType == 'FLEX_FOOD' || serviceType == 'FLEXFOOD';

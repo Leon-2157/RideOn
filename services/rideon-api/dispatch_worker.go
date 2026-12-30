@@ -710,6 +710,7 @@ func (s *Server) handleRebroadcastOrder(w http.ResponseWriter, r *http.Request, 
 		"id":                     orderID,
 		"status":                 "SEARCHING_DRIVER",
 		"eligible_driver_ids":    eligible,
+		"eligible_drivers":       len(eligible),
 		"eligible_drivers_count": len(eligible),
 		"re_broadcast_count":     seq,
 	})

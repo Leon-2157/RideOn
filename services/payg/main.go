@@ -155,8 +155,8 @@ func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 			purpose = "DRIVER_TOPUP"
 		}
 	}
-	if purpose != "ORDER_PAYMENT" && purpose != "DRIVER_TOPUP" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "purpose must be ORDER_PAYMENT or DRIVER_TOPUP"})
+	if purpose != "ORDER_PAYMENT" && purpose != "DRIVER_TOPUP" && purpose != "STORE_TOPUP" && purpose != "CUSTOMER_TOPUP" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "purpose must be ORDER_PAYMENT, DRIVER_TOPUP, STORE_TOPUP, or CUSTOMER_TOPUP"})
 		return
 	}
 	if strings.TrimSpace(req.UserID) == "" {
@@ -508,8 +508,17 @@ func (s *Server) confirmQRISByRef(w http.ResponseWriter, r *http.Request, refID,
 		return
 	}
 	var walletBalanceAfter *int64
-	if purpose == "DRIVER_TOPUP" {
-		walletID, balanceBefore, wErr := resolveOrCreateDriverWallet(r, tx, userID)
+	if purpose == "DRIVER_TOPUP" || purpose == "STORE_TOPUP" || purpose == "CUSTOMER_TOPUP" {
+		var walletID string
+		var balanceBefore int64
+		var wErr error
+		if purpose == "STORE_TOPUP" {
+			walletID, balanceBefore, wErr = resolveOrCreateStoreWallet(r, tx, userID)
+		} else if purpose == "CUSTOMER_TOPUP" {
+			walletID, balanceBefore, wErr = resolveOrCreateCustomerWallet(r, tx, userID)
+		} else {
+			walletID, balanceBefore, wErr = resolveOrCreateDriverWallet(r, tx, userID)
+		}
 		if wErr != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": wErr.Error()})
 			return
@@ -520,6 +529,11 @@ func (s *Server) confirmQRISByRef(w http.ResponseWriter, r *http.Request, refID,
 			return
 		}
 		desc := fmt.Sprintf("Top-Up Saldo Deposit QRIS (%s)", referenceID)
+		if purpose == "STORE_TOPUP" {
+			desc = fmt.Sprintf("Top-Up Saldo Toko QRIS (%s)", referenceID)
+		} else if purpose == "CUSTOMER_TOPUP" {
+			desc = fmt.Sprintf("Top-Up Saldo Dompet RideOn QRIS (%s)", referenceID)
+		}
 		if _, err := tx.ExecContext(r.Context(), `
 			INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description)
 			VALUES (?, ?, 'TOPUP_QRIS', ?, ?, ?, 'QRIS_TRANSACTION', ?, ?)
@@ -676,10 +690,19 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 
 	var walletBalanceAfter *int64
 
-	if purpose == "DRIVER_TOPUP" {
-		walletID, balanceBefore, wErr := resolveOrCreateDriverWallet(r, tx, userID)
+	if purpose == "DRIVER_TOPUP" || purpose == "STORE_TOPUP" || purpose == "CUSTOMER_TOPUP" {
+		var walletID string
+		var balanceBefore int64
+		var wErr error
+		if purpose == "STORE_TOPUP" {
+			walletID, balanceBefore, wErr = resolveOrCreateStoreWallet(r, tx, userID)
+		} else if purpose == "CUSTOMER_TOPUP" {
+			walletID, balanceBefore, wErr = resolveOrCreateCustomerWallet(r, tx, userID)
+		} else {
+			walletID, balanceBefore, wErr = resolveOrCreateDriverWallet(r, tx, userID)
+		}
 		if wErr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to resolve driver wallet: " + wErr.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to resolve wallet: " + wErr.Error()})
 			return
 		}
 		after := balanceBefore + amount
@@ -693,6 +716,11 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 
 		wtxID := newUUIDv4()
 		desc := fmt.Sprintf("Top-Up Saldo Deposit QRIS (%s)", referenceID)
+		if purpose == "STORE_TOPUP" {
+			desc = fmt.Sprintf("Top-Up Saldo Toko QRIS (%s)", referenceID)
+		} else if purpose == "CUSTOMER_TOPUP" {
+			desc = fmt.Sprintf("Top-Up Saldo Dompet RideOn QRIS (%s)", referenceID)
+		}
 		_, err = tx.ExecContext(r.Context(), `
 			INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description)
 			VALUES (?, ?, 'TOPUP_QRIS', ?, ?, ?, 'QRIS_TRANSACTION', ?, ?)
@@ -869,6 +897,70 @@ func resolveOrCreateDriverWallet(r *http.Request, tx *sql.Tx, userOrDriverID str
 	_, err = tx.ExecContext(r.Context(), `
 		INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'DRIVER', ?, 0)
 	`, walletID, ownerID)
+	if err != nil {
+		return "", 0, err
+	}
+	return walletID, 0, nil
+}
+
+func resolveOrCreateStoreWallet(r *http.Request, tx *sql.Tx, userOrStoreID string) (string, int64, error) {
+	var walletID string
+	var balance int64
+	err := tx.QueryRowContext(r.Context(), `
+		SELECT id, balance FROM wallets WHERE owner_type = 'STORE' AND owner_id = ? FOR UPDATE
+	`, userOrStoreID).Scan(&walletID, &balance)
+	if err == nil {
+		return walletID, balance, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", 0, err
+	}
+
+	var storeID string
+	sErr := tx.QueryRowContext(r.Context(), `
+		SELECT id FROM stores WHERE user_id = ? LIMIT 1
+	`, userOrStoreID).Scan(&storeID)
+	ownerID := userOrStoreID
+	if sErr == nil && storeID != "" {
+		ownerID = storeID
+		err = tx.QueryRowContext(r.Context(), `
+			SELECT id, balance FROM wallets WHERE owner_type = 'STORE' AND owner_id = ? FOR UPDATE
+		`, ownerID).Scan(&walletID, &balance)
+		if err == nil {
+			return walletID, balance, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", 0, err
+		}
+	}
+
+	walletID = newUUIDv4()
+	_, err = tx.ExecContext(r.Context(), `
+		INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'STORE', ?, 0)
+	`, walletID, ownerID)
+	if err != nil {
+		return "", 0, err
+	}
+	return walletID, 0, nil
+}
+
+func resolveOrCreateCustomerWallet(r *http.Request, tx *sql.Tx, userID string) (string, int64, error) {
+	var walletID string
+	var balance int64
+	err := tx.QueryRowContext(r.Context(), `
+		SELECT id, balance FROM wallets WHERE owner_type = 'CUSTOMER' AND owner_id = ? FOR UPDATE
+	`, userID).Scan(&walletID, &balance)
+	if err == nil {
+		return walletID, balance, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", 0, err
+	}
+
+	walletID = newUUIDv4()
+	_, err = tx.ExecContext(r.Context(), `
+		INSERT INTO wallets (id, owner_type, owner_id, balance) VALUES (?, 'CUSTOMER', ?, 0)
+	`, walletID, userID)
 	if err != nil {
 		return "", 0, err
 	}

@@ -3,7 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1163,7 +1166,11 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
 			return
 		}
-		s.handleGetOrderDetail(w, r, orderID)
+		pin := ""
+		if claims.UserID == participants.DriverUserID && strings.EqualFold(claims.Role, "DRIVER") && participants.ServiceType == "FLEX_FOOD" {
+			pin = s.foodPickupPIN(orderID, participants.DriverUserID)
+		}
+		s.handleGetOrderDetail(w, r, orderID, pin)
 		return
 	}
 	if len(parts) == 2 {
@@ -1413,7 +1420,7 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusNotFound, map[string]any{"error": "Endpoint not found"})
 }
 
-func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, orderID string) {
+func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, orderID, pickupPIN string) {
 	var (
 		id, code, sType, cID, cName, cPhone, dID, dName, dPhone, dAvatar, dPlate, dBrand string
 		stID, stName, vType, st, pMethod, pStat                                          string
@@ -1471,8 +1478,13 @@ func (s *Server) handleGetOrderDetail(w http.ResponseWriter, r *http.Request, or
 		lastBroadcastStr = lastBroadcast.Time.Format(time.RFC3339)
 	}
 
+	if st != "DRIVER_ASSIGNED" && st != "DRIVER_AT_PICKUP" {
+		pickupPIN = ""
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"order": map[string]any{
+			"pickup_pin":                 pickupPIN,
 			"id":                         id,
 			"order_code":                 code,
 			"service_type":               sType,
@@ -1580,12 +1592,13 @@ func (s *Server) handleStoreRejectOrder(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":             orderID,
-		"status":         "CANCELLED",
-		"payment_status": res.PaymentStatus,
-		"refunded":       res.Refunded,
-		"refund_amount":  res.RefundAmount,
-		"cancel_reason":  body.Reason,
+		"id":              orderID,
+		"status":          "CANCELLED",
+		"payment_status":  res.PaymentStatus,
+		"refunded":        res.Refunded,
+		"refund_amount":   res.RefundAmount,
+		"refunded_amount": res.RefundAmount,
+		"cancel_reason":   body.Reason,
 	})
 }
 
@@ -1774,8 +1787,16 @@ func normalizeOrderStatusTransition(raw string) string {
 	}
 }
 
+// The cashier receives the PIN from the assigned driver, never from the store API.
+func (s *Server) foodPickupPIN(orderID, driverUserID string) string {
+	mac := hmac.New(sha256.New, []byte(s.jwtSecret))
+	fmt.Fprintf(mac, "flexfood-pickup:v1:%s:%s", orderID, driverUserID)
+	return fmt.Sprintf("%04d", 1000+binary.BigEndian.Uint32(mac.Sum(nil))%9000)
+}
+
 func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request, orderID string, claims *auth.Claims, participants *orderParticipants) {
 	var body struct {
+		PickupPIN    string `json:"pickup_pin"`
 		Status       string `json:"status"`
 		CancelReason string `json:"cancel_reason"`
 	}
@@ -1790,7 +1811,9 @@ func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request,
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid order status transition"})
 		return
 	}
-	allowed := strings.EqualFold(claims.Role, "ADMIN")
+	food := participants.ServiceType == "FLEX_FOOD"
+	cashier := claims.UserID == participants.StoreUserID && strings.EqualFold(claims.Role, "STORE")
+	allowed := strings.EqualFold(claims.Role, "ADMIN") || (food && cashier && st == "IN_TRANSIT")
 	if !allowed && claims.UserID == participants.CustomerUserID && st == "CANCELLED" {
 		allowed = true
 	}
@@ -1823,45 +1846,84 @@ func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request,
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"id":             res.OrderID,
-			"status":         "CANCELLED",
-			"payment_status": res.PaymentStatus,
-			"refunded":       res.Refunded,
-			"refund_amount":  res.RefundAmount,
-			"cancel_reason":  reason,
+			"id":              res.OrderID,
+			"status":          "CANCELLED",
+			"payment_status":  res.PaymentStatus,
+			"refunded":        res.Refunded,
+			"refund_amount":   res.RefundAmount,
+			"refunded_amount": res.RefundAmount,
+			"cancel_reason":   reason,
 		})
 		return
 	}
 	if st == "SEARCHING_DRIVER" {
-		_, err := s.db.ExecContext(r.Context(), `
+		query := `
 			UPDATE orders
 			SET status = 'SEARCHING_DRIVER',
 			    searching_started_at = COALESCE(searching_started_at, NOW()),
 			    cancel_reason = COALESCE(NULLIF(?, ''), cancel_reason)
 			WHERE id = ? AND driver_id IS NULL
-		`, body.CancelReason, orderID)
+		`
+		if food {
+			query += ` AND status IN ('CREATED','WAITING_STORE_CONFIRM','STORE_PREPARING','SEARCHING_DRIVER')`
+		}
+		res, err := s.db.ExecContext(r.Context(), query, body.CancelReason, orderID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
+		}
+		if food {
+			if aff, aErr := res.RowsAffected(); aErr != nil || aff != 1 {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": "Status pesanan berubah. Muat ulang pesanan."})
+				return
+			}
 		}
 		eligible, seq, _ := s.broadcastOrderToDrivers(r.Context(), orderID, true, true)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"id":                     orderID,
 			"status":                 st,
+			"eligible_drivers":       len(eligible),
 			"eligible_drivers_count": len(eligible),
 			"re_broadcast_count":     seq,
 		})
 		return
 	}
-	_, err := s.db.ExecContext(r.Context(), `
-		UPDATE orders SET status = ?, cancel_reason = COALESCE(NULLIF(?, ''), cancel_reason) WHERE id = ?
-	`, st, body.CancelReason, orderID)
+	query := "UPDATE orders SET status = ?, cancel_reason = COALESCE(NULLIF(?, ''), cancel_reason) WHERE id = ?"
+	args := []any{st, body.CancelReason, orderID}
+	if food && st == "IN_TRANSIT" {
+		if !cashier || participants.DriverUserID == "" {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Hanya kasir toko yang dapat memverifikasi pengambilan"})
+			return
+		}
+		if !hmac.Equal([]byte(body.PickupPIN), []byte(s.foodPickupPIN(orderID, participants.DriverUserID))) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "PIN pengambilan salah"})
+			return
+		}
+		query += " AND driver_id IN (SELECT id FROM drivers WHERE user_id = ?) AND status IN ('DRIVER_ASSIGNED','DRIVER_AT_PICKUP')"
+		args = append(args, participants.DriverUserID)
+	} else if food && st == "DELIVERED" {
+		query += " AND status = 'IN_TRANSIT'"
+	} else if food && st == "STORE_PREPARING" {
+		query += " AND driver_id IS NULL AND status IN ('CREATED','WAITING_STORE_CONFIRM','STORE_PREPARING','SEARCHING_DRIVER')"
+	} else if food && (st == "DRIVER_ASSIGNED" || st == "DRIVER_AT_PICKUP") {
+		query += " AND status IN ('DRIVER_ASSIGNED','DRIVER_AT_PICKUP')"
+	}
+	result, err := s.db.ExecContext(r.Context(), query, args...)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
+	if food {
+		if rows, err := result.RowsAffected(); err != nil || rows != 1 {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "Status pesanan berubah. Muat ulang pesanan."})
+			return
+		}
+	}
 	s.pingOrderRTDBAsync(orderID, st, "", "", "", 0, nil)
-	writeJSON(w, http.StatusOK, map[string]any{"id": orderID, "status": st})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":     orderID,
+		"status": st,
+	})
 }
 
 func (s *Server) handleFlexSendReceipt(w http.ResponseWriter, r *http.Request, orderID string) {
@@ -1955,6 +2017,10 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 	if status == "COMPLETED" {
 		_ = tx.Commit()
 		writeJSON(w, http.StatusOK, map[string]any{"id": orderID, "status": "COMPLETED", "idempotent": true})
+		return
+	}
+	if serviceType == "FLEX_FOOD" && status != "IN_TRANSIT" && status != "DELIVERED" {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Pengambilan makanan belum diverifikasi kasir"})
 		return
 	}
 	if status == "CANCELLED" || status == "CREATED" {
@@ -2242,6 +2308,24 @@ func (s *Server) handleInternalQRISPaid(w http.ResponseWriter, r *http.Request) 
 
 	purpose := strings.ToUpper(strings.TrimSpace(body.Purpose))
 	orderID := strings.TrimSpace(body.OrderID)
+	if purpose == "CUSTOMER_TOPUP" {
+		s.processCustomerTopupPaid(r.Context(), strings.TrimSpace(body.UserID), strings.TrimSpace(body.ReferenceID), body.Amount, body.WalletBalanceAfter)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"purpose":      "CUSTOMER_TOPUP",
+			"reference_id": strings.TrimSpace(body.ReferenceID),
+		})
+		return
+	}
+	if purpose == "STORE_TOPUP" {
+		s.processStoreTopupPaid(r.Context(), strings.TrimSpace(body.UserID), strings.TrimSpace(body.ReferenceID), body.Amount, body.WalletBalanceAfter)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"purpose":      "STORE_TOPUP",
+			"reference_id": strings.TrimSpace(body.ReferenceID),
+		})
+		return
+	}
 	if purpose == "DRIVER_TOPUP" || (orderID == "" && strings.TrimSpace(body.UserID) != "") {
 		s.processDriverTopupPaid(r.Context(), strings.TrimSpace(body.UserID), strings.TrimSpace(body.ReferenceID), body.Amount, body.WalletBalanceAfter)
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -2269,6 +2353,68 @@ func (s *Server) handleInternalQRISPaid(w http.ResponseWriter, r *http.Request) 
 		"status":         nextStatus,
 		"payment_status": "PAID",
 	})
+}
+
+func (s *Server) processCustomerTopupPaid(ctx context.Context, userID, referenceID string, amount int64, walletBalanceAfter *int64) {
+	if userID == "" {
+		return
+	}
+	var currentBal int64
+	_ = s.db.QueryRowContext(ctx, `
+		SELECT COALESCE(balance, 0) FROM wallets WHERE owner_type = 'CUSTOMER' AND owner_id = ? LIMIT 1
+	`, userID).Scan(&currentBal)
+	finalBal := currentBal
+	if walletBalanceAfter != nil {
+		finalBal = *walletBalanceAfter
+	}
+	bodyMsg := fmt.Sprintf("Top-up Saldo Dompet RideOn sebesar Rp %d berhasil masuk. Saldo Anda kini Rp %d.", amount, finalBal)
+	if amount <= 0 {
+		bodyMsg = "Top-up Saldo Dompet RideOn Anda telah terkonfirmasi lunas."
+	}
+	s.notifyUserAsync(
+		userID,
+		"Top-Up Saldo RideOn Berhasil",
+		bodyMsg,
+		"Top-Up Saldo Dompet RideOn Berhasil",
+		fmt.Sprintf("<p>%s</p><p>Referensi: <strong>%s</strong></p>", bodyMsg, referenceID),
+	)
+}
+
+func (s *Server) processStoreTopupPaid(ctx context.Context, userOrStoreID, referenceID string, amount int64, walletBalanceAfter *int64) {
+	if userOrStoreID == "" {
+		return
+	}
+	var storeUserID string
+	var currentBal int64
+	err := s.db.QueryRowContext(ctx, `
+		SELECT st.user_id, COALESCE(w.balance, 0)
+		FROM stores st
+		LEFT JOIN wallets w ON w.owner_type = 'STORE' AND w.owner_id = st.id
+		WHERE st.user_id = ? OR st.id = ?
+		LIMIT 1
+	`, userOrStoreID, userOrStoreID).Scan(&storeUserID, &currentBal)
+
+	targetUserID := userOrStoreID
+	if err == nil && storeUserID != "" {
+		targetUserID = storeUserID
+	}
+
+	finalBal := currentBal
+	if walletBalanceAfter != nil {
+		finalBal = *walletBalanceAfter
+	}
+
+	bodyMsg := fmt.Sprintf("Top-up saldo toko QRIS sebesar Rp %d berhasil masuk. Saldo aktif toko Anda kini Rp %d.", amount, finalBal)
+	if amount <= 0 {
+		bodyMsg = "Top-up saldo toko QRIS Anda telah terkonfirmasi lunas."
+	}
+	s.notifyUserAsync(
+		targetUserID,
+		"Top-Up Saldo Toko QRIS Berhasil",
+		bodyMsg,
+		"Top-Up Saldo Toko RideOn Berhasil",
+		fmt.Sprintf("<p>%s</p><p>Referensi: <strong>%s</strong></p>", bodyMsg, referenceID),
+	)
 }
 
 func (s *Server) processDriverTopupPaid(ctx context.Context, userOrDriverID, referenceID string, amount int64, walletBalanceAfter *int64) {
@@ -2553,6 +2699,7 @@ func (s *Server) notifyDriversOfferAsync(ctx context.Context, driverIDs []string
 }
 
 type orderParticipants struct {
+	ServiceType    string
 	OrderCode      string
 	CustomerUserID string
 	DriverUserID   string
@@ -2562,18 +2709,18 @@ type orderParticipants struct {
 
 func (s *Server) resolveOrderParticipants(ctx context.Context, orderID string) (*orderParticipants, int, error) {
 	var (
-		code, custID string
-		drvUID       sql.NullString
-		strUID       sql.NullString
+		code, custID, serviceType string
+		drvUID                    sql.NullString
+		strUID                    sql.NullString
 	)
 	err := s.db.QueryRowContext(ctx, `
-		SELECT o.order_code, o.customer_id, d.user_id, st.user_id
+		SELECT o.order_code, o.customer_id, d.user_id, st.user_id, o.service_type
 		FROM orders o
 		LEFT JOIN drivers d ON d.id = o.driver_id
 		LEFT JOIN stores st ON st.id = o.store_id
 		WHERE o.id = ?
 		LIMIT 1
-	`, orderID).Scan(&code, &custID, &drvUID, &strUID)
+	`, orderID).Scan(&code, &custID, &drvUID, &strUID, &serviceType)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, http.StatusNotFound, errors.New("Order not found")
 	}
@@ -2609,6 +2756,7 @@ func (s *Server) resolveOrderParticipants(ctx context.Context, orderID string) (
 		rows.Close()
 	}
 	return &orderParticipants{
+		ServiceType:    serviceType,
 		OrderCode:      code,
 		CustomerUserID: custID,
 		DriverUserID:   drvUID.String,

@@ -3,7 +3,10 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"rideon-api/internal/auth"
 )
 
 func TestNormalizeOrderStatusTransition(t *testing.T) {
@@ -62,3 +65,27 @@ func TestSendTwoWaySupportEmailUnconfiguredReturnsError(t *testing.T) {
 	}
 }
 
+func TestFoodPickupRequiresCashierAndPIN(t *testing.T) {
+	s := &Server{jwtSecret: "test"}
+	p := &orderParticipants{ServiceType: "FLEX_FOOD", DriverUserID: "driver", StoreUserID: "store"}
+	pin := s.foodPickupPIN("order", "driver")
+	if len(pin) != 4 || pin != s.foodPickupPIN("order", "driver") {
+		t.Fatal("invalid driver PIN")
+	}
+	for _, tc := range []struct {
+		role, user, pin string
+		want            int
+	}{
+		{"DRIVER", "driver", pin, 403},
+		{"STORE", "other", pin, 403},
+		{"STORE", "store", "", 400},
+		{"STORE", "store", "0000", 400},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/v1/orders/order/status", strings.NewReader(`{"status":"IN_TRANSIT","pickup_pin":"`+tc.pin+`"}`))
+		rec := httptest.NewRecorder()
+		s.handleUpdateOrderStatus(rec, req, "order", &auth.Claims{Role: tc.role, UserID: tc.user}, p)
+		if rec.Code != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.user, rec.Code, tc.want)
+		}
+	}
+}

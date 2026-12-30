@@ -98,3 +98,37 @@ class StoreWalletModel {
   }
 }
 
+class QrisTopUpResult {
+  final String referenceId;
+  final String qrisPayload;
+  final String qrSvg;
+  final int baseAmount;
+  final int uniqueCode;
+  final int payableAmount;
+  final String status;
+
+  const QrisTopUpResult({
+    required this.referenceId,
+    required this.qrisPayload,
+    required this.qrSvg,
+    required this.baseAmount,
+    required this.uniqueCode,
+    required this.payableAmount,
+    required this.status,
+  });
+
+  factory QrisTopUpResult.fromJson(Map<String, dynamic> j) => QrisTopUpResult(
+        referenceId: (j['reference_id'] ?? '').toString(),
+        qrisPayload: (j['qris_payload'] ?? '').toString(),
+        qrSvg: (j['qr_svg'] ?? '').toString(),
+        baseAmount: (j['base_amount'] as num?)?.toInt() ??
+            (j['amount'] as num?)?.toInt() ??
+            0,
+        uniqueCode: (j['unique_code'] as num?)?.toInt() ?? 0,
+        payableAmount: (j['payable_amount'] as num?)?.toInt() ??
+            (j['amount'] as num?)?.toInt() ??
+            0,
+        status: (j['status'] ?? 'PENDING').toString(),
+      );
+}
+

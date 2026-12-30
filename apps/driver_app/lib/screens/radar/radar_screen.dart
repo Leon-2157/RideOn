@@ -142,7 +142,8 @@ class _RadarScreenState extends State<RadarScreen>
 
   late final DriverService _driverService;
   late final LocationService _locationService;
-  Position? _currentPosition;
+  final _driverPosition = ValueNotifier<Position?>(null);
+  Position? get _currentPosition => _driverPosition.value;
 
   // Polling fallback when Firebase is unavailable (every 10 s)
   Timer? _pollTimer;
@@ -575,7 +576,10 @@ class _RadarScreenState extends State<RadarScreen>
               plateNumber: _effectivePlateNumber,
               orderId: active.id,
               liveOrder: active,
-              initialOrderState: FlexFoodOrderState.pickupPin,
+              driverPosition: _driverPosition,
+              initialOrderState: active.foodPickedUp
+                  ? FlexFoodOrderState.delivering
+                  : FlexFoodOrderState.pickupPin,
               onOpenMaps: widget.onOpenMaps,
             ),
           ),
@@ -709,6 +713,7 @@ class _RadarScreenState extends State<RadarScreen>
   void dispose() {
     DriverApiService().profileRevision.removeListener(_onProfileUpdated);
     _stopIncomingCallWatcher();
+    _driverPosition.dispose();
     _pulseController.dispose();
     _countdownTimer?.cancel();
     _autoOrderTimer?.cancel();
@@ -852,7 +857,7 @@ class _RadarScreenState extends State<RadarScreen>
       onLocationChanged: (Position position) {
         if (!mounted) return;
         setState(() {
-          _currentPosition = position;
+          _driverPosition.value = position;
         });
         _driverService.updateDriverLocation(
           driverId: _effectiveDriverId,
@@ -1040,6 +1045,7 @@ class _RadarScreenState extends State<RadarScreen>
             plateNumber: _effectivePlateNumber,
             orderId: active?.id,
             liveOrder: active,
+            driverPosition: _driverPosition,
             initialOrderState: FlexFoodOrderState.pickupPin,
             onOpenMaps: widget.onOpenMaps,
           ),
@@ -1519,13 +1525,16 @@ class _RadarScreenState extends State<RadarScreen>
   /// 1. Tampilan Background Peta Realtime (OpenStreetMap)
   Widget _buildMapBackground() {
     final live = _activeLiveOrder ?? _liveIncomingOrder;
+    final food = live?.isFlexFood ?? false;
+    final delivering = food && live!.foodPickedUp;
     return DriverLiveMap(
       driverLat: _currentPosition?.latitude,
       driverLng: _currentPosition?.longitude,
-      pickupLat: live?.pickupLat,
-      pickupLng: live?.pickupLng,
-      dropoffLat: live?.dropoffLat,
-      dropoffLng: live?.dropoffLng,
+      driverHeading: _currentPosition?.heading,
+      pickupLat: delivering ? null : live?.pickupLat,
+      pickupLng: delivering ? null : live?.pickupLng,
+      dropoffLat: food && !delivering ? null : live?.dropoffLat,
+      dropoffLng: food && !delivering ? null : live?.dropoffLng,
       showRoute: _orderState != RadarOrderState.searching,
     );
   }
@@ -3192,9 +3201,14 @@ class _RadarScreenState extends State<RadarScreen>
                 ? live.pickupAddress
                 : 'Resto Mitra RideOn'))
         : 'Resto Mitra RideOn';
-    final String storeMapsQuery = live != null
-        ? (live.pickupAddress.isNotEmpty ? live.pickupAddress : storeTitle)
-        : '';
+    final String storeMapsQuery;
+    if (live != null && (live.pickupLat != 0 || live.pickupLng != 0)) {
+      storeMapsQuery = '${live.pickupLat},${live.pickupLng}';
+    } else {
+      storeMapsQuery = live != null && live.pickupAddress.isNotEmpty
+          ? live.pickupAddress
+          : storeTitle;
+    }
 
     final String deliveryBase = live != null
         ? (live.deliveryAddress.isNotEmpty
@@ -3207,7 +3221,6 @@ class _RadarScreenState extends State<RadarScreen>
             !deliveryBase.toLowerCase().contains(customerName.toLowerCase()))
         ? '$deliveryBase ($customerName)'
         : deliveryBase;
-    final String deliveryMapsQuery = deliveryBase;
 
     final String distanceText = live != null && live.distanceKm > 0
         ? 'Total Jarak Tempuh: ${live.distanceKm.toStringAsFixed(1)} km Estimasi: ${(live.distanceKm * 2.5).ceil().clamp(3, 90)} menit'
@@ -3414,10 +3427,6 @@ class _RadarScreenState extends State<RadarScreen>
                             fontSize: 12,
                           ),
                         ),
-                      ),
-                      _buildMapsBadge(
-                        key: const Key('btn_maps_food_dest'),
-                        onTap: () => _openMaps(deliveryMapsQuery),
                       ),
                     ],
                   ),

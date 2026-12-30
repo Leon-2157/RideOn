@@ -200,7 +200,7 @@ func (s *Server) handleWithdrawals(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ownerType := strings.ToUpper(strings.TrimSpace(req.OwnerType))
-	if ownerType != "STORE" {
+	if ownerType != "STORE" && ownerType != "CUSTOMER" {
 		ownerType = "DRIVER"
 	}
 	ownerID := strings.TrimSpace(req.OwnerID)

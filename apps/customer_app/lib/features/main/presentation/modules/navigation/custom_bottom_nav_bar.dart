@@ -5,12 +5,14 @@ import 'package:rideon/core/constants/app_colors.dart';
 /// Item data model for custom navigation tabs
 class CustomNavItem {
   final String label;
-  final String iconAsset;
+  final String? iconAsset;
+  final IconData? iconData;
   final String keyName;
 
   const CustomNavItem({
     required this.label,
-    required this.iconAsset,
+    this.iconAsset,
+    this.iconData,
     required this.keyName,
   });
 }
@@ -36,6 +38,11 @@ class CustomBottomNavBar extends StatelessWidget {
       label: 'Favorite',
       iconAsset: 'assets/icons/navbar/ic_nav_favorite.png',
       keyName: 'btn_nav_favorite',
+    ),
+    CustomNavItem(
+      label: 'Dompet',
+      iconData: Icons.account_balance_wallet_rounded,
+      keyName: 'btn_nav_dompet',
     ),
     CustomNavItem(
       label: 'Aktivitas',
@@ -97,13 +104,20 @@ class CustomBottomNavBar extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Image.asset(
-                            item.iconAsset,
-                            width: 18.0,
-                            height: 18.0,
-                            color: isActive ? AppColors.dark : Colors.white,
-                            fit: BoxFit.contain,
-                          ),
+                          if (item.iconAsset != null)
+                            Image.asset(
+                              item.iconAsset!,
+                              width: 18.0,
+                              height: 18.0,
+                              color: isActive ? AppColors.dark : Colors.white,
+                              fit: BoxFit.contain,
+                            )
+                          else
+                            Icon(
+                              item.iconData ?? Icons.circle,
+                              size: 18.0,
+                              color: isActive ? AppColors.dark : Colors.white,
+                            ),
                           const SizedBox(height: 2.0),
                           Text(
                             item.label,
