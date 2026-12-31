@@ -52,9 +52,7 @@ class VehicleSelectionSheet extends StatefulWidget {
 }
 
 class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
-  // 'tunai' atau 'qris'
   String _selectedPaymentMethod = 'tunai';
-  bool _isQrScannedAndPaid = false;
   Timer? _qrTimer;
 
   @override
@@ -65,19 +63,58 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
 
   void _onSelectMethod(String method) {
     widget.onSelectPaymentMethod?.call(method);
-    if (method == 'tunai') {
-      _qrTimer?.cancel();
-      setState(() {
-        _selectedPaymentMethod = 'tunai';
-        _isQrScannedAndPaid = false;
-      });
-    } else if (method == 'qris') {
-      _qrTimer?.cancel();
-      setState(() {
-        _selectedPaymentMethod = 'qris';
-        _isQrScannedAndPaid = false;
-      });
-    }
+    _qrTimer?.cancel();
+    setState(() {
+      _selectedPaymentMethod = method;
+    });
+  }
+
+  Widget _buildRideMethodOption({
+    required String keyName,
+    required IconData icon,
+    required Color iconColor,
+    required String label,
+  }) {
+    final isSel = _selectedPaymentMethod == keyName;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _onSelectMethod(keyName),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSel ? const Color(0xFFF2EFFF) : const Color(0xFFF9F8FF),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSel ? const Color(0xFF6B48FC) : const Color(0xFFE9E4FF),
+            width: isSel ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: iconColor),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF17152B),
+                ),
+              ),
+            ),
+            Icon(
+              isSel
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_off_rounded,
+              size: 18,
+              color:
+                  isSel ? const Color(0xFF6B48FC) : const Color(0xFFC6BCFF),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   String _formatPrice(int price) {
@@ -89,8 +126,10 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bool canOrder =
-        _selectedPaymentMethod == 'tunai' || _selectedPaymentMethod == 'qris';
+    final bool canOrder = _selectedPaymentMethod == 'tunai' ||
+        _selectedPaymentMethod == 'dompet' ||
+        _selectedPaymentMethod == 'qris' ||
+        _selectedPaymentMethod == 'bank_transfer';
 
     return Positioned(
       left: 0,
@@ -312,104 +351,32 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                       ),
                       const SizedBox(height: 8),
 
-                      // Opsi Tunai / Cash
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _onSelectMethod('tunai'),
-                        child: Opacity(
-                          opacity: _isQrScannedAndPaid ? 0.45 : 1.0,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: _selectedPaymentMethod == 'tunai'
-                                  ? const Color(0xFFF2EFFF)
-                                  : const Color(0xFFF9F8FF),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: _selectedPaymentMethod == 'tunai'
-                                    ? const Color(0xFF6B48FC)
-                                    : const Color(0xFFE9E4FF),
-                                width: _selectedPaymentMethod == 'tunai' ? 1.5 : 1,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.money_rounded,
-                                    size: 18, color: Color(0xFF22C55E)),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Tunai / Cash Langsung',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: const Color(0xFF17152B),
-                                    ),
-                                  ),
-                                ),
-                                Icon(
-                                  _selectedPaymentMethod == 'tunai'
-                                      ? Icons.radio_button_checked_rounded
-                                      : Icons.radio_button_off_rounded,
-                                  size: 18,
-                                  color: _selectedPaymentMethod == 'tunai'
-                                      ? const Color(0xFF6B48FC)
-                                      : const Color(0xFFC6BCFF),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                      _buildRideMethodOption(
+                        keyName: 'tunai',
+                        icon: Icons.money_rounded,
+                        iconColor: const Color(0xFF22C55E),
+                        label: 'Tunai / Cash Langsung',
                       ),
                       const SizedBox(height: 6),
-
-                      // Opsi QRIS
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _onSelectMethod('qris'),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: _selectedPaymentMethod == 'qris'
-                                ? const Color(0xFFF2EFFF)
-                                : const Color(0xFFF9F8FF),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: _selectedPaymentMethod == 'qris'
-                                  ? const Color(0xFF6B48FC)
-                                  : const Color(0xFFE9E4FF),
-                              width: _selectedPaymentMethod == 'qris' ? 1.5 : 1,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.qr_code_2_rounded,
-                                  size: 18, color: Color(0xFF6B48FC)),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'QRIS (Non-Tunai)',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF17152B),
-                                  ),
-                                ),
-                              ),
-                              Icon(
-                                _selectedPaymentMethod == 'qris'
-                                    ? Icons.radio_button_checked_rounded
-                                    : Icons.radio_button_off_rounded,
-                                size: 18,
-                                color: _selectedPaymentMethod == 'qris'
-                                    ? const Color(0xFF6B48FC)
-                                    : const Color(0xFFC6BCFF),
-                              ),
-                            ],
-                          ),
-                        ),
+                      _buildRideMethodOption(
+                        keyName: 'dompet',
+                        icon: Icons.account_balance_wallet_rounded,
+                        iconColor: const Color(0xFFF59E0B),
+                        label: 'Dompet RideOn',
+                      ),
+                      const SizedBox(height: 6),
+                      _buildRideMethodOption(
+                        keyName: 'qris',
+                        icon: Icons.qr_code_2_rounded,
+                        iconColor: const Color(0xFF6B48FC),
+                        label: 'QRIS (Midtrans)',
+                      ),
+                      const SizedBox(height: 6),
+                      _buildRideMethodOption(
+                        keyName: 'bank_transfer',
+                        icon: Icons.account_balance_rounded,
+                        iconColor: const Color(0xFF2563EB),
+                        label: 'Transfer Bank / Virtual Account',
                       ),
 
                     ],

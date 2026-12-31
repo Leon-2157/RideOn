@@ -112,6 +112,10 @@ class QrisTopUpResult {
   final int payableAmount;
   final String qrisPayload;
   final String qrSvg;
+  final String paymentGateway;
+  final bool isSandbox;
+  final String snapToken;
+  final String snapRedirectUrl;
   final String status;
   final String expiresAt;
 
@@ -123,9 +127,15 @@ class QrisTopUpResult {
     required this.payableAmount,
     required this.qrisPayload,
     this.qrSvg = '',
+    this.paymentGateway = 'qris_static',
+    this.isSandbox = false,
+    this.snapToken = '',
+    this.snapRedirectUrl = '',
     required this.status,
     required this.expiresAt,
   });
+
+  bool get hasMidtransSnap => snapRedirectUrl.trim().isNotEmpty;
 
   factory QrisTopUpResult.fromJson(Map<String, dynamic> j) => QrisTopUpResult(
         id: (j['id'] ?? '').toString(),
@@ -137,6 +147,12 @@ class QrisTopUpResult {
             0,
         qrisPayload: (j['qris_payload'] ?? '').toString(),
         qrSvg: (j['qr_svg'] ?? '').toString(),
+        paymentGateway: (j['payment_gateway'] ?? 'qris_static').toString(),
+        isSandbox: j['is_sandbox'] == true ||
+            (j['payment_gateway'] ?? '').toString().toLowerCase() ==
+                'midtrans_sandbox',
+        snapToken: (j['snap_token'] ?? '').toString(),
+        snapRedirectUrl: (j['snap_redirect_url'] ?? '').toString(),
         status: (j['status'] ?? 'PENDING').toString(),
         expiresAt: (j['expires_at'] ?? '').toString(),
       );

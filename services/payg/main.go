@@ -25,12 +25,21 @@ import (
 )
 
 type Server struct {
-	db                *sql.DB
-	webhookSecret     string
-	jwtSecret         string
-	staticQRIS        string
-	expireMinutes     int
-	rideonInternalURL string
+	db                      *sql.DB
+	webhookSecret           string
+	jwtSecret               string
+	staticQRIS              string
+	expireMinutes           int
+	rideonInternalURL       string
+	publicBaseURL           string
+	midtransEnabled         bool
+	midtransIsProduction    bool
+	midtransMerchantID      string
+	midtransClientKey       string
+	midtransServerKey       string
+	midtransSignatureKey    string
+	midtransSnapURLOverride string
+	midtransCoreURLOverride string
 }
 
 func main() {
@@ -57,13 +66,27 @@ func main() {
 		expireMin = 15
 	}
 
+	midtransServerKey := strings.TrimSpace(getEnv("MIDTRANS_SERVER_KEY", ""))
+	midtransSignatureKey := strings.TrimSpace(getEnv("MIDTRANS_SIGNATURE_KEY", midtransServerKey))
+	midtransEnabledRaw := strings.ToLower(strings.TrimSpace(getEnv("MIDTRANS_ENABLED", "")))
+	midtransEnabled := midtransServerKey != "" && midtransEnabledRaw != "false" && midtransEnabledRaw != "0"
+	midtransProdRaw := strings.ToLower(strings.TrimSpace(getEnv("MIDTRANS_IS_PRODUCTION", "false")))
+	midtransIsProd := midtransProdRaw == "true" || midtransProdRaw == "1"
+
 	srv := &Server{
-		db:                db,
-		webhookSecret:     getEnv("PAYG_WEBHOOK_SECRET", "rideon-payg-internal-secret"),
-		jwtSecret:         getEnv("JWT_SECRET", "change-me-rideon-jwt-secret-key-min-32-chars"),
-		staticQRIS:        getEnv("PAYG_STATIC_QRIS", getEnv("QRIS_BASE_STRING", "")),
-		expireMinutes:     expireMin,
-		rideonInternalURL: strings.TrimRight(getEnv("RIDEON_API_INTERNAL_URL", "http://rideon-api:8080"), "/"),
+		db:                   db,
+		webhookSecret:        getEnv("PAYG_WEBHOOK_SECRET", "rideon-payg-internal-secret"),
+		jwtSecret:            getEnv("JWT_SECRET", "change-me-rideon-jwt-secret-key-min-32-chars"),
+		staticQRIS:           getEnv("PAYG_STATIC_QRIS", getEnv("QRIS_BASE_STRING", "")),
+		expireMinutes:        expireMin,
+		rideonInternalURL:    strings.TrimRight(getEnv("RIDEON_API_INTERNAL_URL", "http://rideon-api:8080"), "/"),
+		publicBaseURL:        strings.TrimRight(getEnv("PUBLIC_BASE_URL", "https://rideon.my.id"), "/"),
+		midtransEnabled:      midtransEnabled,
+		midtransIsProduction: midtransIsProd,
+		midtransMerchantID:   strings.TrimSpace(getEnv("MIDTRANS_MERCHANT_ID", "")),
+		midtransClientKey:    strings.TrimSpace(getEnv("MIDTRANS_CLIENT_KEY", "")),
+		midtransServerKey:    midtransServerKey,
+		midtransSignatureKey: midtransSignatureKey,
 	}
 	ensureQRISSchema(db)
 
@@ -75,10 +98,14 @@ func main() {
 	mux.HandleFunc("/pay/qris/webhook", srv.handleWebhook)
 	mux.HandleFunc("/pay/webhook/macrodroid", srv.handleWebhook)
 	mux.HandleFunc("/pay/webhook/mutasi", srv.handleWebhook)
+	mux.HandleFunc("/pay/midtrans/webhook", srv.handleMidtransWebhook)
+	mux.HandleFunc("/pay/midtrans/finish", srv.handleMidtransRedirectPage)
+	mux.HandleFunc("/pay/midtrans/unfinish", srv.handleMidtransRedirectPage)
+	mux.HandleFunc("/pay/midtrans/error", srv.handleMidtransRedirectPage)
 	mux.HandleFunc("/pay/admin/static-qris", srv.handleSaveStaticQRIS)
 	mux.HandleFunc("/pay/qris/", srv.handleQRISStatusSubtree)
 
-	log.Printf("[PAYG] listening on 0.0.0.0:%s", port)
+	log.Printf("[PAYG] listening on 0.0.0.0:%s (midtrans_active=%v, production=%v)", port, srv.isMidtransActive(), srv.midtransIsProduction)
 	if err := http.ListenAndServe("0.0.0.0:"+port, corsMiddleware(mux)); err != nil {
 		log.Fatalf("[PAYG] server stopped: %v", err)
 	}
@@ -102,15 +129,26 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if err := s.db.PingContext(r.Context()); err != nil {
 		dbStatus = "error: " + err.Error()
 	}
+	midtransMode := "disabled"
+	if s.isMidtransActive() {
+		if s.midtransIsProduction {
+			midtransMode = "production"
+		} else {
+			midtransMode = "sandbox"
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":   "ok",
-		"service":  "rideon-payg",
-		"database": dbStatus,
+		"status":           "ok",
+		"service":          "rideon-payg",
+		"database":         dbStatus,
+		"midtrans_enabled": s.isMidtransActive(),
+		"midtrans_mode":    midtransMode,
 	})
 }
 
 type generateRequest struct {
 	Purpose     string  `json:"purpose"`
+	Channel     string  `json:"channel"`
 	OrderID     *string `json:"order_id"`
 	UserID      string  `json:"user_id"`
 	BaseAmount  int64   `json:"base_amount"`
@@ -205,60 +243,100 @@ func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uniqueCode, payableAmount, err := qris.AllocateUniqueCode(r.Context(), s.db, baseAmount)
-	if err != nil {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
-		return
-	}
-
-	staticTemplate := s.resolveStaticQRIS(r)
-	expireMin := s.resolveExpireMinutes(r)
-
-	dynamicPayload, err := qris.GenerateDynamicQRIS(staticTemplate, payableAmount)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-		return
-	}
-	qrSVG, svgErr := qris.RenderSVG(dynamicPayload)
-	if svgErr != nil {
-		qrSVG = ""
-	}
-
 	txID := newUUIDv4()
-	refID := strings.TrimSpace(req.ReferenceID)
-	if refID == "" {
-		refID = fmt.Sprintf("QRIS-%d-%s", time.Now().Unix(), strings.ToUpper(txID[:6]))
-	}
+	expireMin := s.resolveExpireMinutes(r)
 	expiresAt := time.Now().Add(time.Duration(expireMin) * time.Minute)
+
+	var (
+		uniqueCode      int
+		payableAmount   int64
+		dynamicPayload  string
+		qrSVG           string
+		paymentGateway  = "qris_static"
+		snapToken       string
+		snapRedirectURL string
+	)
+
+	refID := strings.TrimSpace(req.ReferenceID)
+	if s.isMidtransActive() {
+		if refID == "" {
+			refID = fmt.Sprintf("MID-%d-%s", time.Now().Unix(), strings.ToUpper(txID[:6]))
+		}
+		if len(refID) > 50 {
+			refID = refID[:50]
+		}
+		uniqueCode = 0
+		payableAmount = baseAmount
+		paymentGateway = s.midtransGatewayName()
+
+		token, redirectURL, mtErr := s.createMidtransSnapTransactionWithChannel(r.Context(), refID, purpose, req.Channel, req.UserID, payableAmount, expireMin)
+		if mtErr != nil {
+			log.Printf("[PAYG][MIDTRANS] create snap failed ref=%s: %v", refID, mtErr)
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "Midtrans Snap gagal membuat transaksi: " + mtErr.Error()})
+			return
+		}
+		snapToken = token
+		snapRedirectURL = redirectURL
+		dynamicPayload = redirectURL
+		if svg, svgErr := qris.RenderSVG(redirectURL); svgErr == nil {
+			qrSVG = svg
+		}
+	} else {
+		var allocErr error
+		uniqueCode, payableAmount, allocErr = qris.AllocateUniqueCode(r.Context(), s.db, baseAmount)
+		if allocErr != nil {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": allocErr.Error()})
+			return
+		}
+
+		staticTemplate := s.resolveStaticQRIS(r)
+		var genErr error
+		dynamicPayload, genErr = qris.GenerateDynamicQRIS(staticTemplate, payableAmount)
+		if genErr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": genErr.Error()})
+			return
+		}
+		if svg, svgErr := qris.RenderSVG(dynamicPayload); svgErr == nil {
+			qrSVG = svg
+		}
+		if refID == "" {
+			refID = fmt.Sprintf("QRIS-%d-%s", time.Now().Unix(), strings.ToUpper(txID[:6]))
+		}
+	}
 
 	var orderIDVal any = nil
 	if req.OrderID != nil && strings.TrimSpace(*req.OrderID) != "" {
 		orderIDVal = strings.TrimSpace(*req.OrderID)
 	}
 
-	_, err = s.db.ExecContext(r.Context(), `
-		INSERT INTO qris_transactions (id, reference_id, purpose, order_id, user_id, base_amount, unique_code, amount, qris_payload, status, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
-	`, txID, refID, purpose, orderIDVal, strings.TrimSpace(req.UserID), baseAmount, uniqueCode, payableAmount, dynamicPayload, expiresAt)
+	_, err := s.db.ExecContext(r.Context(), `
+		INSERT INTO qris_transactions (id, reference_id, purpose, order_id, user_id, base_amount, unique_code, amount, qris_payload, payment_gateway, snap_token, snap_redirect_url, status, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+	`, txID, refID, purpose, orderIDVal, strings.TrimSpace(req.UserID), baseAmount, uniqueCode, payableAmount, dynamicPayload, paymentGateway, nullIfEmpty(snapToken), nullIfEmpty(snapRedirectURL), expiresAt)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to store qris transaction: " + err.Error()})
 		return
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"id":             txID,
-		"reference_id":   refID,
-		"purpose":        purpose,
-		"order_id":       orderIDVal,
-		"user_id":        req.UserID,
-		"base_amount":    baseAmount,
-		"unique_code":    uniqueCode,
-		"payable_amount": payableAmount,
-		"amount":         payableAmount,
-		"qris_payload":   dynamicPayload,
-		"qr_svg":         qrSVG,
-		"status":         "PENDING",
-		"expires_at":     expiresAt.Format(time.RFC3339),
+		"id":                  txID,
+		"reference_id":        refID,
+		"purpose":             purpose,
+		"order_id":            orderIDVal,
+		"user_id":             req.UserID,
+		"base_amount":         baseAmount,
+		"unique_code":         uniqueCode,
+		"payable_amount":      payableAmount,
+		"amount":              payableAmount,
+		"qris_payload":        dynamicPayload,
+		"qr_svg":              qrSVG,
+		"payment_gateway":     paymentGateway,
+		"is_sandbox":          s.isMidtransActive() && !s.midtransIsProduction,
+		"snap_token":          snapToken,
+		"snap_redirect_url":   snapRedirectURL,
+		"midtrans_client_key": s.midtransClientKey,
+		"status":              "PENDING",
+		"expires_at":          expiresAt.Format(time.RFC3339),
 	})
 }
 
@@ -326,27 +404,30 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 	refID := parts[0]
 
 	var (
-		id          string
-		referenceID string
-		purpose     string
-		orderID     sql.NullString
-		userID      string
-		baseAmount  int64
-		uniqueCode  int
-		amount      int64
-		qrisPayload string
-		status      string
-		expiresAt   time.Time
-		paidAt      sql.NullTime
+		id              string
+		referenceID     string
+		purpose         string
+		orderID         sql.NullString
+		userID          string
+		baseAmount      int64
+		uniqueCode      int
+		amount          int64
+		qrisPayload     string
+		paymentGateway  sql.NullString
+		snapToken       sql.NullString
+		snapRedirectURL sql.NullString
+		status          string
+		expiresAt       time.Time
+		paidAt          sql.NullTime
 	)
 
 	err := s.db.QueryRowContext(r.Context(), `
 		SELECT id, reference_id, purpose, order_id, user_id,
 		       COALESCE(base_amount, amount), COALESCE(unique_code, 0), amount,
-		       qris_payload, status, expires_at, paid_at
+		       qris_payload, payment_gateway, snap_token, snap_redirect_url, status, expires_at, paid_at
 		FROM qris_transactions
 		WHERE reference_id = ?
-	`, refID).Scan(&id, &referenceID, &purpose, &orderID, &userID, &baseAmount, &uniqueCode, &amount, &qrisPayload, &status, &expiresAt, &paidAt)
+	`, refID).Scan(&id, &referenceID, &purpose, &orderID, &userID, &baseAmount, &uniqueCode, &amount, &qrisPayload, &paymentGateway, &snapToken, &snapRedirectURL, &status, &expiresAt, &paidAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "QRIS transaction not found"})
 		return
@@ -358,6 +439,16 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 	if !isInternal && !strings.EqualFold(jwtRole, "ADMIN") && userID != jwtUserID {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
 		return
+	}
+
+	gatewayName := defaultString(paymentGateway.String, "qris_static")
+	if status == "PENDING" {
+		if syncedStatus, changed := s.syncMidtransStatusIfNeeded(r.Context(), r, referenceID, gatewayName); changed {
+			status = syncedStatus
+			if status == "PAID" && !paidAt.Valid {
+				paidAt = sql.NullTime{Time: time.Now(), Valid: true}
+			}
+		}
 	}
 
 	if status == "PENDING" && time.Now().After(expiresAt) {
@@ -378,20 +469,25 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 	qrSVG, _ := qris.RenderSVG(qrisPayload)
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":             id,
-		"reference_id":   referenceID,
-		"purpose":        purpose,
-		"order_id":       orderIDOut,
-		"user_id":        userID,
-		"base_amount":    baseAmount,
-		"unique_code":    uniqueCode,
-		"payable_amount": amount,
-		"amount":         amount,
-		"qris_payload":   qrisPayload,
-		"qr_svg":         qrSVG,
-		"status":         status,
-		"expires_at":     expiresAt.Format(time.RFC3339),
-		"paid_at":        paidAtStr,
+		"id":                  id,
+		"reference_id":        referenceID,
+		"purpose":             purpose,
+		"order_id":            orderIDOut,
+		"user_id":             userID,
+		"base_amount":         baseAmount,
+		"unique_code":         uniqueCode,
+		"payable_amount":      amount,
+		"amount":              amount,
+		"qris_payload":        qrisPayload,
+		"qr_svg":              qrSVG,
+		"payment_gateway":     gatewayName,
+		"is_sandbox":          strings.EqualFold(gatewayName, "midtrans_sandbox"),
+		"snap_token":          snapToken.String,
+		"snap_redirect_url":   snapRedirectURL.String,
+		"midtrans_client_key": s.midtransClientKey,
+		"status":              status,
+		"expires_at":          expiresAt.Format(time.RFC3339),
+		"paid_at":             paidAtStr,
 	})
 }
 
@@ -473,39 +569,31 @@ func isDebitNotification(normalized string) bool {
 	return false
 }
 
-func (s *Server) confirmQRISByRef(w http.ResponseWriter, r *http.Request, refID, verifiedBy string) {
-	tx, err := s.db.BeginTx(r.Context(), nil)
+func (s *Server) confirmQRISByRefInternal(ctx context.Context, r *http.Request, refID, verifiedBy string) (map[string]any, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
+		return nil, err
 	}
 	defer tx.Rollback()
 
 	var qrisID, referenceID, purpose, userID, status string
 	var orderID sql.NullString
 	var amount int64
-	err = tx.QueryRowContext(r.Context(), `
+	err = tx.QueryRowContext(ctx, `
 		SELECT id, reference_id, purpose, order_id, user_id, amount, status
 		FROM qris_transactions WHERE reference_id = ? FOR UPDATE
 	`, strings.TrimSpace(refID)).Scan(&qrisID, &referenceID, &purpose, &orderID, &userID, &amount, &status)
-	if errors.Is(err, sql.ErrNoRows) {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "QRIS transaction not found"})
-		return
-	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
+		return nil, err
 	}
 	if status == "PAID" {
 		_ = tx.Commit()
-		writeJSON(w, http.StatusOK, map[string]any{"status": "PAID", "reference_id": referenceID, "idempotent": true})
-		return
+		return map[string]any{"status": "PAID", "reference_id": referenceID, "idempotent": true}, nil
 	}
 
-	_, err = tx.ExecContext(r.Context(), `UPDATE qris_transactions SET status = 'PAID', paid_at = NOW(), verified_by = ? WHERE id = ?`, verifiedBy, qrisID)
+	_, err = tx.ExecContext(ctx, `UPDATE qris_transactions SET status = 'PAID', paid_at = NOW(), verified_by = ? WHERE id = ?`, verifiedBy, qrisID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
+		return nil, err
 	}
 	var walletBalanceAfter *int64
 	if purpose == "DRIVER_TOPUP" || purpose == "STORE_TOPUP" || purpose == "CUSTOMER_TOPUP" {
@@ -520,40 +608,52 @@ func (s *Server) confirmQRISByRef(w http.ResponseWriter, r *http.Request, refID,
 			walletID, balanceBefore, wErr = resolveOrCreateDriverWallet(r, tx, userID)
 		}
 		if wErr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": wErr.Error()})
-			return
+			return nil, wErr
 		}
 		after := balanceBefore + amount
-		if _, err := tx.ExecContext(r.Context(), `UPDATE wallets SET balance = ? WHERE id = ?`, after, walletID); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
+		if _, err := tx.ExecContext(ctx, `UPDATE wallets SET balance = ? WHERE id = ?`, after, walletID); err != nil {
+			return nil, err
 		}
-		desc := fmt.Sprintf("Top-Up Saldo Deposit QRIS (%s)", referenceID)
+		viaLabel := "QRIS"
+		if strings.HasPrefix(strings.ToLower(verifiedBy), "midtrans") {
+			viaLabel = "Midtrans"
+		}
+		desc := fmt.Sprintf("Top-Up Saldo Deposit %s (%s)", viaLabel, referenceID)
 		if purpose == "STORE_TOPUP" {
-			desc = fmt.Sprintf("Top-Up Saldo Toko QRIS (%s)", referenceID)
+			desc = fmt.Sprintf("Top-Up Saldo Toko %s (%s)", viaLabel, referenceID)
 		} else if purpose == "CUSTOMER_TOPUP" {
-			desc = fmt.Sprintf("Top-Up Saldo Dompet RideOn QRIS (%s)", referenceID)
+			desc = fmt.Sprintf("Top-Up Saldo Dompet RideOn %s (%s)", viaLabel, referenceID)
 		}
-		if _, err := tx.ExecContext(r.Context(), `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description)
 			VALUES (?, ?, 'TOPUP_QRIS', ?, ?, ?, 'QRIS_TRANSACTION', ?, ?)
 		`, newUUIDv4(), walletID, amount, balanceBefore, after, referenceID, desc); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
+			return nil, err
 		}
 		walletBalanceAfter = &after
 	} else if purpose == "ORDER_PAYMENT" && orderID.Valid && orderID.String != "" {
-		if _, err := tx.ExecContext(r.Context(), `UPDATE orders SET payment_status = 'PAID' WHERE id = ?`, orderID.String); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
+		if _, err := tx.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID' WHERE id = ?`, orderID.String); err != nil {
+			return nil, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.notifyRideonInternalAsync(orderID.String, referenceID, purpose, userID, amount, walletBalanceAfter)
+	return map[string]any{"status": "PAID", "reference_id": referenceID, "purpose": purpose, "amount": amount}, nil
+}
+
+func (s *Server) confirmQRISByRef(w http.ResponseWriter, r *http.Request, refID, verifiedBy string) {
+	res, err := s.confirmQRISByRefInternal(r.Context(), r, refID, verifiedBy)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "QRIS transaction not found"})
+		return
+	}
+	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	s.notifyRideonInternalAsync(orderID.String, referenceID, purpose, userID, amount, walletBalanceAfter)
-	writeJSON(w, http.StatusOK, map[string]any{"status": "PAID", "reference_id": referenceID, "purpose": purpose, "amount": amount})
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
@@ -829,6 +929,10 @@ func ensureQRISSchema(db *sql.DB) {
 	for _, stmt := range []string{
 		`ALTER TABLE qris_transactions ADD COLUMN base_amount BIGINT DEFAULT NULL AFTER user_id`,
 		`ALTER TABLE qris_transactions ADD COLUMN unique_code INT DEFAULT NULL AFTER base_amount`,
+		`ALTER TABLE qris_transactions ADD COLUMN payment_gateway VARCHAR(32) DEFAULT 'qris_static' AFTER qris_payload`,
+		`ALTER TABLE qris_transactions ADD COLUMN snap_token VARCHAR(255) DEFAULT NULL AFTER payment_gateway`,
+		`ALTER TABLE qris_transactions ADD COLUMN snap_redirect_url TEXT DEFAULT NULL AFTER snap_token`,
+		`ALTER TABLE qris_transactions MODIFY COLUMN verified_by VARCHAR(64) DEFAULT NULL`,
 		`CREATE TABLE IF NOT EXISTS mutasis (
 			id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
 			order_id VARCHAR(36) NULL,

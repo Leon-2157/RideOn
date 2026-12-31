@@ -365,10 +365,16 @@ class _FlexRideScreenState extends State<FlexRideScreen> with DriverSearchGuard<
     final dLng = _dropoffLng ?? pLng;
 
     try {
+      final apiPayMethod = switch (_paymentMethod) {
+        'qris' => 'QRIS',
+        'bank_transfer' => 'BANK_TRANSFER',
+        'dompet' => 'WALLET',
+        _ => 'CASH',
+      };
       final order = await api.createOrder(
         serviceType: isCar ? 'RIDE_MOBIL' : 'RIDE_MOTOR',
         vehicleType: isCar ? 'MOBIL' : 'MOTOR',
-        paymentMethod: _paymentMethod == 'qris' ? 'QRIS' : 'CASH',
+        paymentMethod: apiPayMethod,
         pickupAddress: pickupText,
         dropoffAddress: destText,
         pickupLat: pLat,
@@ -387,7 +393,7 @@ class _FlexRideScreenState extends State<FlexRideScreen> with DriverSearchGuard<
         _selectedVehiclePrice = order.totalCustomerPay;
       }
 
-      if (_paymentMethod == 'qris' &&
+      if ((_paymentMethod == 'qris' || _paymentMethod == 'bank_transfer') &&
           order.paymentStatus.toUpperCase() != 'PAID') {
         final qris = order.qris;
         if (qris == null) {

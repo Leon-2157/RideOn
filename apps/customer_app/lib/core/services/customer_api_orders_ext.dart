@@ -203,10 +203,12 @@ extension CustomerApiOrdersExt on CustomerApiService {
   Future<QrisPaymentResult> generateOrderQris({
     required String orderId,
     required int baseAmount,
+    String channel = 'QRIS',
   }) async {
     await getToken();
     final body = <String, dynamic>{
       'purpose': 'ORDER_PAYMENT',
+      'channel': channel,
       'order_id': orderId,
       'base_amount': baseAmount,
       'amount': baseAmount,
@@ -214,6 +216,18 @@ extension CustomerApiOrdersExt on CustomerApiService {
     if (_userId != null && _userId!.isNotEmpty) body['user_id'] = _userId;
     final data = await _requestJson('POST', '/pay/qris/generate', body: body);
     return QrisPaymentResult.fromJson(data);
+  }
+
+  Future<Map<String, dynamic>> payOrderWithWallet({
+    required String orderId,
+    required int amount,
+  }) async {
+    await getToken();
+    return _requestJson(
+      'POST',
+      '/v1/orders/$orderId/pay-wallet',
+      body: {'amount': amount},
+    );
   }
 
   Future<QrisPaymentResult> getQrisStatus(String referenceId) async {
@@ -232,10 +246,12 @@ extension CustomerApiOrdersExt on CustomerApiService {
 
   Future<QrisPaymentResult> generateCustomerTopUpQris({
     required int baseAmount,
+    String channel = 'QRIS',
   }) async {
     await getToken();
     final body = <String, dynamic>{
       'purpose': 'CUSTOMER_TOPUP',
+      'channel': channel,
       'base_amount': baseAmount,
       'amount': baseAmount,
     };

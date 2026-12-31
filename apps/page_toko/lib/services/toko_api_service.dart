@@ -817,6 +817,7 @@ class TokoApiService {
   Future<QrisTopUpResult> generateTopUpQris({
     required int baseAmount,
     String? userId,
+    String channel = 'QRIS',
   }) async {
     final uid = (userId != null && userId.isNotEmpty) ? userId : (_userId ?? '');
     final res = await _requestWithFallback(
@@ -825,6 +826,7 @@ class TokoApiService {
         headers: headers,
         body: jsonEncode({
           'purpose': 'STORE_TOPUP',
+          'channel': channel,
           'user_id': uid,
           'base_amount': baseAmount,
           'amount': baseAmount,

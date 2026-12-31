@@ -154,7 +154,8 @@ class _CheckoutViewState extends State<CheckoutView> {
     final totalChanged = widget.totalPrice != oldWidget.totalPrice ||
         widget.promoCode != oldWidget.promoCode;
     if (totalChanged &&
-        _selectedPaymentMethod == 'qris' &&
+        (_selectedPaymentMethod == 'qris' ||
+            _selectedPaymentMethod == 'bank_transfer') &&
         !_isQrScannedAndPaid &&
         !CustomerApiService.enableLocalFallback &&
         _createdOrderId != null) {
@@ -163,7 +164,9 @@ class _CheckoutViewState extends State<CheckoutView> {
       _abandonPendingQrisOrder();
       if (CustomerApiService().hasSession) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _selectedPaymentMethod == 'qris') {
+          if (mounted &&
+              (_selectedPaymentMethod == 'qris' ||
+                  _selectedPaymentMethod == 'bank_transfer')) {
             _prepareLiveQrisOrder();
           }
         });
@@ -172,22 +175,25 @@ class _CheckoutViewState extends State<CheckoutView> {
   }
 
   void _onSelectMethod(String method) {
-    if (method == 'tunai') {
+    if (method == 'tunai' || method == 'dompet') {
       if (_isQrScannedAndPaid) return;
       _qrVerificationTimer?.cancel();
       _qrisPollTimer?.cancel();
       _rtdbOrderSub?.cancel();
       _abandonPendingQrisOrder();
       setState(() {
-        _selectedPaymentMethod = 'tunai';
+        _selectedPaymentMethod = method;
         _paymentError = null;
       });
-    } else if (method == 'qris') {
+    } else if (method == 'qris' || method == 'bank_transfer') {
+      if (_selectedPaymentMethod != method && _createdOrderId != null) {
+        _abandonPendingQrisOrder();
+      }
       _qrVerificationTimer?.cancel();
       _qrisPollTimer?.cancel();
       _rtdbOrderSub?.cancel();
       setState(() {
-        _selectedPaymentMethod = 'qris';
+        _selectedPaymentMethod = method;
         _isQrScannedAndPaid = false;
         _paymentError = null;
       });
@@ -198,7 +204,7 @@ class _CheckoutViewState extends State<CheckoutView> {
       } else {
         setState(() {
           _paymentError =
-              'Silakan masuk ke akun terlebih dahulu untuk membuat QRIS pembayaran.';
+              'Silakan masuk ke akun terlebih dahulu untuk membuat pembayaran non-tunai.';
         });
       }
     }
@@ -292,11 +298,13 @@ class _CheckoutViewState extends State<CheckoutView> {
     });
     try {
       final api = CustomerApiService();
+      final apiMethod =
+          _selectedPaymentMethod == 'bank_transfer' ? 'BANK_TRANSFER' : 'QRIS';
       late final CustomerOrder order;
       if (_createdOrderId != null && _createdOrderId!.isNotEmpty) {
         order = await api.getOrder(_createdOrderId!);
       } else {
-        order = await _createFoodOrder('QRIS');
+        order = await _createFoodOrder(apiMethod);
       }
       final base = order.totalCustomerPay > 0
           ? order.totalCustomerPay
@@ -305,6 +313,7 @@ class _CheckoutViewState extends State<CheckoutView> {
           await api.generateOrderQris(
             orderId: order.id,
             baseAmount: base,
+            channel: apiMethod,
           );
       if (!mounted) return;
       setState(() {
@@ -411,11 +420,14 @@ class _CheckoutViewState extends State<CheckoutView> {
     }
     if (CustomerApiService().hasSession &&
         !CustomerApiService.enableLocalFallback &&
-        _selectedPaymentMethod == 'tunai' &&
+        (_selectedPaymentMethod == 'tunai' ||
+            _selectedPaymentMethod == 'dompet') &&
         (_createdOrderId == null || _createdOrderId!.isEmpty)) {
       setState(() => _isSubmittingOrder = true);
       try {
-        await _createFoodOrder('CASH');
+        await _createFoodOrder(
+          _selectedPaymentMethod == 'dompet' ? 'WALLET' : 'CASH',
+        );
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -444,7 +456,10 @@ class _CheckoutViewState extends State<CheckoutView> {
   @override
   Widget build(BuildContext context) {
     final bool canOrder = _selectedPaymentMethod == 'tunai' ||
-        (_selectedPaymentMethod == 'qris' && _isQrScannedAndPaid);
+        _selectedPaymentMethod == 'dompet' ||
+        ((_selectedPaymentMethod == 'qris' ||
+                _selectedPaymentMethod == 'bank_transfer') &&
+            _isQrScannedAndPaid);
 
     return Scaffold(
       backgroundColor: Colors.white,
