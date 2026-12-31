@@ -10,11 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-<<<<<<< HEAD
-	"maps"
-=======
 	"log"
->>>>>>> origin/main
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -1096,7 +1093,6 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-<<<<<<< HEAD
 	if serviceType == "FLEX_FOOD" && appCut > 0 {
 		// Reserve limited app promotions in the same transaction as the store budget.
 		result, e := tx.ExecContext(r.Context(), `UPDATE promotions SET used_count=used_count+1
@@ -1111,7 +1107,6 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-=======
 	if payMethod == "WALLET" && totalCustomerPay > 0 {
 		custWalletID, custBalBefore, wErr := s.getOrCreateWalletTx(r.Context(), tx, "CUSTOMER", customerID)
 		if wErr != nil {
@@ -1140,8 +1135,6 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
->>>>>>> origin/main
 	_, err = tx.ExecContext(r.Context(), `
   INSERT INTO orders (
 			id, order_code, idempotency_key, service_type, customer_id, store_id, vehicle_type,
