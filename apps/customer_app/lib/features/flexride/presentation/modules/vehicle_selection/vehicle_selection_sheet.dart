@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_colors.dart';
+import 'package:rideon/core/widgets/bank_va_widgets.dart';
 import 'package:rideon/core/widgets/collapsible_map_sheet.dart';
 import 'package:rideon/core/widgets/promo_voucher_bar.dart';
 import '../shared/flexride_route_card.dart';
@@ -17,6 +18,7 @@ class VehicleSelectionSheet extends StatefulWidget {
   final Function(String vehicle, int price) onSelectVehicle;
   final VoidCallback onOrder;
   final ValueChanged<String>? onSelectPaymentMethod;
+  final ValueChanged<String?>? onSelectBankCode;
   final int? motorEstimate;
   final int? carEstimate;
   final String promoCode;
@@ -37,6 +39,7 @@ class VehicleSelectionSheet extends StatefulWidget {
     required this.onSelectVehicle,
     required this.onOrder,
     this.onSelectPaymentMethod,
+    this.onSelectBankCode,
     this.motorEstimate,
     this.carEstimate,
     this.promoCode = '',
@@ -53,6 +56,7 @@ class VehicleSelectionSheet extends StatefulWidget {
 
 class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
   String _selectedPaymentMethod = 'tunai';
+  String? _selectedBankCode;
   Timer? _qrTimer;
 
   @override
@@ -129,7 +133,8 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
     final bool canOrder = _selectedPaymentMethod == 'tunai' ||
         _selectedPaymentMethod == 'dompet' ||
         _selectedPaymentMethod == 'qris' ||
-        _selectedPaymentMethod == 'bank_transfer';
+        (_selectedPaymentMethod == 'bank_transfer' &&
+            (_selectedBankCode ?? '').isNotEmpty);
 
     return Positioned(
       left: 0,
@@ -378,6 +383,16 @@ class _VehicleSelectionSheetState extends State<VehicleSelectionSheet> {
                         iconColor: const Color(0xFF2563EB),
                         label: 'Transfer Bank / Virtual Account',
                       ),
+                      if (_selectedPaymentMethod == 'bank_transfer') ...[
+                        const SizedBox(height: 8),
+                        VaBankSelector(
+                          selectedBankCode: _selectedBankCode,
+                          onSelectBank: (bankCode) {
+                            setState(() => _selectedBankCode = bankCode);
+                            widget.onSelectBankCode?.call(bankCode);
+                          },
+                        ),
+                      ],
 
                     ],
                   ),

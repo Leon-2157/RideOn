@@ -122,3 +122,75 @@ func TestMidtransRedirectPage(t *testing.T) {
 		t.Fatalf("expected success page HTML")
 	}
 }
+
+func TestNormalizeMidtransVABank(t *testing.T) {
+	if got := normalizeMidtransVABank("BCA", ""); got != "bca" {
+		t.Fatalf("got %q, want bca", got)
+	}
+	if got := normalizeMidtransVABank("", "BANK_TRANSFER:mandiri"); got != "mandiri" {
+		t.Fatalf("got %q, want mandiri", got)
+	}
+	if got := normalizeMidtransVABank("echannel", ""); got != "mandiri" {
+		t.Fatalf("got %q, want mandiri", got)
+	}
+	if got := normalizeMidtransVABank("", "BANK_TRANSFER"); got != "" {
+		t.Fatalf("got %q, want empty", got)
+	}
+}
+
+func TestCreateMidtransCoreVATransaction(t *testing.T) {
+	const serverKey = "Mid-server-UNITTEST"
+	mockMidtrans := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v2/charge" {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		var body midtransCoreChargeRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("failed to decode core charge body: %v", err)
+		}
+		switch body.PaymentType {
+		case "bank_transfer":
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status_code": "201",
+				"va_numbers": []map[string]any{
+					{"bank": body.BankTransfer.Bank, "va_number": "82770800123456"},
+				},
+			})
+		case "echannel":
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status_code": "201",
+				"biller_code": "70012",
+				"bill_key":    "990012345678",
+			})
+		case "permata":
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status_code":       "201",
+				"permata_va_number": "857800001234",
+			})
+		default:
+			t.Fatalf("unexpected payment_type: %s", body.PaymentType)
+		}
+	}))
+	defer mockMidtrans.Close()
+
+	srv := &Server{
+		midtransEnabled:         true,
+		midtransServerKey:       serverKey,
+		midtransCoreURLOverride: mockMidtrans.URL,
+	}
+
+	bank, va, biller, err := srv.createMidtransCoreVATransaction(context.Background(), "MID-VA-1", "ORDER_PAYMENT", "bca", "", 27000, 30)
+	if err != nil || bank != "BCA" || va != "82770800123456" || biller != "" {
+		t.Fatalf("unexpected BCA VA result: bank=%s va=%s biller=%s err=%v", bank, va, biller, err)
+	}
+
+	bank, va, biller, err = srv.createMidtransCoreVATransaction(context.Background(), "MID-VA-2", "ORDER_PAYMENT", "mandiri", "", 27000, 30)
+	if err != nil || bank != "MANDIRI" || va != "990012345678" || biller != "70012" {
+		t.Fatalf("unexpected Mandiri VA result: bank=%s va=%s biller=%s err=%v", bank, va, biller, err)
+	}
+
+	bank, va, biller, err = srv.createMidtransCoreVATransaction(context.Background(), "MID-VA-3", "ORDER_PAYMENT", "permata", "", 27000, 30)
+	if err != nil || bank != "PERMATA" || va != "857800001234" || biller != "" {
+		t.Fatalf("unexpected Permata VA result: bank=%s va=%s biller=%s err=%v", bank, va, biller, err)
+	}
+}

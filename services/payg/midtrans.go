@@ -55,6 +55,49 @@ type midtransCallbacks struct {
 	Finish string `json:"finish,omitempty"`
 }
 
+type midtransCoreExpiry struct {
+	ExpiryDuration int    `json:"expiry_duration"`
+	Unit           string `json:"unit"`
+}
+
+type midtransCoreBankTransfer struct {
+	Bank string `json:"bank"`
+}
+
+type midtransCoreEchannel struct {
+	BillInfo1 string `json:"bill_info1"`
+	BillInfo2 string `json:"bill_info2"`
+}
+
+type midtransCoreChargeRequest struct {
+	PaymentType        string                    `json:"payment_type"`
+	TransactionDetails midtransTxDetails         `json:"transaction_details"`
+	ItemDetails        []midtransItemDetail      `json:"item_details,omitempty"`
+	CustomerDetails    *midtransCustomerDetails  `json:"customer_details,omitempty"`
+	BankTransfer       *midtransCoreBankTransfer `json:"bank_transfer,omitempty"`
+	Echannel           *midtransCoreEchannel     `json:"echannel,omitempty"`
+	CustomExpiry       *midtransCoreExpiry       `json:"custom_expiry,omitempty"`
+}
+
+type midtransCoreVANumber struct {
+	Bank     string `json:"bank"`
+	VANumber string `json:"va_number"`
+}
+
+type midtransCoreChargeResponse struct {
+	StatusCode        string                 `json:"status_code"`
+	StatusMessage     string                 `json:"status_message"`
+	TransactionID     string                 `json:"transaction_id"`
+	OrderID           string                 `json:"order_id"`
+	PaymentType       string                 `json:"payment_type"`
+	TransactionStatus string                 `json:"transaction_status"`
+	VANumbers         []midtransCoreVANumber `json:"va_numbers"`
+	PermataVANumber   string                 `json:"permata_va_number"`
+	BillKey           string                 `json:"bill_key"`
+	BillerCode        string                 `json:"biller_code"`
+	ErrorMessages     []string               `json:"error_messages"`
+}
+
 type midtransSnapResponse struct {
 	Token         string   `json:"token"`
 	RedirectURL   string   `json:"redirect_url"`
@@ -256,6 +299,140 @@ func (s *Server) createMidtransSnapTransactionWithChannel(ctx context.Context, r
 		tok, redir, _, err = doCall(buildReq(nil))
 	}
 	return tok, redir, err
+}
+
+func normalizeMidtransVABank(bankCode, channel string) string {
+	raw := strings.ToLower(strings.TrimSpace(bankCode))
+	if raw == "" {
+		ch := strings.ToUpper(strings.TrimSpace(channel))
+		for _, prefix := range []string{"BANK_TRANSFER:", "VA_", "VA:", "BANK_"} {
+			if strings.HasPrefix(ch, prefix) {
+				raw = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(ch, prefix)))
+				break
+			}
+		}
+	}
+	raw = strings.TrimSuffix(raw, "_va")
+	switch raw {
+	case "bca", "bni", "bri", "mandiri", "permata", "cimb":
+		return raw
+	case "echannel":
+		return "mandiri"
+	default:
+		return ""
+	}
+}
+
+func (s *Server) createMidtransCoreVATransaction(ctx context.Context, refID, purpose, bankCode, userID string, amount int64, expireMin int) (vaBank, vaNumber, billerCode string, err error) {
+	if !s.isMidtransActive() {
+		return "", "", "", errors.New("midtrans is not configured")
+	}
+	bank := normalizeMidtransVABank(bankCode, "")
+	if bank == "" {
+		return "", "", "", fmt.Errorf("bank %q tidak didukung untuk Virtual Account", bankCode)
+	}
+	if expireMin <= 0 {
+		expireMin = 30
+	}
+
+	itemName := s.midtransPurposeLabel(purpose)
+	if len(itemName) > 50 {
+		itemName = itemName[:50]
+	}
+
+	reqBody := midtransCoreChargeRequest{
+		TransactionDetails: midtransTxDetails{
+			OrderID:     refID,
+			GrossAmount: amount,
+		},
+		ItemDetails: []midtransItemDetail{
+			{
+				ID:       strings.ToUpper(strings.TrimSpace(purpose)),
+				Price:    amount,
+				Quantity: 1,
+				Name:     itemName,
+			},
+		},
+		CustomerDetails: s.lookupCustomerDetails(ctx, userID),
+		CustomExpiry: &midtransCoreExpiry{
+			ExpiryDuration: expireMin,
+			Unit:           "minute",
+		},
+	}
+
+	switch bank {
+	case "mandiri":
+		reqBody.PaymentType = "echannel"
+		reqBody.Echannel = &midtransCoreEchannel{
+			BillInfo1: "Pembayaran:",
+			BillInfo2: itemName,
+		}
+	case "permata":
+		reqBody.PaymentType = "permata"
+	default:
+		reqBody.PaymentType = "bank_transfer"
+		reqBody.BankTransfer = &midtransCoreBankTransfer{
+			Bank: bank,
+		}
+	}
+
+	rawBody, err := json.Marshal(reqBody)
+	if err != nil {
+		return "", "", "", err
+	}
+	endpoint := s.midtransCoreBaseURL() + "/v2/charge"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(rawBody))
+	if err != nil {
+		return "", "", "", err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", s.midtransBasicAuthHeader())
+
+	client := &http.Client{Timeout: 12 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", "", "", fmt.Errorf("midtrans core va request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+	var out midtransCoreChargeResponse
+	if uErr := json.Unmarshal(respBytes, &out); uErr != nil {
+		return "", "", "", fmt.Errorf("midtrans core va invalid response: %w", uErr)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || (out.StatusCode != "" && !strings.HasPrefix(out.StatusCode, "2")) {
+		msg := out.StatusMessage
+		if len(out.ErrorMessages) > 0 {
+			msg = strings.Join(out.ErrorMessages, "; ")
+		}
+		if msg == "" {
+			msg = strings.TrimSpace(string(respBytes))
+		}
+		return "", "", "", fmt.Errorf("midtrans core va error (%d/%s): %s", resp.StatusCode, out.StatusCode, msg)
+	}
+
+	vaBank = strings.ToUpper(bank)
+	switch bank {
+	case "mandiri":
+		vaNumber = strings.TrimSpace(out.BillKey)
+		billerCode = strings.TrimSpace(out.BillerCode)
+	case "permata":
+		vaNumber = strings.TrimSpace(out.PermataVANumber)
+	default:
+		if len(out.VANumbers) > 0 {
+			vaNumber = strings.TrimSpace(out.VANumbers[0].VANumber)
+			if b := strings.TrimSpace(out.VANumbers[0].Bank); b != "" {
+				vaBank = strings.ToUpper(b)
+			}
+		}
+	}
+
+	if vaNumber == "" {
+		return "", "", "", fmt.Errorf("midtrans core va returned empty va_number for bank %s", vaBank)
+	}
+	return vaBank, vaNumber, billerCode, nil
 }
 
 func (s *Server) fetchMidtransTransactionStatus(ctx context.Context, refID string) (*midtransNotification, error) {

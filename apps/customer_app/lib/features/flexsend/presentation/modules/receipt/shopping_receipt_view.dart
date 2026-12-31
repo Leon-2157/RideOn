@@ -70,6 +70,7 @@ class ShoppingReceiptView extends StatefulWidget {
 
 class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
   String? _selectedPaymentMethod;
+  String? _selectedBankCode;
   bool _isQrScannedAndPaid = false;
   Timer? _qrVerificationTimer;
   Timer? _qrisPollTimer;
@@ -143,7 +144,10 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
     return gross < 0 ? 0 : gross;
   }
 
-  Future<void> _prepareLiveQris({String channel = 'QRIS'}) async {
+  Future<void> _prepareLiveQris({
+    String channel = 'QRIS',
+    String? bankCode,
+  }) async {
     final oid = widget.orderId ?? '';
     if (oid.isEmpty) return;
     setState(() => _qrisError = null);
@@ -152,6 +156,7 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
         orderId: oid,
         baseAmount: _actualGrandTotal,
         channel: channel,
+        bankCode: bankCode,
       );
       if (!mounted) return;
       setState(() {
@@ -327,6 +332,7 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
                   const SizedBox(height: 16),
                   ShoppingPaymentMethodSection(
                     selectedPaymentMethod: _selectedPaymentMethod,
+                    selectedBankCode: _selectedBankCode,
                     isQrScannedAndPaid: _isQrScannedAndPaid,
                     isCheckingQris: _isCheckingQris,
                     driverName: widget.driverName,
@@ -386,11 +392,37 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
                       setState(() {
                         _selectedPaymentMethod = 'bank_transfer';
                         _isQrScannedAndPaid = false;
+                        _qrisError = null;
+                      });
+                      if (_selectedBankCode != null &&
+                          _selectedBankCode!.isNotEmpty &&
+                          !CustomerApiService.enableLocalFallback &&
+                          (widget.orderId ?? '').isNotEmpty &&
+                          CustomerApiService().hasSession) {
+                        _prepareLiveQris(
+                          channel: 'BANK_TRANSFER',
+                          bankCode: _selectedBankCode,
+                        );
+                      }
+                    },
+                    onSelectBank: (bankCode) {
+                      _qrVerificationTimer?.cancel();
+                      _qrisPollTimer?.cancel();
+                      _rtdbSub?.cancel();
+                      setState(() {
+                        _selectedPaymentMethod = 'bank_transfer';
+                        _selectedBankCode = bankCode;
+                        _isQrScannedAndPaid = false;
+                        _qrisPayment = null;
+                        _qrisError = null;
                       });
                       if (!CustomerApiService.enableLocalFallback) {
                         if ((widget.orderId ?? '').isNotEmpty &&
                             CustomerApiService().hasSession) {
-                          _prepareLiveQris(channel: 'BANK_TRANSFER');
+                          _prepareLiveQris(
+                            channel: 'BANK_TRANSFER',
+                            bankCode: bankCode,
+                          );
                         } else {
                           setState(() {
                             _qrisError =

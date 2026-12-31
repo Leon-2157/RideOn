@@ -149,6 +149,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 type generateRequest struct {
 	Purpose     string  `json:"purpose"`
 	Channel     string  `json:"channel"`
+	BankCode    string  `json:"bank_code"`
 	OrderID     *string `json:"order_id"`
 	UserID      string  `json:"user_id"`
 	BaseAmount  int64   `json:"base_amount"`
@@ -255,9 +256,13 @@ func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 		paymentGateway  = "qris_static"
 		snapToken       string
 		snapRedirectURL string
+		vaBank          string
+		vaNumber        string
+		billerCode      string
 	)
 
 	refID := strings.TrimSpace(req.ReferenceID)
+	vaBankReq := normalizeMidtransVABank(req.BankCode, req.Channel)
 	if s.isMidtransActive() {
 		if refID == "" {
 			refID = fmt.Sprintf("MID-%d-%s", time.Now().Unix(), strings.ToUpper(txID[:6]))
@@ -269,17 +274,30 @@ func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 		payableAmount = baseAmount
 		paymentGateway = s.midtransGatewayName()
 
-		token, redirectURL, mtErr := s.createMidtransSnapTransactionWithChannel(r.Context(), refID, purpose, req.Channel, req.UserID, payableAmount, expireMin)
-		if mtErr != nil {
-			log.Printf("[PAYG][MIDTRANS] create snap failed ref=%s: %v", refID, mtErr)
-			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "Midtrans Snap gagal membuat transaksi: " + mtErr.Error()})
-			return
-		}
-		snapToken = token
-		snapRedirectURL = redirectURL
-		dynamicPayload = redirectURL
-		if svg, svgErr := qris.RenderSVG(redirectURL); svgErr == nil {
-			qrSVG = svg
+		if vaBankReq != "" {
+			resBank, resVA, resBiller, vaErr := s.createMidtransCoreVATransaction(r.Context(), refID, purpose, vaBankReq, req.UserID, payableAmount, expireMin)
+			if vaErr != nil {
+				log.Printf("[PAYG][MIDTRANS] create VA failed ref=%s bank=%s: %v", refID, vaBankReq, vaErr)
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "Midtrans Virtual Account gagal dibuat: " + vaErr.Error()})
+				return
+			}
+			vaBank = resBank
+			vaNumber = resVA
+			billerCode = resBiller
+			dynamicPayload = resVA
+		} else {
+			token, redirectURL, mtErr := s.createMidtransSnapTransactionWithChannel(r.Context(), refID, purpose, req.Channel, req.UserID, payableAmount, expireMin)
+			if mtErr != nil {
+				log.Printf("[PAYG][MIDTRANS] create snap failed ref=%s: %v", refID, mtErr)
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "Midtrans Snap gagal membuat transaksi: " + mtErr.Error()})
+				return
+			}
+			snapToken = token
+			snapRedirectURL = redirectURL
+			dynamicPayload = redirectURL
+			if svg, svgErr := qris.RenderSVG(redirectURL); svgErr == nil {
+				qrSVG = svg
+			}
 		}
 	} else {
 		var allocErr error
@@ -310,9 +328,9 @@ func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, err := s.db.ExecContext(r.Context(), `
-		INSERT INTO qris_transactions (id, reference_id, purpose, order_id, user_id, base_amount, unique_code, amount, qris_payload, payment_gateway, snap_token, snap_redirect_url, status, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
-	`, txID, refID, purpose, orderIDVal, strings.TrimSpace(req.UserID), baseAmount, uniqueCode, payableAmount, dynamicPayload, paymentGateway, nullIfEmpty(snapToken), nullIfEmpty(snapRedirectURL), expiresAt)
+		INSERT INTO qris_transactions (id, reference_id, purpose, order_id, user_id, base_amount, unique_code, amount, qris_payload, payment_gateway, snap_token, snap_redirect_url, va_bank, va_number, biller_code, status, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+	`, txID, refID, purpose, orderIDVal, strings.TrimSpace(req.UserID), baseAmount, uniqueCode, payableAmount, dynamicPayload, paymentGateway, nullIfEmpty(snapToken), nullIfEmpty(snapRedirectURL), nullIfEmpty(vaBank), nullIfEmpty(vaNumber), nullIfEmpty(billerCode), expiresAt)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to store qris transaction: " + err.Error()})
 		return
@@ -334,6 +352,9 @@ func (s *Server) handleGenerateQRIS(w http.ResponseWriter, r *http.Request) {
 		"is_sandbox":          s.isMidtransActive() && !s.midtransIsProduction,
 		"snap_token":          snapToken,
 		"snap_redirect_url":   snapRedirectURL,
+		"va_bank":             vaBank,
+		"va_number":           vaNumber,
+		"biller_code":         billerCode,
 		"midtrans_client_key": s.midtransClientKey,
 		"status":              "PENDING",
 		"expires_at":          expiresAt.Format(time.RFC3339),
@@ -416,6 +437,9 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 		paymentGateway  sql.NullString
 		snapToken       sql.NullString
 		snapRedirectURL sql.NullString
+		vaBank          sql.NullString
+		vaNumber        sql.NullString
+		billerCode      sql.NullString
 		status          string
 		expiresAt       time.Time
 		paidAt          sql.NullTime
@@ -424,10 +448,10 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 	err := s.db.QueryRowContext(r.Context(), `
 		SELECT id, reference_id, purpose, order_id, user_id,
 		       COALESCE(base_amount, amount), COALESCE(unique_code, 0), amount,
-		       qris_payload, payment_gateway, snap_token, snap_redirect_url, status, expires_at, paid_at
+		       qris_payload, payment_gateway, snap_token, snap_redirect_url, va_bank, va_number, biller_code, status, expires_at, paid_at
 		FROM qris_transactions
 		WHERE reference_id = ?
-	`, refID).Scan(&id, &referenceID, &purpose, &orderID, &userID, &baseAmount, &uniqueCode, &amount, &qrisPayload, &paymentGateway, &snapToken, &snapRedirectURL, &status, &expiresAt, &paidAt)
+	`, refID).Scan(&id, &referenceID, &purpose, &orderID, &userID, &baseAmount, &uniqueCode, &amount, &qrisPayload, &paymentGateway, &snapToken, &snapRedirectURL, &vaBank, &vaNumber, &billerCode, &status, &expiresAt, &paidAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "QRIS transaction not found"})
 		return
@@ -466,7 +490,10 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 	if orderID.Valid {
 		orderIDOut = orderID.String
 	}
-	qrSVG, _ := qris.RenderSVG(qrisPayload)
+	qrSVG := ""
+	if strings.TrimSpace(vaNumber.String) == "" {
+		qrSVG, _ = qris.RenderSVG(qrisPayload)
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":                  id,
@@ -484,6 +511,9 @@ func (s *Server) handleQRISStatusSubtree(w http.ResponseWriter, r *http.Request)
 		"is_sandbox":          strings.EqualFold(gatewayName, "midtrans_sandbox"),
 		"snap_token":          snapToken.String,
 		"snap_redirect_url":   snapRedirectURL.String,
+		"va_bank":             vaBank.String,
+		"va_number":           vaNumber.String,
+		"biller_code":         billerCode.String,
 		"midtrans_client_key": s.midtransClientKey,
 		"status":              status,
 		"expires_at":          expiresAt.Format(time.RFC3339),
@@ -932,6 +962,9 @@ func ensureQRISSchema(db *sql.DB) {
 		`ALTER TABLE qris_transactions ADD COLUMN payment_gateway VARCHAR(32) DEFAULT 'qris_static' AFTER qris_payload`,
 		`ALTER TABLE qris_transactions ADD COLUMN snap_token VARCHAR(255) DEFAULT NULL AFTER payment_gateway`,
 		`ALTER TABLE qris_transactions ADD COLUMN snap_redirect_url TEXT DEFAULT NULL AFTER snap_token`,
+		`ALTER TABLE qris_transactions ADD COLUMN va_bank VARCHAR(32) DEFAULT NULL AFTER snap_redirect_url`,
+		`ALTER TABLE qris_transactions ADD COLUMN va_number VARCHAR(64) DEFAULT NULL AFTER va_bank`,
+		`ALTER TABLE qris_transactions ADD COLUMN biller_code VARCHAR(32) DEFAULT NULL AFTER va_number`,
 		`ALTER TABLE qris_transactions MODIFY COLUMN verified_by VARCHAR(64) DEFAULT NULL`,
 		`CREATE TABLE IF NOT EXISTS mutasis (
 			id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

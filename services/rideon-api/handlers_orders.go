@@ -269,7 +269,8 @@ type createOrderRequest struct {
 	CustomerID        string           `json:"customer_id"`
 	StoreID           *string          `json:"store_id"`
 	VehicleType       string           `json:"vehicle_type"`
-	PaymentMethod     string           `json:"payment_method"` // CASH or QRIS
+	PaymentMethod     string           `json:"payment_method"` // CASH, QRIS, BANK_TRANSFER, WALLET
+	BankCode          string           `json:"bank_code"`
 	PickupAddress     string           `json:"pickup_address"`
 	PickupLat         float64          `json:"pickup_lat"`
 	PickupLng         float64          `json:"pickup_lng"`
@@ -1143,7 +1144,7 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isPrepaidGatewayMethod(payMethod) && totalCustomerPay > 0 {
-		if qrisData, qErr := s.callPayGGenerateWithChannel(r.Context(), orderID, customerID, totalCustomerPay, payMethod); qErr == nil {
+		if qrisData, qErr := s.callPayGGenerateWithChannelAndBank(r.Context(), orderID, customerID, totalCustomerPay, payMethod, req.BankCode); qErr == nil {
 			resp["qris"] = qrisData
 		}
 		s.pingOrderRTDBAsync(orderID, initialStatus, "", req.PickupAddress, req.DropoffAddress, totalCustomerPay, nil)
@@ -1306,13 +1307,21 @@ func (s *Server) callPayGGenerate(ctx context.Context, orderID, userID string, a
 }
 
 func (s *Server) callPayGGenerateWithChannel(ctx context.Context, orderID, userID string, amount int64, channel string) (map[string]any, error) {
-	payload, _ := json.Marshal(map[string]any{
+	return s.callPayGGenerateWithChannelAndBank(ctx, orderID, userID, amount, channel, "")
+}
+
+func (s *Server) callPayGGenerateWithChannelAndBank(ctx context.Context, orderID, userID string, amount int64, channel, bankCode string) (map[string]any, error) {
+	bodyMap := map[string]any{
 		"purpose":  "ORDER_PAYMENT",
 		"channel":  channel,
 		"order_id": orderID,
 		"user_id":  userID,
 		"amount":   amount,
-	})
+	}
+	if strings.TrimSpace(bankCode) != "" {
+		bodyMap["bank_code"] = strings.TrimSpace(bankCode)
+	}
+	payload, _ := json.Marshal(bodyMap)
 	client := &http.Client{Timeout: 12 * time.Second}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.paygBaseURL+"/pay/qris/generate", bytes.NewReader(payload))
 	if err != nil {

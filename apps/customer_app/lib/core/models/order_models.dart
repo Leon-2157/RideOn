@@ -305,6 +305,9 @@ class QrisPaymentResult {
   final bool isSandbox;
   final String snapToken;
   final String snapRedirectUrl;
+  final String vaBank;
+  final String vaNumber;
+  final String billerCode;
   final String status;
   final String expiresAt;
 
@@ -323,11 +326,15 @@ class QrisPaymentResult {
     this.isSandbox = false,
     this.snapToken = '',
     this.snapRedirectUrl = '',
+    this.vaBank = '',
+    this.vaNumber = '',
+    this.billerCode = '',
     this.status = 'PENDING',
     this.expiresAt = '',
   });
 
   bool get hasMidtransSnap => snapRedirectUrl.trim().isNotEmpty;
+  bool get hasVirtualAccount => vaNumber.trim().isNotEmpty;
 
   bool get isPaid {
     final up = status.toUpperCase();
@@ -355,6 +362,9 @@ class QrisPaymentResult {
                 'midtrans_sandbox',
         snapToken: (j['snap_token'] ?? '').toString(),
         snapRedirectUrl: (j['snap_redirect_url'] ?? '').toString(),
+        vaBank: (j['va_bank'] ?? '').toString(),
+        vaNumber: (j['va_number'] ?? '').toString(),
+        billerCode: (j['biller_code'] ?? '').toString(),
         status: (j['status'] ?? 'PENDING').toString(),
         expiresAt: (j['expires_at'] ?? '').toString(),
       );

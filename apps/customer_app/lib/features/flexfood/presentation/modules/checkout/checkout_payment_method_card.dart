@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/constants/app_colors.dart';
 import 'package:rideon/core/models/customer_models.dart';
+import 'package:rideon/core/widgets/bank_va_widgets.dart';
 import 'package:rideon/core/widgets/qris_matrix_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class CheckoutPaymentMethodCard extends StatelessWidget {
   final String selectedPaymentMethod;
+  final String? selectedBankCode;
   final bool isQrScannedAndPaid;
   final bool isPreparingQris;
   final bool isCheckingQris;
@@ -14,11 +16,13 @@ class CheckoutPaymentMethodCard extends StatelessWidget {
   final String? paymentError;
   final int totalPrice;
   final ValueChanged<String> onSelectMethod;
+  final ValueChanged<String>? onSelectBank;
   final VoidCallback onCheckQrisStatus;
 
   const CheckoutPaymentMethodCard({
     super.key,
     required this.selectedPaymentMethod,
+    this.selectedBankCode,
     required this.isQrScannedAndPaid,
     required this.isPreparingQris,
     required this.isCheckingQris,
@@ -26,6 +30,7 @@ class CheckoutPaymentMethodCard extends StatelessWidget {
     required this.paymentError,
     required this.totalPrice,
     required this.onSelectMethod,
+    this.onSelectBank,
     required this.onCheckQrisStatus,
   });
 
@@ -158,8 +163,17 @@ class CheckoutPaymentMethodCard extends StatelessWidget {
             icon: Icons.account_balance_rounded,
             iconColor: const Color(0xFF2563EB),
             title: 'Transfer Bank (Virtual Account)',
-            subtitle: 'BCA, BNI, BRI, Mandiri, Permata via Midtrans',
+            subtitle: 'Pilih bank: BCA, BNI, BRI, Mandiri, Permata',
           ),
+          if (selectedPaymentMethod == 'bank_transfer' &&
+              onSelectBank != null) ...[
+            const SizedBox(height: 10),
+            VaBankSelector(
+              selectedBankCode: selectedBankCode,
+              disabled: isQrScannedAndPaid || isPreparingQris,
+              onSelectBank: onSelectBank!,
+            ),
+          ],
           if (isGateway) ...[
             const SizedBox(height: 12),
             _buildQrisPanel(context),
@@ -170,6 +184,28 @@ class CheckoutPaymentMethodCard extends StatelessWidget {
   }
 
   Widget _buildQrisPanel(BuildContext context) {
+    final bool isBankTransfer = selectedPaymentMethod == 'bank_transfer';
+    final bool hasBankSelected =
+        (selectedBankCode ?? '').trim().isNotEmpty;
+    final bool hasVa = qrisPayment?.hasVirtualAccount ?? false;
+    final bool showSnapButton = qrisPayment != null &&
+        qrisPayment!.hasMidtransSnap &&
+        !hasVa &&
+        !isQrScannedAndPaid;
+
+    final String panelTitle;
+    if (isBankTransfer) {
+      panelTitle = (qrisPayment?.isSandbox ?? false)
+          ? 'Pembayaran Virtual Account (Sandbox)'
+          : 'Pembayaran Virtual Account';
+    } else if (qrisPayment?.hasMidtransSnap ?? false) {
+      panelTitle = (qrisPayment?.isSandbox ?? false)
+          ? 'Pembayaran Midtrans (Sandbox)'
+          : 'Pembayaran Midtrans';
+    } else {
+      panelTitle = 'Scan QRIS Pembayaran';
+    }
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -183,11 +219,7 @@ class CheckoutPaymentMethodCard extends StatelessWidget {
       child: Column(
         children: [
           Text(
-            (qrisPayment?.hasMidtransSnap ?? false)
-                ? ((qrisPayment?.isSandbox ?? false)
-                    ? 'Pembayaran Midtrans (Sandbox)'
-                    : 'Pembayaran Midtrans')
-                : 'Scan QRIS Pembayaran',
+            panelTitle,
             style: GoogleFonts.poppins(
               fontSize: 11.5,
               fontWeight: FontWeight.w700,
@@ -203,7 +235,7 @@ class CheckoutPaymentMethodCard extends StatelessWidget {
               color: const Color(0xFF6B48FC),
             ),
           ),
-          if (qrisPayment != null && qrisPayment!.hasMidtransSnap && !isQrScannedAndPaid) ...[
+          if (showSnapButton) ...[
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
@@ -322,7 +354,26 @@ class CheckoutPaymentMethodCard extends StatelessWidget {
                 ],
               ),
             )
-          else
+          else if (isBankTransfer && !hasBankSelected)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                'Pilih salah satu bank di atas untuk menampilkan nomor Virtual Account.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  color: const Color(0xFF6B6680),
+                ),
+              ),
+            )
+          else if (isBankTransfer && hasVa)
+            VaPaymentDetailBox(
+              payment: qrisPayment!,
+              selectedBankCode: selectedBankCode,
+            )
+          else if (isBankTransfer)
+            const SizedBox.shrink()
+          else if (paymentError == null || qrisPayment != null)
             Column(
               children: [
                 QrisMatrixImage(

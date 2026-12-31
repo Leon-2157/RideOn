@@ -37,6 +37,7 @@ extension CustomerApiOrdersExt on CustomerApiService {
     required String serviceType,
     String vehicleType = 'MOTOR',
     String paymentMethod = 'CASH',
+    String? bankCode,
     String? storeId,
     required String pickupAddress,
     required String dropoffAddress,
@@ -71,6 +72,9 @@ extension CustomerApiOrdersExt on CustomerApiService {
     if (storeId != null && storeId.isNotEmpty) body['store_id'] = storeId;
     if (promoCode != null && promoCode.isNotEmpty) {
       body['promo_code'] = promoCode;
+    }
+    if (bankCode != null && bankCode.trim().isNotEmpty) {
+      body['bank_code'] = bankCode.trim().toLowerCase();
     }
     if (notes != null && notes.isNotEmpty) body['notes'] = notes;
 
@@ -204,6 +208,7 @@ extension CustomerApiOrdersExt on CustomerApiService {
     required String orderId,
     required int baseAmount,
     String channel = 'QRIS',
+    String? bankCode,
   }) async {
     await getToken();
     final body = <String, dynamic>{
@@ -213,6 +218,9 @@ extension CustomerApiOrdersExt on CustomerApiService {
       'base_amount': baseAmount,
       'amount': baseAmount,
     };
+    if (bankCode != null && bankCode.trim().isNotEmpty) {
+      body['bank_code'] = bankCode.trim().toLowerCase();
+    }
     if (_userId != null && _userId!.isNotEmpty) body['user_id'] = _userId;
     final data = await _requestJson('POST', '/pay/qris/generate', body: body);
     return QrisPaymentResult.fromJson(data);
@@ -247,6 +255,7 @@ extension CustomerApiOrdersExt on CustomerApiService {
   Future<QrisPaymentResult> generateCustomerTopUpQris({
     required int baseAmount,
     String channel = 'QRIS',
+    String? bankCode,
   }) async {
     await getToken();
     final body = <String, dynamic>{
@@ -255,6 +264,9 @@ extension CustomerApiOrdersExt on CustomerApiService {
       'base_amount': baseAmount,
       'amount': baseAmount,
     };
+    if (bankCode != null && bankCode.trim().isNotEmpty) {
+      body['bank_code'] = bankCode.trim().toLowerCase();
+    }
     if (_userId != null && _userId!.isNotEmpty) body['user_id'] = _userId;
     final data = await _requestJson('POST', '/pay/qris/generate', body: body);
     return QrisPaymentResult.fromJson(data);

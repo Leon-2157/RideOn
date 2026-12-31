@@ -99,6 +99,7 @@ class CheckoutView extends StatefulWidget {
 
 class _CheckoutViewState extends State<CheckoutView> {
   String _selectedPaymentMethod = 'tunai';
+  String? _selectedBankCode;
   bool _isQrScannedAndPaid = false;
   Timer? _qrVerificationTimer;
   Timer? _qrisPollTimer;
@@ -183,6 +184,7 @@ class _CheckoutViewState extends State<CheckoutView> {
       _abandonPendingQrisOrder();
       setState(() {
         _selectedPaymentMethod = method;
+        _selectedBankCode = null;
         _paymentError = null;
       });
     } else if (method == 'qris' || method == 'bank_transfer') {
@@ -194,9 +196,20 @@ class _CheckoutViewState extends State<CheckoutView> {
       _rtdbOrderSub?.cancel();
       setState(() {
         _selectedPaymentMethod = method;
+        if (method == 'qris') _selectedBankCode = null;
         _isQrScannedAndPaid = false;
         _paymentError = null;
       });
+
+      if (method == 'bank_transfer') {
+        if (_selectedBankCode != null && _selectedBankCode!.isNotEmpty) {
+          if (!CustomerApiService.enableLocalFallback &&
+              CustomerApiService().hasSession) {
+            _prepareLiveQrisOrder();
+          }
+        }
+        return;
+      }
 
       if (!CustomerApiService.enableLocalFallback &&
           CustomerApiService().hasSession) {
@@ -207,6 +220,32 @@ class _CheckoutViewState extends State<CheckoutView> {
               'Silakan masuk ke akun terlebih dahulu untuk membuat pembayaran non-tunai.';
         });
       }
+    }
+  }
+
+  void _onSelectBank(String bankCode) {
+    if (_isQrScannedAndPaid) return;
+    if (_selectedBankCode == bankCode && _qrisPayment != null) return;
+    if (_createdOrderId != null) {
+      _abandonPendingQrisOrder();
+    }
+    _qrVerificationTimer?.cancel();
+    _qrisPollTimer?.cancel();
+    _rtdbOrderSub?.cancel();
+    setState(() {
+      _selectedPaymentMethod = 'bank_transfer';
+      _selectedBankCode = bankCode;
+      _isQrScannedAndPaid = false;
+      _paymentError = null;
+    });
+    if (!CustomerApiService.enableLocalFallback &&
+        CustomerApiService().hasSession) {
+      _prepareLiveQrisOrder();
+    } else {
+      setState(() {
+        _paymentError =
+            'Silakan masuk ke akun terlebih dahulu untuk membuat pembayaran Virtual Account.';
+      });
     }
   }
 
@@ -255,6 +294,7 @@ class _CheckoutViewState extends State<CheckoutView> {
       serviceType: 'FLEX_FOOD',
       vehicleType: 'MOTOR',
       paymentMethod: paymentMethod,
+      bankCode: paymentMethod == 'BANK_TRANSFER' ? _selectedBankCode : null,
       storeId: targetStoreId.isNotEmpty ? targetStoreId : null,
       pickupAddress: widget.restaurantName,
       dropoffAddress: widget.deliveryAddress,
@@ -314,6 +354,7 @@ class _CheckoutViewState extends State<CheckoutView> {
             orderId: order.id,
             baseAmount: base,
             channel: apiMethod,
+            bankCode: apiMethod == 'BANK_TRANSFER' ? _selectedBankCode : null,
           );
       if (!mounted) return;
       setState(() {
@@ -498,6 +539,7 @@ class _CheckoutViewState extends State<CheckoutView> {
                   const SizedBox(height: 14),
                   CheckoutPaymentMethodCard(
                     selectedPaymentMethod: _selectedPaymentMethod,
+                    selectedBankCode: _selectedBankCode,
                     isQrScannedAndPaid: _isQrScannedAndPaid,
                     isPreparingQris: _isPreparingQris,
                     isCheckingQris: _isCheckingQris,
@@ -505,6 +547,7 @@ class _CheckoutViewState extends State<CheckoutView> {
                     paymentError: _paymentError,
                     totalPrice: widget.totalPrice,
                     onSelectMethod: _onSelectMethod,
+                    onSelectBank: _onSelectBank,
                     onCheckQrisStatus: () => _checkQrisStatus(silent: false),
                   ),
                   const SizedBox(height: 14),
