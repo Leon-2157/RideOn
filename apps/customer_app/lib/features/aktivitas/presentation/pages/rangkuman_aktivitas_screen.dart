@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rideon/core/widgets/food_review_field.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/models/customer_models.dart';
@@ -37,6 +38,9 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
   bool _ratingSent = false;
   bool _checkingRating = false;
   bool _ratingUnavailable = false;
+  String _publicFoodReview = '';
+  bool get _isFood => (widget.activity['service'] ?? _order?.serviceType ?? '')
+      .toString().toLowerCase().contains('food');
   CustomerOrder? _order;
   bool _isStoreFavorite = false;
   String? _storeFavoriteId;
@@ -562,6 +566,10 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                       CustomerApiService().hasSession &&
                       !CustomerApiService.enableLocalFallback) ...[
                     const SizedBox(height: 10),
+                    if (_isFood) ...[
+                      FoodReviewField(onChanged: (value) => _publicFoodReview = value),
+                      const SizedBox(height: 10),
+                    ],
                     ElevatedButton.icon(
                       key: const ValueKey('btn_submit_activity_rating'),
                       onPressed: _isSubmittingRating
@@ -570,15 +578,12 @@ class _RangkumanAktivitasScreenState extends State<RangkumanAktivitasScreen> {
                               if (_isSubmittingRating || _ratingSent) return;
                               final id = _orderId;
                               setState(() => _isSubmittingRating = true);
-                              final isFood = (widget.activity['service'] ?? '')
-                                  .toString()
-                                  .toLowerCase()
-                                  .contains('food');
                               try {
                                 await CustomerApiService().submitRating(
                                   id,
                                   driverScore: _driverRating,
-                                  storeScore: isFood ? _foodRating : null,
+                                  storeScore: _isFood ? _foodRating : null,
+                                  publicFoodReview: _isFood ? _publicFoodReview : '',
                                 );
                                 if (!context.mounted || id != _orderId) return;
                                 setState(() {

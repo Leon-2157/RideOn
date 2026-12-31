@@ -1,3 +1,5 @@
+import 'package:rideon/core/widgets/food_vouchers.dart';
+
 import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -37,6 +39,10 @@ class CheckoutView extends StatefulWidget {
   final int deliveryFee;
   final int serviceFee;
   final int discountAmount;
+  final List<String> storeVoucherIds;
+  final Map<String, int> storeDiscounts;
+  final ValueChanged<VoucherSelection>? onSelectVouchers;
+  int get storeDiscount => storeDiscounts.values.fold(0, (a, b) => a + b);
   final String promoCode;
   final String? promoFeedbackMessage;
   final bool isEstimatingPromo;
@@ -77,6 +83,9 @@ class CheckoutView extends StatefulWidget {
     required this.deliveryFee,
     required this.serviceFee,
     this.discountAmount = 0,
+    this.storeVoucherIds = const [],
+    this.storeDiscounts = const {},
+    this.onSelectVouchers,
     this.promoCode = '',
     this.promoFeedbackMessage,
     this.isEstimatingPromo = false,
@@ -99,6 +108,7 @@ class CheckoutView extends StatefulWidget {
 
 class _CheckoutViewState extends State<CheckoutView> {
   String _selectedPaymentMethod = 'tunai';
+  String? _selectedBankCode;
   bool _isQrScannedAndPaid = false;
   Timer? _qrVerificationTimer;
   Timer? _qrisPollTimer;
@@ -152,9 +162,11 @@ class _CheckoutViewState extends State<CheckoutView> {
   void didUpdateWidget(covariant CheckoutView oldWidget) {
     super.didUpdateWidget(oldWidget);
     final totalChanged = widget.totalPrice != oldWidget.totalPrice ||
-        widget.promoCode != oldWidget.promoCode;
+        widget.promoCode != oldWidget.promoCode ||
+        widget.storeVoucherIds.join(',') != oldWidget.storeVoucherIds.join(',');
     if (totalChanged &&
-        _selectedPaymentMethod == 'qris' &&
+        (_selectedPaymentMethod == 'qris' ||
+            _selectedPaymentMethod == 'bank_transfer') &&
         !_isQrScannedAndPaid &&
         !CustomerApiService.enableLocalFallback &&
         _createdOrderId != null) {
@@ -163,7 +175,9 @@ class _CheckoutViewState extends State<CheckoutView> {
       _abandonPendingQrisOrder();
       if (CustomerApiService().hasSession) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _selectedPaymentMethod == 'qris') {
+          if (mounted &&
+              (_selectedPaymentMethod == 'qris' ||
+                  _selectedPaymentMethod == 'bank_transfer')) {
             _prepareLiveQrisOrder();
           }
         });
@@ -172,25 +186,40 @@ class _CheckoutViewState extends State<CheckoutView> {
   }
 
   void _onSelectMethod(String method) {
-    if (method == 'tunai') {
+    if (method == 'tunai' || method == 'dompet') {
       if (_isQrScannedAndPaid) return;
       _qrVerificationTimer?.cancel();
       _qrisPollTimer?.cancel();
       _rtdbOrderSub?.cancel();
       _abandonPendingQrisOrder();
       setState(() {
-        _selectedPaymentMethod = 'tunai';
+        _selectedPaymentMethod = method;
+        _selectedBankCode = null;
         _paymentError = null;
       });
-    } else if (method == 'qris') {
+    } else if (method == 'qris' || method == 'bank_transfer') {
+      if (_selectedPaymentMethod != method && _createdOrderId != null) {
+        _abandonPendingQrisOrder();
+      }
       _qrVerificationTimer?.cancel();
       _qrisPollTimer?.cancel();
       _rtdbOrderSub?.cancel();
       setState(() {
-        _selectedPaymentMethod = 'qris';
+        _selectedPaymentMethod = method;
+        if (method == 'qris') _selectedBankCode = null;
         _isQrScannedAndPaid = false;
         _paymentError = null;
       });
+
+      if (method == 'bank_transfer') {
+        if (_selectedBankCode != null && _selectedBankCode!.isNotEmpty) {
+          if (!CustomerApiService.enableLocalFallback &&
+              CustomerApiService().hasSession) {
+            _prepareLiveQrisOrder();
+          }
+        }
+        return;
+      }
 
       if (!CustomerApiService.enableLocalFallback &&
           CustomerApiService().hasSession) {
@@ -198,9 +227,35 @@ class _CheckoutViewState extends State<CheckoutView> {
       } else {
         setState(() {
           _paymentError =
-              'Silakan masuk ke akun terlebih dahulu untuk membuat QRIS pembayaran.';
+              'Silakan masuk ke akun terlebih dahulu untuk membuat pembayaran non-tunai.';
         });
       }
+    }
+  }
+
+  void _onSelectBank(String bankCode) {
+    if (_isQrScannedAndPaid) return;
+    if (_selectedBankCode == bankCode && _qrisPayment != null) return;
+    if (_createdOrderId != null) {
+      _abandonPendingQrisOrder();
+    }
+    _qrVerificationTimer?.cancel();
+    _qrisPollTimer?.cancel();
+    _rtdbOrderSub?.cancel();
+    setState(() {
+      _selectedPaymentMethod = 'bank_transfer';
+      _selectedBankCode = bankCode;
+      _isQrScannedAndPaid = false;
+      _paymentError = null;
+    });
+    if (!CustomerApiService.enableLocalFallback &&
+        CustomerApiService().hasSession) {
+      _prepareLiveQrisOrder();
+    } else {
+      setState(() {
+        _paymentError =
+            'Silakan masuk ke akun terlebih dahulu untuk membuat pembayaran Virtual Account.';
+      });
     }
   }
 
@@ -249,6 +304,7 @@ class _CheckoutViewState extends State<CheckoutView> {
       serviceType: 'FLEX_FOOD',
       vehicleType: 'MOTOR',
       paymentMethod: paymentMethod,
+      bankCode: paymentMethod == 'BANK_TRANSFER' ? _selectedBankCode : null,
       storeId: targetStoreId.isNotEmpty ? targetStoreId : null,
       pickupAddress: widget.restaurantName,
       dropoffAddress: widget.deliveryAddress,
@@ -257,6 +313,8 @@ class _CheckoutViewState extends State<CheckoutView> {
       dropoffLat: widget.dropoffLat,
       dropoffLng: widget.dropoffLng,
       itemsSubtotal: widget.subtotalPrice,
+      storeVoucherIds: widget.storeVoucherIds,
+      expectedDiscount: widget.storeVoucherIds.isNotEmpty||widget.promoCode.isNotEmpty ? widget.discountAmount : null,
       promoCode: widget.promoCode.trim().isNotEmpty
           ? widget.promoCode.trim().toUpperCase()
           : null,
@@ -269,6 +327,7 @@ class _CheckoutViewState extends State<CheckoutView> {
   }
 
   Future<void> _prepareLiveQrisOrder() async {
+    if (widget.isEstimatingPromo || _isPreparingQris) return;
     final ready = await ensureAccountReadyForOrder(context);
     if (!ready || !mounted) {
       setState(() => _selectedPaymentMethod = 'tunai');
@@ -292,11 +351,13 @@ class _CheckoutViewState extends State<CheckoutView> {
     });
     try {
       final api = CustomerApiService();
+      final apiMethod =
+          _selectedPaymentMethod == 'bank_transfer' ? 'BANK_TRANSFER' : 'QRIS';
       late final CustomerOrder order;
       if (_createdOrderId != null && _createdOrderId!.isNotEmpty) {
         order = await api.getOrder(_createdOrderId!);
       } else {
-        order = await _createFoodOrder('QRIS');
+        order = await _createFoodOrder(apiMethod);
       }
       final base = order.totalCustomerPay > 0
           ? order.totalCustomerPay
@@ -305,6 +366,8 @@ class _CheckoutViewState extends State<CheckoutView> {
           await api.generateOrderQris(
             orderId: order.id,
             baseAmount: base,
+            channel: apiMethod,
+            bankCode: apiMethod == 'BANK_TRANSFER' ? _selectedBankCode : null,
           );
       if (!mounted) return;
       setState(() {
@@ -393,7 +456,7 @@ class _CheckoutViewState extends State<CheckoutView> {
   }
 
   Future<void> _handlePlaceOrderPressed() async {
-    if (_isSubmittingOrder) return;
+    if (_isSubmittingOrder || widget.isEstimatingPromo) return;
     if (!CustomerApiService.enableLocalFallback) {
       final ready = await ensureAccountReadyForOrder(context);
       if (!ready || !mounted) return;
@@ -411,11 +474,14 @@ class _CheckoutViewState extends State<CheckoutView> {
     }
     if (CustomerApiService().hasSession &&
         !CustomerApiService.enableLocalFallback &&
-        _selectedPaymentMethod == 'tunai' &&
+        (_selectedPaymentMethod == 'tunai' ||
+            _selectedPaymentMethod == 'dompet') &&
         (_createdOrderId == null || _createdOrderId!.isEmpty)) {
       setState(() => _isSubmittingOrder = true);
       try {
-        await _createFoodOrder('CASH');
+        await _createFoodOrder(
+          _selectedPaymentMethod == 'dompet' ? 'WALLET' : 'CASH',
+        );
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -444,7 +510,10 @@ class _CheckoutViewState extends State<CheckoutView> {
   @override
   Widget build(BuildContext context) {
     final bool canOrder = _selectedPaymentMethod == 'tunai' ||
-        (_selectedPaymentMethod == 'qris' && _isQrScannedAndPaid);
+        _selectedPaymentMethod == 'dompet' ||
+        ((_selectedPaymentMethod == 'qris' ||
+                _selectedPaymentMethod == 'bank_transfer') &&
+            _isQrScannedAndPaid);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -483,6 +552,7 @@ class _CheckoutViewState extends State<CheckoutView> {
                   const SizedBox(height: 14),
                   CheckoutPaymentMethodCard(
                     selectedPaymentMethod: _selectedPaymentMethod,
+                    selectedBankCode: _selectedBankCode,
                     isQrScannedAndPaid: _isQrScannedAndPaid,
                     isPreparingQris: _isPreparingQris,
                     isCheckingQris: _isCheckingQris,
@@ -490,19 +560,59 @@ class _CheckoutViewState extends State<CheckoutView> {
                     paymentError: _paymentError,
                     totalPrice: widget.totalPrice,
                     onSelectMethod: _onSelectMethod,
+                    onSelectBank: _onSelectBank,
                     onCheckQrisStatus: () => _checkQrisStatus(silent: false),
                   ),
                   const SizedBox(height: 14),
                   if (widget.onApplyPromo != null) ...[
-                    PromoVoucherBar(
+                    if (widget.onSelectVouchers != null &&
+                        widget.cartItems.isNotEmpty &&
+                        !CustomerApiService.enableLocalFallback)
+                      IgnorePointer(
+                        ignoring:
+                            widget.isEstimatingPromo ||
+                            _isPreparingQris ||
+                            _isQrScannedAndPaid ||
+                            _isSubmittingOrder,
+                        child: FoodVouchers(
+                          cart: {
+                            for (final item in widget.cartItems)
+                              if (item.storeId.isNotEmpty)
+                                item.storeId: (
+                                  name: item.storeName,
+                                  subtotal: widget.cartItems
+                                      .where((e) => e.storeId == item.storeId)
+                                      .fold<int>(
+                                        0,
+                                        (sum, e) => sum + e.lineTotal,
+                                      ),
+                                ),
+                          },
+                          selected: (
+                            ids: widget.storeVoucherIds,
+                            code: widget.promoCode,
+                          ),
+                          apply: widget.onSelectVouchers!,
+                        ),
+                      ),
+                    IgnorePointer(
+                      ignoring:
+                          _isPreparingQris ||
+                          _isQrScannedAndPaid ||
+                          _isSubmittingOrder,
+                      child: PromoVoucherBar(
                       serviceType: 'FLEX_FOOD',
                       storeId: widget.storeId,
                       appliedCode: widget.promoCode,
-                      discountAmount: widget.discountAmount,
+                      discountAmount: widget.discountAmount - widget.storeDiscount,
                       feedbackMessage: widget.promoFeedbackMessage,
-                      isLoading: widget.isEstimatingPromo,
+                      isLoading: widget.isEstimatingPromo ||
+                            _isPreparingQris ||
+                            _isQrScannedAndPaid ||
+                            _isSubmittingOrder,
                       onApplyCode: widget.onApplyPromo!,
                       onRemoveCode: widget.onRemovePromo ?? () {},
+                      ),
                     ),
                     const SizedBox(height: 14),
                   ],
@@ -513,13 +623,15 @@ class _CheckoutViewState extends State<CheckoutView> {
                     extraStoreCount: widget.extraStoreCount,
                     extraStoreFee: widget.extraStoreFee,
                     serviceFee: widget.serviceFee,
-                    discountAmount: widget.discountAmount,
+                    discountAmount: widget.discountAmount - widget.storeDiscount,
+                    storeDiscounts: widget.storeDiscounts,
                     promoCode: widget.promoCode,
                     totalPrice: widget.totalPrice,
                   ),
                   const SizedBox(height: 24),
                   ElevatedButton(
-                    onPressed: (canOrder && !_isSubmittingOrder)
+                    onPressed: (canOrder && !_isSubmittingOrder &&
+                            !widget.isEstimatingPromo)
                         ? _handlePlaceOrderPressed
                         : null,
                     style: ElevatedButton.styleFrom(

@@ -735,7 +735,8 @@ func (s *Server) handlePromotions(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		rows, err := s.db.QueryContext(r.Context(), `
 			SELECT id, code, title, COALESCE(description, ''), COALESCE(banner_url, ''), discount_type, discount_value,
-			       min_order_amount, COALESCE(max_discount_amount, 0), quota, used_count, is_active
+			       min_order_amount, COALESCE(max_discount_amount, 0), quota, used_count, is_active,
+                   service_type,COALESCE(store_id,''),start_at<=NOW() AND (end_at IS NULL OR end_at>=NOW())
 			FROM promotions
 			ORDER BY is_active DESC, created_at DESC
 		`)
@@ -747,11 +748,12 @@ func (s *Server) handlePromotions(w http.ResponseWriter, r *http.Request) {
 		var list []map[string]any
 		for rows.Next() {
 			var (
-				id, code, title, desc, bannerURL, dType string
+				id, code, title, desc, bannerURL, dType, targetService, targetStore string
+				varInWindow                                                         bool
 				dVal, minOrd, maxDisc                   int64
 				quota, usedCount, isActive              int
 			)
-			if err := rows.Scan(&id, &code, &title, &desc, &bannerURL, &dType, &dVal, &minOrd, &maxDisc, &quota, &usedCount, &isActive); err != nil {
+			if err := rows.Scan(&id, &code, &title, &desc, &bannerURL, &dType, &dVal, &minOrd, &maxDisc, &quota, &usedCount, &isActive, &targetService, &targetStore, &varInWindow); err != nil {
 				continue
 			}
 			list = append(list, map[string]any{
@@ -767,6 +769,7 @@ func (s *Server) handlePromotions(w http.ResponseWriter, r *http.Request) {
 				"quota":               quota,
 				"used_count":          usedCount,
 				"is_active":           isActive == 1,
+				"in_window":           varInWindow, "service_type": targetService, "store_id": targetStore,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"promotions": list})
@@ -1038,4 +1041,3 @@ func (s *Server) handleFavoriteByID(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
 }
-

@@ -70,6 +70,7 @@ class ShoppingReceiptView extends StatefulWidget {
 
 class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
   String? _selectedPaymentMethod;
+  String? _selectedBankCode;
   bool _isQrScannedAndPaid = false;
   Timer? _qrVerificationTimer;
   Timer? _qrisPollTimer;
@@ -143,7 +144,10 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
     return gross < 0 ? 0 : gross;
   }
 
-  Future<void> _prepareLiveQris() async {
+  Future<void> _prepareLiveQris({
+    String channel = 'QRIS',
+    String? bankCode,
+  }) async {
     final oid = widget.orderId ?? '';
     if (oid.isEmpty) return;
     setState(() => _qrisError = null);
@@ -151,6 +155,8 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
       final res = await CustomerApiService().generateOrderQris(
         orderId: oid,
         baseAmount: _actualGrandTotal,
+        channel: channel,
+        bankCode: bankCode,
       );
       if (!mounted) return;
       setState(() {
@@ -224,7 +230,10 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
   @override
   Widget build(BuildContext context) {
     final bool canCompletePayment = _selectedPaymentMethod == 'tunai' ||
-        (_selectedPaymentMethod == 'qris' && _isQrScannedAndPaid);
+        (_selectedPaymentMethod == 'dompet' && _isQrScannedAndPaid) ||
+        ((_selectedPaymentMethod == 'qris' ||
+                _selectedPaymentMethod == 'bank_transfer') &&
+            _isQrScannedAndPaid);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F5FF),
@@ -323,6 +332,7 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
                   const SizedBox(height: 16),
                   ShoppingPaymentMethodSection(
                     selectedPaymentMethod: _selectedPaymentMethod,
+                    selectedBankCode: _selectedBankCode,
                     isQrScannedAndPaid: _isQrScannedAndPaid,
                     isCheckingQris: _isCheckingQris,
                     driverName: widget.driverName,
@@ -332,6 +342,102 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
                     onSelectTunai: () {
                       _qrVerificationTimer?.cancel();
                       setState(() => _selectedPaymentMethod = 'tunai');
+                    },
+                    onSelectDompet: () async {
+                      _qrVerificationTimer?.cancel();
+                      _qrisPollTimer?.cancel();
+                      _rtdbSub?.cancel();
+                      setState(() {
+                        _selectedPaymentMethod = 'dompet';
+                        _qrisError = null;
+                      });
+                      if (CustomerApiService.enableLocalFallback) {
+                        setState(() => _isQrScannedAndPaid = true);
+                        return;
+                      }
+                      final oid = widget.orderId ?? '';
+                      if (oid.isEmpty || !CustomerApiService().hasSession) {
+                        setState(() {
+                          _qrisError =
+                              'Order belum terdaftar di server untuk pembayaran Dompet.';
+                        });
+                        return;
+                      }
+                      try {
+                        await CustomerApiService().payOrderWithWallet(
+                          orderId: oid,
+                          amount: _actualGrandTotal,
+                        );
+                        if (!mounted) return;
+                        setState(() => _isQrScannedAndPaid = true);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Pembayaran via Dompet RideOn berhasil!',
+                            ),
+                          ),
+                        );
+                      } catch (e) {
+                        if (!mounted) return;
+                        setState(() => _selectedPaymentMethod = 'tunai');
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Gagal bayar via Dompet: $e')),
+                        );
+                      }
+                    },
+                    onSelectBankTransfer: () {
+                      _qrVerificationTimer?.cancel();
+                      _qrisPollTimer?.cancel();
+                      _rtdbSub?.cancel();
+                      setState(() {
+                        _selectedPaymentMethod = 'bank_transfer';
+                        _isQrScannedAndPaid = false;
+                        _qrisError = null;
+                      });
+                      if (_selectedBankCode != null &&
+                          _selectedBankCode!.isNotEmpty &&
+                          !CustomerApiService.enableLocalFallback &&
+                          (widget.orderId ?? '').isNotEmpty &&
+                          CustomerApiService().hasSession) {
+                        _prepareLiveQris(
+                          channel: 'BANK_TRANSFER',
+                          bankCode: _selectedBankCode,
+                        );
+                      }
+                    },
+                    onSelectBank: (bankCode) {
+                      _qrVerificationTimer?.cancel();
+                      _qrisPollTimer?.cancel();
+                      _rtdbSub?.cancel();
+                      setState(() {
+                        _selectedPaymentMethod = 'bank_transfer';
+                        _selectedBankCode = bankCode;
+                        _isQrScannedAndPaid = false;
+                        _qrisPayment = null;
+                        _qrisError = null;
+                      });
+                      if (!CustomerApiService.enableLocalFallback) {
+                        if ((widget.orderId ?? '').isNotEmpty &&
+                            CustomerApiService().hasSession) {
+                          _prepareLiveQris(
+                            channel: 'BANK_TRANSFER',
+                            bankCode: bankCode,
+                          );
+                        } else {
+                          setState(() {
+                            _qrisError =
+                                'Order belum terdaftar di server untuk Transfer Bank.';
+                          });
+                        }
+                      } else {
+                        _qrVerificationTimer =
+                            Timer(const Duration(seconds: 5), () {
+                          if (mounted &&
+                              _selectedPaymentMethod == 'bank_transfer') {
+                            setState(() => _isQrScannedAndPaid = true);
+                          }
+                        });
+                      }
                     },
                     onSelectQris: () {
                       _qrVerificationTimer?.cancel();
@@ -344,7 +450,7 @@ class _ShoppingReceiptViewState extends State<ShoppingReceiptView> {
                       if (!CustomerApiService.enableLocalFallback) {
                         if ((widget.orderId ?? '').isNotEmpty &&
                             CustomerApiService().hasSession) {
-                          _prepareLiveQris();
+                          _prepareLiveQris(channel: 'QRIS');
                         } else {
                           setState(() {
                             _qrisError =

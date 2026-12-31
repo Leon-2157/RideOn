@@ -350,7 +350,7 @@ func (s *Server) pushOpenOrdersToDriverAsync(driverID string) int {
 		  AND customer_id <> ?
 		  AND talangan_est_amount <= ?
 		  AND COALESCE(searching_started_at, created_at) >= DATE_SUB(NOW(), INTERVAL ? MINUTE)
-		  AND NOT (payment_method = 'QRIS' AND payment_status <> 'PAID')
+		  AND NOT (payment_method IN ('QRIS', 'BANK_TRANSFER') AND payment_status <> 'PAID')
 		ORDER BY created_at ASC
 		LIMIT 20
 	`, vehicleType, userID, cashFloat, timeoutMin)
@@ -511,7 +511,7 @@ func (s *Server) cancelAndRefundOrderWithGuardTx(
 			if _, uErr := tx.ExecContext(ctx, `UPDATE wallets SET balance = ? WHERE id = ?`, balAfter, wID); uErr != nil {
 				return nil, http.StatusInternalServerError, uErr
 			}
-			desc := fmt.Sprintf("Refund Pembayaran QRIS Pesanan %s", orderCode)
+			desc := fmt.Sprintf("Refund Pembayaran Pesanan %s", orderCode)
 			if _, tErr := tx.ExecContext(ctx, `
 				INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description, actor_user_id)
 				VALUES (?, ?, 'MANUAL_ADJUST', ?, ?, ?, 'ORDER_REFUND', ?, ?, ?)

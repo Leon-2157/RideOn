@@ -5,7 +5,9 @@ import 'package:rideon/core/constants/app_assets.dart';
 import 'package:rideon/core/constants/app_colors.dart';
 import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
+import 'package:rideon/core/widgets/bank_va_widgets.dart';
 import 'package:rideon/core/widgets/qris_matrix_image.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class DompetScreen extends StatefulWidget {
   final VoidCallback? onBack;
@@ -83,6 +85,8 @@ class _DompetScreenState extends State<DompetScreen> {
   void _showTopUpQrisSheet() {
     final presets = [10000, 20000, 50000, 100000, 200000];
     int selectedAmount = 50000;
+    String selectedChannel = 'QRIS';
+    String? selectedBankCode;
     final customController = TextEditingController();
     bool creating = false;
 
@@ -114,7 +118,7 @@ class _DompetScreenState extends State<DompetScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Top Up Saldo via QRIS',
+                        'Top Up Saldo Dompet RideOn',
                         style: GoogleFonts.poppins(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -178,12 +182,84 @@ class _DompetScreenState extends State<DompetScreen> {
                       }
                     },
                   ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Metode Pembayaran (Midtrans)',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF17152B),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          avatar: Icon(
+                            Icons.qr_code_2_rounded,
+                            size: 16,
+                            color: selectedChannel == 'QRIS'
+                                ? Colors.white
+                                : const Color(0xFF6B48FC),
+                          ),
+                          label: const Text('QRIS'),
+                          selected: selectedChannel == 'QRIS',
+                          selectedColor: const Color(0xFF6B48FC),
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: selectedChannel == 'QRIS'
+                                ? Colors.white
+                                : const Color(0xFF17152B),
+                          ),
+                          onSelected: (_) =>
+                              setSheetState(() => selectedChannel = 'QRIS'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ChoiceChip(
+                          avatar: Icon(
+                            Icons.account_balance_rounded,
+                            size: 16,
+                            color: selectedChannel == 'BANK_TRANSFER'
+                                ? Colors.white
+                                : const Color(0xFF2563EB),
+                          ),
+                          label: const Text('Transfer Bank'),
+                          selected: selectedChannel == 'BANK_TRANSFER',
+                          selectedColor: const Color(0xFF6B48FC),
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: selectedChannel == 'BANK_TRANSFER'
+                                ? Colors.white
+                                : const Color(0xFF17152B),
+                          ),
+                          onSelected: (_) => setSheetState(
+                            () => selectedChannel = 'BANK_TRANSFER',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (selectedChannel == 'BANK_TRANSFER') ...[
+                    const SizedBox(height: 12),
+                    VaBankSelector(
+                      selectedBankCode: selectedBankCode,
+                      onSelectBank: (bankCode) =>
+                          setSheetState(() => selectedBankCode = bankCode),
+                    ),
+                  ],
                   const SizedBox(height: 18),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       key: const ValueKey('btn_customer_generate_qris'),
-                      onPressed: creating
+                      onPressed: (creating ||
+                              (selectedChannel == 'BANK_TRANSFER' &&
+                                  (selectedBankCode ?? '').isEmpty))
                           ? null
                           : () async {
                               if (selectedAmount < 10000) {
@@ -199,6 +275,10 @@ class _DompetScreenState extends State<DompetScreen> {
                                 final qris = await CustomerApiService()
                                     .generateCustomerTopUpQris(
                                   baseAmount: selectedAmount,
+                                  channel: selectedChannel,
+                                  bankCode: selectedChannel == 'BANK_TRANSFER'
+                                      ? selectedBankCode
+                                      : null,
                                 );
                                 if (!sheetCtx.mounted || !mounted) return;
                                 Navigator.pop(sheetCtx);
@@ -208,7 +288,7 @@ class _DompetScreenState extends State<DompetScreen> {
                                 setSheetState(() => creating = false);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('Gagal membuat QRIS Top Up: $e'),
+                                    content: Text('Gagal membuat Top Up: $e'),
                                   ),
                                 );
                               }
@@ -222,9 +302,17 @@ class _DompetScreenState extends State<DompetScreen> {
                                 color: Colors.white,
                               ),
                             )
-                          : const Icon(Icons.qr_code_2_rounded),
+                          : Icon(
+                              selectedChannel == 'BANK_TRANSFER'
+                                  ? Icons.account_balance_rounded
+                                  : Icons.qr_code_2_rounded,
+                            ),
                       label: Text(
-                        creating ? 'Membuat QRIS...' : 'Buat Kode QRIS',
+                        creating
+                            ? 'Menyiapkan Pembayaran...'
+                            : (selectedChannel == 'BANK_TRANSFER'
+                                ? 'Lanjut Transfer Bank (VA)'
+                                : 'Lanjut Bayar QRIS'),
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       style: ElevatedButton.styleFrom(
@@ -259,7 +347,13 @@ class _DompetScreenState extends State<DompetScreen> {
               borderRadius: BorderRadius.circular(20),
             ),
             title: Text(
-              'Top Up QRIS Dinamis',
+              currentQris.hasVirtualAccount
+                  ? 'Top Up Virtual Account'
+                  : (currentQris.hasMidtransSnap
+                      ? (currentQris.isSandbox
+                          ? 'Top Up via Midtrans (Sandbox)'
+                          : 'Top Up via Midtrans')
+                      : 'Top Up QRIS Dinamis'),
               style: GoogleFonts.poppins(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -271,10 +365,11 @@ class _DompetScreenState extends State<DompetScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Nominal Dasar: ${_formatRp(currentQris.baseAmount)}'),
-                  Text('Kode Unik: +${currentQris.uniqueCode}'),
+                  if (currentQris.uniqueCode > 0)
+                    Text('Kode Unik: +${currentQris.uniqueCode}'),
                   const SizedBox(height: 6),
                   Text(
-                    'Total Transfer Tepat: ${_formatRp(currentQris.payableAmount)}',
+                    'Total Pembayaran: ${_formatRp(currentQris.payableAmount)}',
                     style: const TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 15,
@@ -283,27 +378,64 @@ class _DompetScreenState extends State<DompetScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text('Status: ${currentQris.status}'),
-                  const SizedBox(height: 12),
-                  Center(
-                    child: QrisMatrixImage(
-                      qrPngBase64: currentQris.qrPngBase64,
-                      qrSvg: currentQris.qrSvg,
-                      size: 190,
+                  if (currentQris.hasVirtualAccount) ...[
+                    const SizedBox(height: 12),
+                    VaPaymentDetailBox(payment: currentQris),
+                  ] else ...[
+                    if (currentQris.hasMidtransSnap) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: () async {
+                            final uri = Uri.tryParse(currentQris.snapRedirectUrl);
+                            if (uri == null) return;
+                            final opened = await launchUrl(
+                              uri,
+                              mode: LaunchMode.inAppBrowserView,
+                            );
+                            if (!opened) {
+                              await launchUrl(
+                                uri,
+                                mode: LaunchMode.externalApplication,
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.payment_rounded, size: 18),
+                          label: Text(
+                            currentQris.isSandbox
+                                ? 'Bayar via Midtrans (Sandbox)'
+                                : 'Bayar via Midtrans',
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF6B48FC),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Center(
+                      child: QrisMatrixImage(
+                        qrPngBase64: currentQris.qrPngBase64,
+                        qrSvg: currentQris.qrSvg,
+                        size: 190,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(
-                        ClipboardData(text: currentQris.qrisPayload),
-                      );
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Payload QRIS disalin')),
-                      );
-                    },
-                    icon: const Icon(Icons.copy, size: 16),
-                    label: const Text('Salin Payload QRIS'),
-                  ),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: () {
+                        Clipboard.setData(
+                          ClipboardData(text: currentQris.qrisPayload),
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Payload QRIS disalin')),
+                        );
+                      },
+                      icon: const Icon(Icons.copy, size: 16),
+                      label: const Text('Salin Payload QRIS'),
+                    ),
+                  ],
                 ],
               ),
             ),

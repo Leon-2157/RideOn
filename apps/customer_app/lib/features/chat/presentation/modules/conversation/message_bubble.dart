@@ -84,6 +84,36 @@ class MessageBubble extends StatelessWidget {
       );
     }
 
+    final isAttachment =
+        chat != null && msg['id'] != null && AttachmentBubble.matches(text);
+    final isPhotoBubble = isAttachment && AttachmentBubble.isPhoto(text);
+    final metaFooter = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          (msg['time'] ?? '').toString(),
+          style: GoogleFonts.roboto(
+            fontSize: 9.5,
+            color: (isUser || isPhotoBubble)
+                ? Colors.white.withValues(alpha: isPhotoBubble ? 0.95 : 0.75)
+                : const Color(0xFF6B48FC).withValues(alpha: 0.75),
+          ),
+        ),
+        if (isUser) ...[
+          const SizedBox(width: 4),
+          Icon(
+            (msg['is_read'] == true)
+                ? Icons.done_all_rounded
+                : Icons.done_rounded,
+            size: 13.5,
+            color: (msg['is_read'] == true)
+                ? const Color(0xFF7DD3FC)
+                : Colors.white.withValues(alpha: isPhotoBubble ? 0.9 : 0.72),
+          ),
+        ],
+      ],
+    );
+
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -91,7 +121,9 @@ class MessageBubble extends StatelessWidget {
         constraints: BoxConstraints(
           maxWidth: MediaQuery.of(context).size.width * 0.78,
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
+        padding: isPhotoBubble
+            ? const EdgeInsets.all(4.0)
+            : const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
         decoration: BoxDecoration(
           color: isUser ? const Color(0xFF6B48FC) : Colors.white,
           borderRadius: BorderRadius.only(
@@ -114,55 +146,40 @@ class MessageBubble extends StatelessWidget {
             ),
           ],
         ),
-        child: Column(
-          crossAxisAlignment:
-              isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-          children: [
-            if (chat != null && msg['id'] != null && AttachmentBubble.matches(text))
-              AttachmentBubble(
+        child: isPhotoBubble
+            ? AttachmentBubble(
                 key: ValueKey(msg['id']),
                 chat: chat!,
                 messageId: msg['id'].toString(),
                 text: text,
                 color: isUser ? Colors.white : const Color(0xFF17152B),
+                footer: metaFooter,
               )
-            else Text(
-              text,
-              style: GoogleFonts.roboto(
-                fontSize: 13,
-                color: isUser ? Colors.white : const Color(0xFF17152B),
-                height: 1.35,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  (msg['time'] ?? '').toString(),
-                  style: GoogleFonts.roboto(
-                    fontSize: 9.5,
-                    color: isUser
-                        ? Colors.white.withValues(alpha: 0.75)
-                        : const Color(0xFF6B48FC).withValues(alpha: 0.75),
-                  ),
-                ),
-                if (isUser) ...[
-                  const SizedBox(width: 4),
-                  Icon(
-                    (msg['is_read'] == true)
-                        ? Icons.done_all_rounded
-                        : Icons.done_rounded,
-                    size: 13.5,
-                    color: (msg['is_read'] == true)
-                        ? const Color(0xFF7DD3FC)
-                        : Colors.white.withValues(alpha: 0.72),
-                  ),
+            : Column(
+                crossAxisAlignment:
+                    isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                children: [
+                  if (isAttachment)
+                    AttachmentBubble(
+                      key: ValueKey(msg['id']),
+                      chat: chat!,
+                      messageId: msg['id'].toString(),
+                      text: text,
+                      color: isUser ? Colors.white : const Color(0xFF17152B),
+                    )
+                  else
+                    Text(
+                      text,
+                      style: GoogleFonts.roboto(
+                        fontSize: 13,
+                        color: isUser ? Colors.white : const Color(0xFF17152B),
+                        height: 1.35,
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  metaFooter,
                 ],
-              ],
-            ),
-          ],
-        ),
+              ),
       ),
     );
   }

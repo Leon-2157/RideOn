@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -45,6 +47,7 @@ type estimateOrderRequest struct {
 	TalanganEstAmount int64            `json:"talangan_est_amount"`
 	ExtraStops        int              `json:"extra_stops"`
 	PromoCode         string           `json:"promo_code"`
+	VoucherIDs        []string         `json:"store_voucher_ids"`
 }
 
 func (s *Server) handleOrderEstimate(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +62,10 @@ func (s *Server) handleOrderEstimate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	serviceType, vehicleType := normalizeServiceAndVehicle(req.ServiceType, req.VehicleType)
+	if len(req.VoucherIDs) > 0 && (len(req.Items) > 100 || len(req.VoucherIDs) > 3 || serviceType != "FLEX_FOOD") {
+		writeJSON(w, 400, map[string]string{"error": "Hanya satu voucher per toko untuk maksimal tiga toko FlexFood"})
+		return
+	}
 	distanceKm, durationMin := s.estimateOSRMDistance(r.Context(), req.PickupLat, req.PickupLng, req.DropoffLat, req.DropoffLng)
 
 	rule, err := s.loadPricingRule(r.Context(), serviceType)
@@ -97,27 +104,46 @@ func (s *Server) handleOrderEstimate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	grossAmount := deliveryFee + itemsSubtotal + req.TalanganEstAmount
-	discount := s.calculatePromoDiscount(r.Context(), req.PromoCode, grossAmount)
+	var storeCut int64
+	var cuts map[string]int64
+	var subs map[string]int64
+	if serviceType == "FLEX_FOOD" && (len(req.VoucherIDs) > 0 || req.PromoCode != "") {
+		subs, err = s.voucherSubtotals(r.Context(), req.Items)
+		if err != nil && len(req.VoucherIDs) > 0 {
+			writeJSON(w, 409, map[string]string{"error": voucherChanged.Error()})
+			return
+		}
+	}
+	if len(req.VoucherIDs) > 0 {
+		cuts, storeCut, err = voucherCuts(r.Context(), s.db, req.VoucherIDs, subs, false)
+		if err != nil {
+			writeJSON(w, 409, map[string]string{"error": voucherChanged.Error()})
+			return
+		}
+	}
+	appCut := s.orderPromoDiscount(r.Context(), req.PromoCode, serviceType, grossAmount, itemsSubtotal, storeCut, subs)
+	discount := storeCut + appCut
 	totalCustomerPay := grossAmount - discount
 	if totalCustomerPay < 0 {
 		totalCustomerPay = 0
 	}
 
-	split := finance.CalculateCommission5Pct5Pct(deliveryFee, itemsSubtotal, rule.DriverCommissionPct, rule.StoreCommissionPct)
+	split := finance.CalculateCommission5Pct5Pct(deliveryFee, itemsSubtotal-storeCut, rule.DriverCommissionPct, rule.StoreCommissionPct)
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"service_type":               serviceType,
-		"vehicle_type":               vehicleType,
-		"distance_km":                distanceKm,
-		"duration_min":               durationMin,
-		"base_distance_km":           rule.BaseDistanceKm,
-		"extra_stops":                appliedExtraStops,
-		"extra_stop_fee":             rule.ExtraStopFee,
-		"app_fee":                    rule.PlatformFeeFixed,
-		"delivery_fee":               deliveryFee,
-		"items_subtotal":             itemsSubtotal,
-		"talangan_est_amount":        req.TalanganEstAmount,
-		"discount_amount":            discount,
+		"service_type":        serviceType,
+		"vehicle_type":        vehicleType,
+		"distance_km":         distanceKm,
+		"duration_min":        durationMin,
+		"base_distance_km":    rule.BaseDistanceKm,
+		"extra_stops":         appliedExtraStops,
+		"extra_stop_fee":      rule.ExtraStopFee,
+		"app_fee":             rule.PlatformFeeFixed,
+		"delivery_fee":        deliveryFee,
+		"items_subtotal":      itemsSubtotal,
+		"talangan_est_amount": req.TalanganEstAmount,
+		"discount_amount":     discount,
+		"store_discounts":     cuts, "app_discount": appCut, "promo_applied": appCut > 0,
 		"total_customer_pay":         totalCustomerPay,
 		"platform_commission_driver": split.DriverCommission,
 		"platform_commission_store":  split.StoreCommission,
@@ -185,22 +211,34 @@ func (s *Server) loadPricingRule(ctx context.Context, serviceType string) (prici
 	return row, err
 }
 
-func (s *Server) calculatePromoDiscount(ctx context.Context, code string, orderAmount int64) int64 {
+func (s *Server) orderPromoDiscount(ctx context.Context, code, service string, gross, subtotal, storeCut int64, cart map[string]int64) int64 {
+	base := gross
+	if service == "FLEX_FOOD" {
+		base = subtotal - storeCut
+	}
+	return s.calculatePromoDiscount(ctx, code, base, service, cart)
+}
+
+func (s *Server) calculatePromoDiscount(ctx context.Context, code string, orderAmount int64, service string, cart map[string]int64) int64 {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if code == "" {
 		return 0
 	}
 	var (
-		dType                 string
-		dVal, minOrd, maxDisc int64
-		quota, used, active   int
+		dType                      string
+		dVal, minOrd, maxDisc      int64
+		quota, used, active        int
+		targetService, targetStore string
 	)
 	err := s.db.QueryRowContext(ctx, `
-		SELECT discount_type, discount_value, min_order_amount, COALESCE(max_discount_amount, 0), quota, used_count, is_active
+		SELECT discount_type, discount_value, min_order_amount, COALESCE(max_discount_amount, 0), quota, used_count, is_active,service_type,COALESCE(store_id,'')
 		FROM promotions
-		WHERE code = ? AND is_active = 1 AND (end_at IS NULL OR end_at >= NOW())
+		WHERE code = ? AND is_active = 1 AND start_at<=NOW() AND (end_at IS NULL OR end_at >= NOW())
 		LIMIT 1
-	`, code).Scan(&dType, &dVal, &minOrd, &maxDisc, &quota, &used, &active)
+	`, code).Scan(&dType, &dVal, &minOrd, &maxDisc, &quota, &used, &active, &targetService, &targetStore)
+	if service == "FLEX_FOOD" && ((targetService != "" && targetService != "ALL" && targetService != service) || (targetStore != "" && cart[targetStore] <= 0)) {
+		return 0
+	}
 	if err != nil || active == 0 || orderAmount < minOrd || (quota > 0 && used >= quota) {
 		return 0
 	}
@@ -240,12 +278,36 @@ func normalizeServiceAndVehicle(rawService, rawVehicle string) (string, string) 
 	return st, vt
 }
 
+func isPrepaidGatewayMethod(m string) bool {
+	up := strings.ToUpper(strings.TrimSpace(m))
+	return up == "QRIS" || up == "BANK_TRANSFER"
+}
+
+func isNonCashPaymentMethod(m string) bool {
+	up := strings.ToUpper(strings.TrimSpace(m))
+	return up == "QRIS" || up == "BANK_TRANSFER" || up == "WALLET"
+}
+
+func (s *Server) ensurePaymentMethodSchema() {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	for _, stmt := range []string{
+		`ALTER TABLE orders MODIFY COLUMN payment_method ENUM('CASH','QRIS','BANK_TRANSFER','WALLET') NOT NULL DEFAULT 'CASH'`,
+		`ALTER TABLE wallet_transactions MODIFY COLUMN tx_type ENUM('TOPUP_QRIS','ORDER_PAYMENT','ORDER_EARNING','COMMISSION_DEDUCT','WITHDRAWAL','TALANGAN_REIMBURSE','MANUAL_ADJUST') NOT NULL`,
+	} {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			log.Printf("[RIDEON-API] payment schema check warning: %v", err)
+		}
+	}
+}
+
 type createOrderRequest struct {
 	ServiceType       string           `json:"service_type"`
 	CustomerID        string           `json:"customer_id"`
 	StoreID           *string          `json:"store_id"`
 	VehicleType       string           `json:"vehicle_type"`
-	PaymentMethod     string           `json:"payment_method"` // CASH or QRIS
+	PaymentMethod     string           `json:"payment_method"` // CASH, QRIS, BANK_TRANSFER, WALLET
+	BankCode          string           `json:"bank_code"`
 	PickupAddress     string           `json:"pickup_address"`
 	PickupLat         float64          `json:"pickup_lat"`
 	PickupLng         float64          `json:"pickup_lng"`
@@ -257,6 +319,8 @@ type createOrderRequest struct {
 	TalanganEstAmount int64            `json:"talangan_est_amount"`
 	ExtraStops        int              `json:"extra_stops"`
 	PromoCode         string           `json:"promo_code"`
+	VoucherIDs        []string         `json:"store_voucher_ids"`
+	ExpectedDiscount  *int64           `json:"expected_discount"`
 	Notes             string           `json:"notes"`
 	IdempotencyKey    string           `json:"idempotency_key"`
 }
@@ -409,6 +473,12 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		query += ` AND o.vehicle_type = ?`
 		args = append(args, vehicleType)
 	}
+	var (
+		driverCashBlocked   bool
+		driverWalletBalance int64
+		driverNegLimit      int64
+		driverInfoLoaded    bool
+	)
 	if availableOnly {
 		searchTimeoutMin := s.getOrderSearchTimeoutMinutes(r.Context())
 		query += ` AND o.status = 'SEARCHING_DRIVER' AND o.driver_id IS NULL AND COALESCE(o.searching_started_at, o.created_at) >= DATE_SUB(NOW(), INTERVAL ? MINUTE)`
@@ -424,10 +494,14 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 				LEFT JOIN wallets AS w ON w.owner_type = 'DRIVER' AND w.owner_id = drv.id
 				WHERE drv.user_id = ? LIMIT 1
 			`, claims.UserID).Scan(&dCashFloat, &dBal); err == nil {
+				driverInfoLoaded = true
+				driverWalletBalance = dBal
 				query += ` AND o.talangan_est_amount <= ?`
 				args = append(args, dCashFloat)
 				negLimit := s.getInt64Setting(r.Context(), "driver_negative_balance_limit", s.negativeBalanceLimit)
+				driverNegLimit = negLimit
 				if dBal <= -negLimit {
+					driverCashBlocked = true
 					query += ` AND o.payment_method <> 'CASH'`
 				}
 			}
@@ -435,7 +509,7 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 	}
 	callerRole := strings.ToUpper(strings.TrimSpace(claims.Role))
 	if storeID != "" || driverID != "" || availableOnly || callerRole == "STORE" || callerRole == "DRIVER" {
-		query += ` AND NOT (o.payment_method = 'QRIS' AND o.payment_status <> 'PAID' AND o.status = 'CREATED')`
+		query += ` AND NOT (o.payment_method IN ('QRIS', 'BANK_TRANSFER') AND o.payment_status <> 'PAID' AND o.status = 'CREATED')`
 	}
 	if availableOnly {
 		query += ` ORDER BY COALESCE(o.searching_started_at, o.created_at) ASC LIMIT 100`
@@ -527,6 +601,9 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	rows.Close()
+	if callerRole == "STORE" && storeID != "" && storeID != "__none__" {
+		s.attachStoreDriverLocations(r.Context(), storeID, list)
+	}
 	itemsByOrder := s.fetchOrderItemsMap(r.Context(), orderIDs)
 	stopsByOrder := s.fetchOrderStopsMap(r.Context(), orderIDs)
 	for _, ord := range list {
@@ -540,6 +617,14 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 			stops = []map[string]any{}
 		}
 		ord["pickup_stops"] = stops
+		if strings.EqualFold(claims.Role, "STORE") {
+			for _, stop := range stops {
+				if stop["store_id"] == storeID {
+					ord["store_discount"] = stop["store_discount"]
+					break
+				}
+			}
+		}
 		if strings.EqualFold(claims.Role, "STORE") && storeID != "" && len(stops) > 1 {
 			// For multi-store orders, only show items belonging to this store and its own subtotal.
 			var ownItems []map[string]any
@@ -567,7 +652,13 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []map[string]any{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"orders": list})
+	resp := map[string]any{"orders": list}
+	if availableOnly && driverInfoLoaded {
+		resp["cash_blocked"] = driverCashBlocked
+		resp["wallet_balance"] = driverWalletBalance
+		resp["negative_balance_limit"] = driverNegLimit
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) fetchOrderItemsMap(ctx context.Context, orderIDs []string) map[string][]map[string]any {
@@ -624,9 +715,9 @@ func (s *Server) fetchOrderStopsMap(ctx context.Context, orderIDs []string) map[
 		args[i] = id
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT order_id, store_id, stop_order, store_name, address, lat, lng, subtotal, commission, net_earning, status
-		FROM order_store_stops
-		WHERE order_id IN (`+strings.Join(placeholders, ",")+`)
+		SELECT st.order_id, st.store_id, st.stop_order, st.store_name, st.address, st.lat, st.lng, st.subtotal, st.commission, st.net_earning, st.status, COALESCE(v.amount,0)
+  FROM order_store_stops st LEFT JOIN order_vouchers v ON v.order_id=st.order_id AND v.store_id=st.store_id
+  WHERE st.order_id IN (`+strings.Join(placeholders, ",")+`)
 		ORDER BY stop_order ASC
 	`, args...)
 	if err != nil {
@@ -635,12 +726,12 @@ func (s *Server) fetchOrderStopsMap(ctx context.Context, orderIDs []string) map[
 	defer rows.Close()
 	for rows.Next() {
 		var (
-			oID, sID, sName, addr, st string
-			stopOrder                 int
-			lat, lng                  float64
-			sub, comm, net            int64
+			oID, sID, sName, addr, st     string
+			stopOrder                     int
+			lat, lng                      float64
+			sub, comm, net, voucherAmount int64
 		)
-		if rows.Scan(&oID, &sID, &stopOrder, &sName, &addr, &lat, &lng, &sub, &comm, &net, &st) == nil {
+		if rows.Scan(&oID, &sID, &stopOrder, &sName, &addr, &lat, &lng, &sub, &comm, &net, &st, &voucherAmount) == nil {
 			out[oID] = append(out[oID], map[string]any{
 				"store_id":    sID,
 				"stop_order":  stopOrder,
@@ -650,8 +741,8 @@ func (s *Server) fetchOrderStopsMap(ctx context.Context, orderIDs []string) map[
 				"lng":         lng,
 				"subtotal":    sub,
 				"commission":  comm,
-				"net_earning": net,
-				"status":      st,
+				"net_earning": net, "store_discount": voucherAmount,
+				"status": st,
 			})
 		}
 	}
@@ -680,8 +771,18 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	serviceType, vehicleType := normalizeServiceAndVehicle(req.ServiceType, req.VehicleType)
+	if len(req.VoucherIDs) > 0 && (len(req.Items) > 100 || len(req.VoucherIDs) > 3 || serviceType != "FLEX_FOOD") {
+		writeJSON(w, 400, map[string]string{"error": "Hanya satu voucher per toko untuk maksimal tiga toko FlexFood"})
+		return
+	}
 	payMethod := strings.ToUpper(strings.TrimSpace(req.PaymentMethod))
-	if payMethod != "QRIS" {
+	switch payMethod {
+	case "QRIS", "BANK_TRANSFER", "WALLET", "CASH":
+	case "VA", "BANK", "TRANSFER_BANK":
+		payMethod = "BANK_TRANSFER"
+	case "DOMPET":
+		payMethod = "WALLET"
+	default:
 		payMethod = "CASH"
 	}
 
@@ -850,27 +951,51 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	grossAmount := deliveryFee + itemsSubtotal + req.TalanganEstAmount
-	discount := s.calculatePromoDiscount(r.Context(), req.PromoCode, grossAmount)
+	var storeCut int64
+	var cuts map[string]int64
+	if len(req.VoucherIDs) > 0 {
+		subs, subErr := s.voucherSubtotals(r.Context(), req.Items)
+		if subErr != nil || !maps.Equal(subs, storeSubtotals) {
+			writeJSON(w, 409, map[string]string{"error": voucherChanged.Error()})
+			return
+		}
+		cuts, storeCut, err = voucherCuts(r.Context(), s.db, req.VoucherIDs, subs, false)
+		if err != nil {
+			writeJSON(w, 409, map[string]string{"error": voucherChanged.Error()})
+			return
+		}
+	}
+	appCut := s.orderPromoDiscount(r.Context(), req.PromoCode, serviceType, grossAmount, itemsSubtotal, storeCut, storeSubtotals)
+	discount := storeCut + appCut
+	if !matchesVoucherQuote(req.ExpectedDiscount, len(req.VoucherIDs), req.PromoCode, storeCut, appCut) {
+		writeJSON(w, 409, map[string]string{"error": voucherChanged.Error()})
+		return
+	}
 	totalCustomerPay := grossAmount - discount
 	if totalCustomerPay < 0 {
 		totalCustomerPay = 0
 	}
 
-	split := finance.CalculateCommission5Pct5Pct(deliveryFee, itemsSubtotal, rule.DriverCommissionPct, rule.StoreCommissionPct)
+	split := finance.CalculateCommission5Pct5Pct(deliveryFee, itemsSubtotal-storeCut, rule.DriverCommissionPct, rule.StoreCommissionPct)
 
-	// Pre-payment gate: QRIS orders stay CREATED (PENDING) until payg confirms payment.
-	// CASH orders dispatch immediately: FlexFood -> WAITING_STORE_CONFIRM; FlexRide/FlexSend -> SEARCHING_DRIVER.
+	// Pre-payment gate: QRIS & BANK_TRANSFER orders stay CREATED (PENDING) until payg confirms payment.
+	// CASH & WALLET orders dispatch immediately: FlexFood -> WAITING_STORE_CONFIRM; FlexRide/FlexSend -> SEARCHING_DRIVER.
 	initialStatus := "SEARCHING_DRIVER"
 	var offerExpiresAt any
 	payStatus := "UNPAID"
-	if payMethod == "QRIS" && totalCustomerPay > 0 {
+	if isPrepaidGatewayMethod(payMethod) && totalCustomerPay > 0 {
 		initialStatus = "CREATED"
 		payStatus = "PENDING"
-	} else if serviceType == "FLEX_FOOD" {
-		initialStatus = "WAITING_STORE_CONFIRM"
 	} else {
-		offerSec := s.getIntSetting(r.Context(), "driver_offer_seconds", s.offerSeconds)
-		offerExpiresAt = time.Now().Add(time.Duration(offerSec) * time.Second)
+		if payMethod == "WALLET" {
+			payStatus = "PAID"
+		}
+		if serviceType == "FLEX_FOOD" {
+			initialStatus = "WAITING_STORE_CONFIRM"
+		} else {
+			offerSec := s.getIntSetting(r.Context(), "driver_offer_seconds", s.offerSeconds)
+			offerExpiresAt = time.Now().Add(time.Duration(offerSec) * time.Second)
+		}
 	}
 
 	orderID := newUUIDv4()
@@ -901,11 +1026,11 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 			LIMIT 1
 		`, idempKey, customerID).Scan(&existingID, &existingCode, &existingStatus); eErr == nil && existingID != "" {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"id":          existingID,
-				"order_code":  existingCode,
-				"status":      existingStatus,
-				"idempotent":  true,
-				"total_pay":   totalCustomerPay,
+				"id":         existingID,
+				"order_code": existingCode,
+				"status":     existingStatus,
+				"idempotent": true,
+				"total_pay":  totalCustomerPay,
 			})
 			return
 		}
@@ -920,19 +1045,21 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		  AND COALESCE(store_id, '') = ?
 		  AND payment_method = ?
 		  AND total_customer_pay = ?
-		  AND pickup_address = ?
+          AND COALESCE(promo_code,'')=?
+          AND COALESCE((SELECT GROUP_CONCAT(voucher_id ORDER BY voucher_id SEPARATOR ',') FROM order_vouchers WHERE order_id=orders.id),'')=?
+          AND pickup_address = ?
 		  AND dropoff_address = ?
 		  AND status IN ('CREATED', 'WAITING_STORE_CONFIRM', 'SEARCHING_DRIVER')
 		  AND created_at >= DATE_SUB(NOW(), INTERVAL 15 SECOND)
 		ORDER BY created_at DESC
 		LIMIT 1
-	`, customerID, serviceType, storeIDStr, payMethod, totalCustomerPay, req.PickupAddress, req.DropoffAddress).Scan(&dupID, &dupCode, &dupStatus); dErr == nil && dupID != "" {
+	`, customerID, serviceType, storeIDStr, payMethod, totalCustomerPay, strings.ToUpper(strings.TrimSpace(req.PromoCode)), strings.Join(req.VoucherIDs, ","), req.PickupAddress, req.DropoffAddress).Scan(&dupID, &dupCode, &dupStatus); dErr == nil && dupID != "" {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"id":          dupID,
-			"order_code":  dupCode,
-			"status":      dupStatus,
-			"idempotent":  true,
-			"total_pay":   totalCustomerPay,
+			"id":         dupID,
+			"order_code": dupCode,
+			"status":     dupStatus,
+			"idempotent": true,
+			"total_pay":  totalCustomerPay,
 		})
 		return
 	}
@@ -944,15 +1071,72 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		lastBroadcastAt = now
 	}
 
-	tx, err := s.db.BeginTx(r.Context(), nil)
+	var opts *sql.TxOptions
+	if len(req.VoucherIDs) > 0 {
+		opts = &sql.TxOptions{Isolation: sql.LevelReadCommitted}
+	}
+	tx, err := s.db.BeginTx(r.Context(), opts)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
 	defer tx.Rollback()
+	if len(req.VoucherIDs) > 0 {
+		lockedCuts, amount, e := voucherCuts(r.Context(), tx, req.VoucherIDs, storeSubtotals, true)
+		if e != nil || amount != storeCut {
+			writeJSON(w, 409, map[string]string{"error": voucherChanged.Error()})
+			return
+		}
+		if !maps.Equal(lockedCuts, cuts) {
+			writeJSON(w, 409, map[string]string{"error": voucherChanged.Error()})
+			return
+		}
+	}
 
+	if serviceType == "FLEX_FOOD" && appCut > 0 {
+		// Reserve limited app promotions in the same transaction as the store budget.
+		result, e := tx.ExecContext(r.Context(), `UPDATE promotions SET used_count=used_count+1
+ WHERE code=? AND is_active=1 AND start_at<=NOW() AND (end_at IS NULL OR end_at>=NOW())
+ AND (quota=0 OR used_count<quota)`, strings.ToUpper(strings.TrimSpace(req.PromoCode)))
+		if e != nil {
+			writeJSON(w, 500, map[string]string{"error": "Gagal mencatat promo aplikasi"})
+			return
+		}
+		if affected, e := result.RowsAffected(); e != nil || affected != 1 {
+			writeJSON(w, 409, map[string]string{"error": voucherChanged.Error()})
+			return
+		}
+	}
+	if payMethod == "WALLET" && totalCustomerPay > 0 {
+		custWalletID, custBalBefore, wErr := s.getOrCreateWalletTx(r.Context(), tx, "CUSTOMER", customerID)
+		if wErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Gagal memeriksa saldo Dompet RideOn: " + wErr.Error()})
+			return
+		}
+		if custBalBefore < totalCustomerPay {
+			writeJSON(w, http.StatusPaymentRequired, map[string]any{
+				"error":   fmt.Sprintf("Saldo Dompet RideOn tidak mencukupi (Saldo: Rp %d, Tagihan: Rp %d). Silakan top up terlebih dahulu.", custBalBefore, totalCustomerPay),
+				"code":    "INSUFFICIENT_WALLET_BALANCE",
+				"balance": custBalBefore,
+				"needed":  totalCustomerPay,
+			})
+			return
+		}
+		custBalAfter := custBalBefore - totalCustomerPay
+		if _, uErr := tx.ExecContext(r.Context(), `UPDATE wallets SET balance = ? WHERE id = ?`, custBalAfter, custWalletID); uErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Gagal memotong saldo Dompet RideOn: " + uErr.Error()})
+			return
+		}
+		if _, tErr := tx.ExecContext(r.Context(), `
+			INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description, actor_user_id)
+			VALUES (?, ?, 'ORDER_PAYMENT', ?, ?, ?, 'ORDER', ?, ?, ?)
+		`, newUUIDv4(), custWalletID, -totalCustomerPay, custBalBefore, custBalAfter, orderID, fmt.Sprintf("Pembayaran Pesanan %s via Dompet RideOn", orderCode), customerID); tErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Gagal mencatat transaksi Dompet RideOn: " + tErr.Error()})
+			return
+		}
+	}
 	_, err = tx.ExecContext(r.Context(), `
-		INSERT INTO orders (
+  INSERT INTO orders (
 			id, order_code, idempotency_key, service_type, customer_id, store_id, vehicle_type,
 			status, payment_method, payment_status,
 			pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng,
@@ -1014,11 +1198,26 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	for _, id := range req.VoucherIDs {
+		var sid string
+		if tx.QueryRowContext(r.Context(), "SELECT store_id FROM store_vouchers WHERE id=?", id).Scan(&sid) != nil {
+			writeJSON(w, 409, map[string]string{"error": voucherChanged.Error()})
+			return
+		}
+		if _, err = tx.ExecContext(r.Context(), "INSERT INTO order_vouchers(order_id,store_id,voucher_id,amount) VALUES(?,?,?,?)", orderID, sid, id, cuts[sid]); err != nil {
+			writeJSON(w, 500, map[string]string{"error": "Gagal mencatat potongan toko"})
+			return
+		}
+	}
 	for idx, st := range orderedStops {
-		_, _ = tx.ExecContext(r.Context(), `
+		_, err = tx.ExecContext(r.Context(), `
 			INSERT INTO order_store_stops (id, order_id, store_id, stop_order, store_name, address, lat, lng, subtotal, status)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'WAITING_CONFIRM')
 		`, newUUIDv4(), orderID, st.StoreID, idx+1, st.StoreName, st.Address, st.Lat, st.Lng, st.Subtotal)
+		if err != nil {
+			writeJSON(w, 500, map[string]string{"error": "Gagal menyimpan rincian toko"})
+			return
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -1036,31 +1235,32 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]any{
-		"id":                         orderID,
-		"order_code":                 orderCode,
-		"service_type":               serviceType,
-		"vehicle_type":               vehicleType,
-		"status":                     initialStatus,
-		"payment_method":             payMethod,
-		"payment_status":             payStatus,
-		"distance_km":                distanceKm,
-		"duration_min":               durationMin,
-		"base_distance_km":           rule.BaseDistanceKm,
-		"extra_stops":                appliedExtraStops,
-		"extra_stop_fee":             rule.ExtraStopFee,
-		"app_fee":                    rule.PlatformFeeFixed,
-		"delivery_fee":               deliveryFee,
-		"items_subtotal":             itemsSubtotal,
-		"talangan_est_amount":        req.TalanganEstAmount,
-		"discount_amount":            discount,
+		"id":                  orderID,
+		"order_code":          orderCode,
+		"service_type":        serviceType,
+		"vehicle_type":        vehicleType,
+		"status":              initialStatus,
+		"payment_method":      payMethod,
+		"payment_status":      payStatus,
+		"distance_km":         distanceKm,
+		"duration_min":        durationMin,
+		"base_distance_km":    rule.BaseDistanceKm,
+		"extra_stops":         appliedExtraStops,
+		"extra_stop_fee":      rule.ExtraStopFee,
+		"app_fee":             rule.PlatformFeeFixed,
+		"delivery_fee":        deliveryFee,
+		"items_subtotal":      itemsSubtotal,
+		"talangan_est_amount": req.TalanganEstAmount,
+		"discount_amount":     discount,
+		"store_discounts":     cuts, "app_discount": appCut, "promo_applied": appCut > 0,
 		"platform_commission_driver": split.DriverCommission,
 		"platform_commission_store":  split.StoreCommission,
 		"total_customer_pay":         totalCustomerPay,
 		"eligible_driver_ids":        eligibleDrivers,
 	}
 
-	if payMethod == "QRIS" && totalCustomerPay > 0 {
-		if qrisData, qErr := s.callPayGGenerate(r.Context(), orderID, customerID, totalCustomerPay); qErr == nil {
+	if isPrepaidGatewayMethod(payMethod) && totalCustomerPay > 0 {
+		if qrisData, qErr := s.callPayGGenerateWithChannelAndBank(r.Context(), orderID, customerID, totalCustomerPay, payMethod, req.BankCode); qErr == nil {
 			resp["qris"] = qrisData
 		}
 		s.pingOrderRTDBAsync(orderID, initialStatus, "", req.PickupAddress, req.DropoffAddress, totalCustomerPay, nil)
@@ -1122,14 +1322,123 @@ func (s *Server) findEligibleDrivers(ctx context.Context, vehicleType, payMethod
 	return ids
 }
 
+func (s *Server) handlePayOrderWithWallet(w http.ResponseWriter, r *http.Request, orderID string, claims *auth.Claims) {
+	var body struct {
+		Amount int64 `json:"amount"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	defer tx.Rollback()
+
+	var orderCode, customerID, curStatus, payStatus string
+	var totalPay int64
+	err = tx.QueryRowContext(r.Context(), `
+		SELECT order_code, customer_id, status, payment_status, total_customer_pay
+		FROM orders WHERE id = ? FOR UPDATE
+	`, orderID).Scan(&orderCode, &customerID, &curStatus, &payStatus, &totalPay)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Order not found"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if !strings.EqualFold(claims.Role, "ADMIN") && customerID != claims.UserID {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+		return
+	}
+	if strings.EqualFold(payStatus, "PAID") {
+		_ = tx.Commit()
+		writeJSON(w, http.StatusOK, map[string]any{"status": "PAID", "payment_method": "WALLET", "idempotent": true})
+		return
+	}
+	chargeAmt := totalPay
+	if body.Amount > chargeAmt {
+		chargeAmt = body.Amount
+	}
+	if chargeAmt <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Nominal pembayaran tidak valid"})
+		return
+	}
+
+	custWalletID, custBalBefore, wErr := s.getOrCreateWalletTx(r.Context(), tx, "CUSTOMER", customerID)
+	if wErr != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": wErr.Error()})
+		return
+	}
+	if custBalBefore < chargeAmt {
+		writeJSON(w, http.StatusPaymentRequired, map[string]any{
+			"error":   fmt.Sprintf("Saldo Dompet RideOn tidak mencukupi (Saldo: Rp %d, Tagihan: Rp %d). Silakan top up terlebih dahulu.", custBalBefore, chargeAmt),
+			"code":    "INSUFFICIENT_WALLET_BALANCE",
+			"balance": custBalBefore,
+			"needed":  chargeAmt,
+		})
+		return
+	}
+	custBalAfter := custBalBefore - chargeAmt
+	if _, err := tx.ExecContext(r.Context(), `UPDATE wallets SET balance = ? WHERE id = ?`, custBalAfter, custWalletID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if _, err := tx.ExecContext(r.Context(), `
+		INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description, actor_user_id)
+		VALUES (?, ?, 'ORDER_PAYMENT', ?, ?, ?, 'ORDER', ?, ?, ?)
+	`, newUUIDv4(), custWalletID, -chargeAmt, custBalBefore, custBalAfter, orderID, fmt.Sprintf("Pembayaran Pesanan %s via Dompet RideOn", orderCode), customerID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if _, err := tx.ExecContext(r.Context(), `UPDATE orders SET payment_method = 'WALLET', payment_status = 'PAID', total_customer_pay = ? WHERE id = ?`, chargeAmt, orderID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if s.firebase != nil {
+		go func(oID, st string) {
+			fbCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			defer cancel()
+			_ = s.firebase.PingLiveOrder(fbCtx, oID, map[string]any{"status": st, "payment_status": "PAID", "payment_method": "WALLET"})
+		}(orderID, curStatus)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"order_id":       orderID,
+		"payment_method": "WALLET",
+		"payment_status": "PAID",
+		"amount":         chargeAmt,
+		"balance_after":  custBalAfter,
+	})
+}
+
 func (s *Server) callPayGGenerate(ctx context.Context, orderID, userID string, amount int64) (map[string]any, error) {
-	payload, _ := json.Marshal(map[string]any{
+	return s.callPayGGenerateWithChannel(ctx, orderID, userID, amount, "")
+}
+
+func (s *Server) callPayGGenerateWithChannel(ctx context.Context, orderID, userID string, amount int64, channel string) (map[string]any, error) {
+	return s.callPayGGenerateWithChannelAndBank(ctx, orderID, userID, amount, channel, "")
+}
+
+func (s *Server) callPayGGenerateWithChannelAndBank(ctx context.Context, orderID, userID string, amount int64, channel, bankCode string) (map[string]any, error) {
+	bodyMap := map[string]any{
 		"purpose":  "ORDER_PAYMENT",
+		"channel":  channel,
 		"order_id": orderID,
 		"user_id":  userID,
 		"amount":   amount,
-	})
-	client := &http.Client{Timeout: 5 * time.Second}
+	}
+	if strings.TrimSpace(bankCode) != "" {
+		bodyMap["bank_code"] = strings.TrimSpace(bankCode)
+	}
+	payload, _ := json.Marshal(bodyMap)
+	client := &http.Client{Timeout: 12 * time.Second}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.paygBaseURL+"/pay/qris/generate", bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
@@ -1211,6 +1520,9 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.Method == http.MethodPost {
 			switch parts[1] {
+			case "pay-wallet":
+				s.handlePayOrderWithWallet(w, r, orderID, claims)
+				return
 			case "store-confirm", "accept-store":
 				participants, statusCode, pErr := s.resolveOrderParticipants(r.Context(), orderID)
 				if pErr != nil {
@@ -1280,14 +1592,14 @@ func (s *Server) handleOrderSubtree(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				writeJSON(w, http.StatusOK, map[string]any{
-					"ok":            true,
-					"id":            res.OrderID,
-					"order_code":    res.OrderCode,
-					"status":        "CANCELLED",
+					"ok":             true,
+					"id":             res.OrderID,
+					"order_code":     res.OrderCode,
+					"status":         "CANCELLED",
 					"payment_status": res.PaymentStatus,
-					"refunded":      res.Refunded,
-					"refund_amount": res.RefundAmount,
-					"cancel_reason": reason,
+					"refunded":       res.Refunded,
+					"refund_amount":  res.RefundAmount,
+					"cancel_reason":  reason,
 				})
 			case "accept-driver", "driver-accept":
 				if !strings.EqualFold(claims.Role, "ADMIN") && !strings.EqualFold(claims.Role, "DRIVER") {
@@ -1560,7 +1872,7 @@ func (s *Server) handleStoreConfirmOrder(w http.ResponseWriter, r *http.Request,
 		    searching_started_at = COALESCE(searching_started_at, NOW()),
 		    last_broadcast_at = NOW()
 		WHERE id = ? AND status IN ('CREATED', 'WAITING_STORE_CONFIRM', 'STORE_PREPARING')
-		  AND NOT (payment_method = 'QRIS' AND payment_status <> 'PAID')
+		  AND NOT (payment_method IN ('QRIS', 'BANK_TRANSFER') AND payment_status <> 'PAID')
 	`, offerExpiresAt, orderID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -2014,17 +2326,18 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 		paymentStatus  string
 		deliveryFee    int64
 		itemsSubtotal  int64
+		totalDiscount  int64
 		talanganActual int64
 		parkingFee     int64
 	)
 
 	err = tx.QueryRowContext(r.Context(), `
 		SELECT order_code, service_type, driver_id, store_id, status, payment_method, payment_status,
-		       delivery_fee, items_subtotal, talangan_actual_amount, parking_fee
+		       delivery_fee, items_subtotal, talangan_actual_amount, parking_fee,discount_amount
 		FROM orders WHERE id = ? FOR UPDATE
 	`, orderID).Scan(
 		&orderCode, &serviceType, &driverID, &storeID, &status, &paymentMethod, &paymentStatus,
-		&deliveryFee, &itemsSubtotal, &talanganActual, &parkingFee,
+		&deliveryFee, &itemsSubtotal, &talanganActual, &parkingFee, &totalDiscount,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Order not found"})
@@ -2047,8 +2360,8 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Order belum aktif atau sudah dibatalkan"})
 		return
 	}
-	if strings.EqualFold(paymentMethod, "QRIS") && !strings.EqualFold(paymentStatus, "PAID") {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Pembayaran QRIS belum lunas"})
+	if isPrepaidGatewayMethod(paymentMethod) && !strings.EqualFold(paymentStatus, "PAID") {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Pembayaran non-tunai belum lunas"})
 		return
 	}
 
@@ -2060,7 +2373,19 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 	if serviceType != "FLEX_FOOD" {
 		rule.StoreCommissionPct = 0
 	}
-	split := finance.CalculateCommission5Pct5Pct(deliveryFee, itemsSubtotal, rule.DriverCommissionPct, rule.StoreCommissionPct)
+	var storeCut, appSubsidy int64
+	if serviceType == "FLEX_FOOD" {
+		if err = tx.QueryRowContext(r.Context(), "SELECT COALESCE(SUM(amount),0) FROM order_vouchers WHERE order_id=?", orderID).Scan(&storeCut); err != nil {
+			writeJSON(w, 500, map[string]string{"error": "Gagal menghitung diskon toko"})
+			return
+		}
+		appSubsidy = totalDiscount - storeCut
+		if appSubsidy < 0 || storeCut > itemsSubtotal {
+			writeJSON(w, 500, map[string]string{"error": "Pembagian diskon tidak sesuai"})
+			return
+		}
+	}
+	split := finance.CalculateCommission5Pct5Pct(deliveryFee, itemsSubtotal-storeCut, rule.DriverCommissionPct, rule.StoreCommissionPct)
 
 	_, err = tx.ExecContext(r.Context(), `
 		UPDATE orders
@@ -2087,7 +2412,7 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 			return
 		}
 
-		if paymentMethod == "QRIS" {
+		if isNonCashPaymentMethod(paymentMethod) {
 			// Credit full delivery_fee (+ talangan + parking reimbursement) then deduct 5% commission
 			reimburse := talanganActual + parkingFee
 			earnAmount := deliveryFee + reimburse
@@ -2111,7 +2436,14 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 			}
 			driverBalanceAfter = &afterBal
 		} else {
-			// CASH order: driver collects cash from customer; deduct 5% driver commission from driver's wallet (can go negative down to -20000).
+			// A cash driver advances the net store bill and collects the discounted customer total.
+			if appSubsidy > 0 {
+				if err = recordFoodSubsidy(r.Context(), tx, wID, orderID, balBefore, appSubsidy); err != nil {
+					writeJSON(w, 500, map[string]string{"error": "Gagal mengganti potongan aplikasi ke pengemudi"})
+					return
+				}
+				balBefore += appSubsidy
+			}
 			afterBal := balBefore - split.DriverCommission
 			_, err = tx.ExecContext(r.Context(), `UPDATE wallets SET balance = ? WHERE id = ?`, afterBal, wID)
 			if err != nil {
@@ -2136,24 +2468,41 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 		}
 		var stops []stopRow
 		if stRows, qErr := tx.QueryContext(r.Context(), `
-			SELECT id, store_id, subtotal FROM order_store_stops WHERE order_id = ? ORDER BY stop_order ASC
+			SELECT st.id, st.store_id, st.subtotal-COALESCE(v.amount,0) FROM order_store_stops st LEFT JOIN order_vouchers v ON v.order_id=st.order_id AND v.store_id=st.store_id WHERE st.order_id = ? ORDER BY st.stop_order ASC
 		`, orderID); qErr == nil {
 			for stRows.Next() {
 				var sr stopRow
-				if stRows.Scan(&sr.id, &sr.storeID, &sr.subtotal) == nil && sr.storeID != "" {
+				if err := stRows.Scan(&sr.id, &sr.storeID, &sr.subtotal); err != nil {
+					stRows.Close()
+					writeJSON(w, 500, map[string]string{"error": "Gagal membaca subtotal toko"})
+					return
+				}
+				if sr.storeID != "" {
 					stops = append(stops, sr)
 				}
 			}
 			stRows.Close()
+			if stRows.Err() != nil {
+				writeJSON(w, 500, map[string]string{"error": "Gagal membaca rincian toko"})
+				return
+			}
+		} else {
+			writeJSON(w, 500, map[string]string{"error": "Gagal memuat rincian toko"})
+			return
+		}
+		if len(stops) == 0 && storeCut > 0 {
+			writeJSON(w, 500, map[string]string{"error": "Rincian voucher toko tidak lengkap"})
+			return
 		}
 		if len(stops) == 0 && storeID.Valid && storeID.String != "" {
-			stops = append(stops, stopRow{id: "", storeID: storeID.String, subtotal: itemsSubtotal})
+			stops = append(stops, stopRow{id: "", storeID: storeID.String, subtotal: itemsSubtotal - storeCut})
 		}
 
 		var totalStoreComm int64
 		for _, sr := range stops {
-			if sr.subtotal <= 0 {
-				continue
+			if sr.subtotal < 0 {
+				writeJSON(w, 500, map[string]string{"error": "Potongan melebihi subtotal toko"})
+				return
 			}
 			stComm := int64(math.Round(float64(sr.subtotal) * (rule.StoreCommissionPct / 100.0)))
 			stNet := sr.subtotal - stComm
@@ -2164,7 +2513,7 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": wErr.Error()})
 				return
 			}
-			if paymentMethod == "QRIS" {
+			if isNonCashPaymentMethod(paymentMethod) {
 				midBal := balBefore + sr.subtotal
 				afterBal := midBal - stComm
 				_, err = tx.ExecContext(r.Context(), `UPDATE wallets SET balance = ? WHERE id = ?`, afterBal, wID)
@@ -2206,25 +2555,42 @@ func (s *Server) handleCompleteOrder(w http.ResponseWriter, r *http.Request, ord
 				`, stComm, stNet, sr.id)
 			}
 		}
-		if len(stops) > 1 {
+		if len(stops) > 1 || storeCut > 0 {
 			split.StoreCommission = totalStoreComm
-			split.StoreNetEarning = itemsSubtotal - totalStoreComm
+			split.StoreNetEarning = itemsSubtotal - storeCut - totalStoreComm
 			split.PlatformTotalShare = split.DriverCommission + totalStoreComm
 			_, _ = tx.ExecContext(r.Context(), `UPDATE orders SET platform_commission_store = ? WHERE id = ?`, totalStoreComm, orderID)
 		}
 	}
 
 	// Credit platform wallet with total commission earned
-	if split.PlatformTotalShare > 0 {
+	if split.PlatformTotalShare > 0 || appSubsidy > 0 {
 		var platWalletID string
 		var platBal int64
 		if err := tx.QueryRowContext(r.Context(), `SELECT id, balance FROM wallets WHERE owner_type = 'PLATFORM' LIMIT 1 FOR UPDATE`).Scan(&platWalletID, &platBal); err == nil {
-			newPlatBal := platBal + split.PlatformTotalShare
-			_, _ = tx.ExecContext(r.Context(), `UPDATE wallets SET balance = ? WHERE id = ?`, newPlatBal, platWalletID)
-			_, _ = tx.ExecContext(r.Context(), `
-				INSERT INTO wallet_transactions (id, wallet_id, tx_type, amount, balance_before, balance_after, reference_type, reference_id, description)
-				VALUES (?, ?, 'ORDER_EARNING', ?, ?, ?, 'ORDER', ?, ?)
-			`, newUUIDv4(), platWalletID, split.PlatformTotalShare, platBal, newPlatBal, orderID, fmt.Sprintf("Pendapatan Komisi Platform (%s)", orderCode))
+			if split.PlatformTotalShare > 0 {
+				newPlatBal := platBal + split.PlatformTotalShare
+				if _, err = tx.ExecContext(r.Context(), "UPDATE wallets SET balance=? WHERE id=?", newPlatBal, platWalletID); err != nil {
+					writeJSON(w, 500, map[string]string{"error": "Gagal mencatat saldo platform"})
+					return
+				}
+				if _, err = tx.ExecContext(r.Context(), `
+ INSERT INTO wallet_transactions (id,wallet_id,tx_type,amount,balance_before,balance_after,reference_type,reference_id,description)
+ VALUES (?,?,'ORDER_EARNING',?,?,?,'ORDER',?,?)`, newUUIDv4(), platWalletID, split.PlatformTotalShare, platBal, newPlatBal, orderID, fmt.Sprintf("Pendapatan Komisi Platform (%s)", orderCode)); err != nil {
+					writeJSON(w, 500, map[string]string{"error": "Gagal mencatat komisi platform"})
+					return
+				}
+				platBal = newPlatBal
+			}
+			if appSubsidy > 0 {
+				if err = recordFoodSubsidy(r.Context(), tx, platWalletID, orderID, platBal, -appSubsidy); err != nil {
+					writeJSON(w, 500, map[string]string{"error": "Gagal mencatat subsidi aplikasi"})
+					return
+				}
+			}
+		} else if appSubsidy > 0 {
+			writeJSON(w, 500, map[string]string{"error": "Dompet platform tidak tersedia"})
+			return
 		}
 	}
 
@@ -2512,7 +2878,7 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string, ju
 
 	if currentStatus != "CREATED" {
 		if !justConfirmed {
-			_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID', payment_method = 'QRIS' WHERE id = ? AND (payment_status <> 'PAID' OR payment_method <> 'QRIS')`, orderID)
+			_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID', payment_method = CASE WHEN payment_method = 'BANK_TRANSFER' THEN 'BANK_TRANSFER' ELSE 'QRIS' END WHERE id = ? AND (payment_status <> 'PAID' OR payment_method NOT IN ('QRIS', 'BANK_TRANSFER'))`, orderID)
 			if s.firebase != nil {
 				go func(oID, st string) {
 					fbCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -2523,7 +2889,7 @@ func (s *Server) processOrderPaymentPaid(ctx context.Context, orderID string, ju
 			return currentStatus, http.StatusOK, nil
 		}
 
-		_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID', payment_method = 'QRIS' WHERE id = ?`, orderID)
+		_, _ = s.db.ExecContext(ctx, `UPDATE orders SET payment_status = 'PAID', payment_method = CASE WHEN payment_method = 'BANK_TRANSFER' THEN 'BANK_TRANSFER' ELSE 'QRIS' END WHERE id = ?`, orderID)
 		if serviceType == "FLEX_FOOD" && currentStatus == "WAITING_STORE_CONFIRM" {
 			if s.firebase != nil {
 				go func(oID string) {
@@ -3083,10 +3449,11 @@ func (s *Server) getOrCreateWalletTx(ctx context.Context, tx *sql.Tx, ownerType,
 
 func (s *Server) handleOrderRating(w http.ResponseWriter, r *http.Request, orderID string) {
 	var body struct {
-		CustomerID  string `json:"customer_id"`
-		DriverScore *int   `json:"driver_score"`
-		StoreScore  *int   `json:"store_score"`
-		Comment     string `json:"comment"`
+		CustomerID   string `json:"customer_id"`
+		DriverScore  *int   `json:"driver_score"`
+		StoreScore   *int   `json:"store_score"`
+		PublicReview string `json:"public_food_review"`
+		Comment      string `json:"comment"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid JSON body"})
@@ -3120,6 +3487,12 @@ func (s *Server) handleOrderRating(w http.ResponseWriter, r *http.Request, order
 		return
 	}
 
+	review := strings.TrimSpace(body.PublicReview)
+	if len([]rune(review)) > 300 || (review != "" && sScore == nil) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Ulasan makanan memerlukan rating restoran dan maksimal 300 karakter."})
+		return
+	}
+
 	ratingID := newUUIDv4()
 	var dVal, stVal any
 	if driverID.Valid {
@@ -3130,9 +3503,9 @@ func (s *Server) handleOrderRating(w http.ResponseWriter, r *http.Request, order
 	}
 
 	_, err = s.db.ExecContext(r.Context(), `
-		INSERT INTO ratings (id, order_id, customer_id, driver_id, store_id, driver_Score, store_score, comment)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`, ratingID, orderID, customerID, dVal, stVal, dScore, sScore, body.Comment)
+		INSERT INTO ratings (id, order_id, customer_id, driver_id, store_id, driver_Score, store_score, comment, public_food_review)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))
+	`, ratingID, orderID, customerID, dVal, stVal, dScore, sScore, body.Comment, review)
 	if err != nil {
 		var dbErr *mysql.MySQLError
 		if errors.As(err, &dbErr) && dbErr.Number == 1062 {
@@ -3158,4 +3531,3 @@ func (s *Server) handleOrderRating(w http.ResponseWriter, r *http.Request, order
 
 	writeJSON(w, http.StatusCreated, map[string]any{"id": ratingID, "order_id": orderID, "saved": true})
 }
-

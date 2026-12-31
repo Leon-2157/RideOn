@@ -148,6 +148,8 @@ class _RadarScreenState extends State<RadarScreen>
   Timer? _pollTimer;
   StreamSubscription<DatabaseEvent>? _rtdbOfferSub;
   bool _isPendingApproval = false;
+  bool _isAcceptedSheetCollapsed = false;
+  double _acceptedSheetDragDelta = 0.0;
   OrderModel? _liveIncomingOrder;
   OrderModel? _activeLiveOrder;
   final Map<String, ({DateTime until, String broadcastKey})> _orderCooldowns = {};
@@ -853,11 +855,15 @@ class _RadarScreenState extends State<RadarScreen>
       if (!allowed || !mounted) return;
     }
     _locationService.startLocationUpdates(
+      distanceFilter: 3,
+      intervalSeconds: 3,
       onLocationChanged: (Position position) {
         if (!mounted) return;
         setState(() {
           _driverPosition.value = position;
         });
+        // A cached GPS fix may be old. Never publish it as a current position.
+        if (DateTime.now().difference(position.timestamp).inSeconds > 60) return;
         _driverService.updateDriverLocation(
           driverId: _effectiveDriverId,
           latitude: position.latitude,
@@ -1535,9 +1541,8 @@ class _RadarScreenState extends State<RadarScreen>
       dropoffLat: food && !delivering ? null : live?.dropoffLat,
       dropoffLng: food && !delivering ? null : live?.dropoffLng,
       showRoute: _orderState != RadarOrderState.searching,
-      pickupIcon:
-          food ? Icons.storefront_rounded : Icons.person_pin_circle_rounded,
-      pickupColor: food ? const Color(0xFFFF6D00) : const Color(0xFF00B14F),
+      pickupIcon: food ? Icons.storefront_rounded : Icons.location_on_rounded,
+      pickupColor: food ? const Color(0xFFFF6D00) : const Color(0xFF27AE60),
     );
   }
 
@@ -4030,35 +4035,175 @@ class _RadarScreenState extends State<RadarScreen>
     );
   }
 
-  /// Sheet Setelah Orderan Diterima (Sesuai Figma radar driver-1.png & radar driver-2.png)
+  /// Sheet Setelah Orderan Diterima (Collapsible seperti Customer App)
   Widget _buildAcceptedOrderSheet() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF635698).withValues(alpha: 0.95),
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+    final screenHeight = MediaQuery.of(context).size.height;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(28),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.bottomCenter,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 12),
+          constraints: BoxConstraints(maxHeight: screenHeight * 0.72),
+          decoration: BoxDecoration(
+            color: const Color(0xFF635698).withValues(alpha: 0.95),
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.25),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Handle Bar Putih
-          Container(
-            margin: const EdgeInsets.only(top: 10, bottom: 8),
-            width: 44,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.white60,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Interactive Drag Handle Bar (tap atau swipe turun/naik)
+              GestureDetector(
+                key: const Key('accepted_sheet_drag_handle'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(
+                  () => _isAcceptedSheetCollapsed = !_isAcceptedSheetCollapsed,
+                ),
+                onVerticalDragStart: (_) => _acceptedSheetDragDelta = 0.0,
+                onVerticalDragUpdate: (details) =>
+                    _acceptedSheetDragDelta += details.delta.dy,
+                onVerticalDragEnd: (details) {
+                  final velocity = details.primaryVelocity ?? 0.0;
+                  if (velocity > 150 || _acceptedSheetDragDelta > 24) {
+                    if (!_isAcceptedSheetCollapsed) {
+                      setState(() => _isAcceptedSheetCollapsed = true);
+                    }
+                  } else if (velocity < -150 || _acceptedSheetDragDelta < -24) {
+                    if (_isAcceptedSheetCollapsed) {
+                      setState(() => _isAcceptedSheetCollapsed = false);
+                    }
+                  }
+                  _acceptedSheetDragDelta = 0.0;
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  alignment: Alignment.center,
+                  child: Container(
+                    width: 44,
+                    height: 4.5,
+                    decoration: BoxDecoration(
+                      color: Colors.white60,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+              ),
 
+              if (_isAcceptedSheetCollapsed)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _currentOrder.serviceBadge,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: _currentOrder.badgeTextColor,
+                                ),
+                              ),
+                              Text(
+                                '$_passengerName • $_fareText',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF4A4458),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (context) => ChatDetailScreen(
+                                  customerName: _currentOrder.customerName,
+                                  avatarInitials:
+                                      _getInitials(_currentOrder.customerName),
+                                  orderId: _activeLiveOrder?.id ??
+                                      _liveIncomingOrder?.id,
+                                ),
+                              ),
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(9),
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEDE8FF),
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: const Icon(
+                              Icons.chat_bubble_outline_rounded,
+                              color: Color(0xFF6B48FC),
+                              size: 18,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        ElevatedButton(
+                          onPressed: _showCompletionDialog,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF00C853),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            minimumSize: const Size(76, 36),
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          child: const Text(
+                            'Selesai',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
           // Header Badge
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -4303,7 +4448,13 @@ class _RadarScreenState extends State<RadarScreen>
             ),
           ),
           const SizedBox(height: 14),
-        ],
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

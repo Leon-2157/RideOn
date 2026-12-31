@@ -230,6 +230,7 @@ class _MainScreenState extends State<MainScreen> {
         index: _currentIndex,
         children: [
           BerandaScreen(
+            active: _currentIndex == 0,
             isLoggedIn: _isLoggedIn,
             userName: _userName,
             photoUrl: _photoUrl,
@@ -251,6 +252,36 @@ class _MainScreenState extends State<MainScreen> {
                       'storeId': food.storeId,
                       'title': food.title,
                       'desc': food.description,
+                      'rating': food.rating,
+                      'resto': food.storeName.isNotEmpty
+                          ? food.storeName
+                          : food.description,
+                      'category': food.category,
+                      'price': food.price,
+                      'priceInt': food.priceInt,
+                      'image': food.imageAsset,
+                      'customizationJson': food.customizationJson,
+                      'storeLat': food.storeLat,
+                      'storeLng': food.storeLng,
+                    },
+                  ),
+                ),
+              );
+            },
+            onFoodImageTap: (food) {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (context) => FlexFoodScreen(
+                    initialState: FlexFoodState.grid,
+                    initialStoreId:
+                        food.storeId.isNotEmpty ? food.storeId : null,
+                    openCustomizationDirectly: true,
+                    initialFood: {
+                      'menuId': food.menuId,
+                      'storeId': food.storeId,
+                      'title': food.title,
+                      'desc': food.description,
+                      'rating': food.rating,
                       'resto': food.storeName.isNotEmpty
                           ? food.storeName
                           : food.description,

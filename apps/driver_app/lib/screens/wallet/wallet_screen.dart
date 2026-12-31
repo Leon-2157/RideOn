@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../services/wallet_service.dart';
 import '../../services/driver_api_service.dart';
@@ -304,7 +305,7 @@ class _WalletScreenState extends State<WalletScreen> {
 
   void _showTopUpDialog() {
     int selectedAmount = 50000;
-    String selectedMethod = 'QRIS Dinamis (BSI / DANA / Semua Bank)';
+    String selectedChannel = 'QRIS';
 
     showModalBottomSheet(
       context: context,
@@ -386,9 +387,9 @@ class _WalletScreenState extends State<WalletScreen> {
                     ),
                     const SizedBox(height: 18),
 
-                    // Metode Transfer
+                    // Metode Pembayaran (QRIS & Transfer Bank via Midtrans)
                     const Text(
-                      'Metode Pembayaran',
+                      'Metode Pembayaran (Midtrans)',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -396,29 +397,93 @@ class _WalletScreenState extends State<WalletScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF7F6FD),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFE2DCFE)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.qr_code_2, color: AppColors.primary, size: 20),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              selectedMethod,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.dark,
+                    GestureDetector(
+                      onTap: () => setModalState(() => selectedChannel = 'QRIS'),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: selectedChannel == 'QRIS'
+                              ? const Color(0xFFF7F6FD)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: selectedChannel == 'QRIS'
+                                ? AppColors.primary
+                                : const Color(0xFFE2DCFE),
+                            width: selectedChannel == 'QRIS' ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.qr_code_2, color: AppColors.primary, size: 20),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Text(
+                                'QRIS (E-Wallet & M-Banking)',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.dark,
+                                ),
                               ),
                             ),
+                            Icon(
+                              selectedChannel == 'QRIS'
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_off,
+                              color: selectedChannel == 'QRIS'
+                                  ? AppColors.primary
+                                  : Colors.grey,
+                              size: 18,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    GestureDetector(
+                      onTap: () =>
+                          setModalState(() => selectedChannel = 'BANK_TRANSFER'),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: selectedChannel == 'BANK_TRANSFER'
+                              ? const Color(0xFFF7F6FD)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: selectedChannel == 'BANK_TRANSFER'
+                                ? AppColors.primary
+                                : const Color(0xFFE2DCFE),
+                            width: selectedChannel == 'BANK_TRANSFER' ? 1.5 : 1,
                           ),
-                          const Icon(Icons.check_circle, color: Color(0xFF00C853), size: 18),
-                        ],
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.account_balance_rounded,
+                                color: Color(0xFF2563EB), size: 20),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Text(
+                                'Transfer Bank / Virtual Account (BCA, BNI, BRI, Mandiri)',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.dark,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              selectedChannel == 'BANK_TRANSFER'
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_off,
+                              color: selectedChannel == 'BANK_TRANSFER'
+                                  ? AppColors.primary
+                                  : Colors.grey,
+                              size: 18,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 24),
@@ -450,7 +515,10 @@ class _WalletScreenState extends State<WalletScreen> {
                           nav.pop();
                           try {
                             final qris = await DriverApiService()
-                                .generateTopUpQris(baseAmount: selectedAmount);
+                                .generateTopUpQris(
+                              baseAmount: selectedAmount,
+                              channel: selectedChannel,
+                            );
                             if (!mounted) return;
                             _showQrisPaymentDialog(qris);
                           } catch (e) {
@@ -748,17 +816,24 @@ class _WalletScreenState extends State<WalletScreen> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             return AlertDialog(
-              title: const Text('Top Up QRIS Dinamis'),
+              title: Text(
+                currentQris.hasMidtransSnap
+                    ? (currentQris.isSandbox
+                        ? 'Top Up Midtrans (Sandbox)'
+                        : 'Top Up Midtrans')
+                    : 'Top Up QRIS Dinamis',
+              ),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Nominal Dasar: Rp ${_formatNumber(currentQris.baseAmount)}'),
-                    Text('Kode Unik: +${currentQris.uniqueCode}'),
+                    if (currentQris.uniqueCode > 0)
+                      Text('Kode Unik: +${currentQris.uniqueCode}'),
                     const SizedBox(height: 6),
                     Text(
-                      'Total Transfer Tepat: Rp ${_formatNumber(currentQris.payableAmount)}',
+                      'Total Pembayaran: Rp ${_formatNumber(currentQris.payableAmount)}',
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 15,
@@ -767,6 +842,38 @@ class _WalletScreenState extends State<WalletScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text('Status: ${currentQris.status}'),
+                    if (currentQris.hasMidtransSnap) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: () async {
+                            final uri = Uri.tryParse(currentQris.snapRedirectUrl);
+                            if (uri == null) return;
+                            final opened = await launchUrl(
+                              uri,
+                              mode: LaunchMode.inAppBrowserView,
+                            );
+                            if (!opened) {
+                              await launchUrl(
+                                uri,
+                                mode: LaunchMode.externalApplication,
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.payment_rounded, size: 18),
+                          label: Text(
+                            currentQris.isSandbox
+                                ? 'Bayar via Midtrans (Sandbox)'
+                                : 'Bayar via Midtrans',
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     Center(
                       child: DriverQrisMatrixImage(

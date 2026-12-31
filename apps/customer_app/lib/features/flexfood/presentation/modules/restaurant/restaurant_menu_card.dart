@@ -229,93 +229,97 @@ class RestaurantLiveMenuItemCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool available = menu.isAvailable;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: available ? Colors.white : const Color(0xFFF1F0F6),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: available
-              ? const Color(0xFF6B48FC).withValues(alpha: 0.45)
-              : const Color(0xFFD6D3E3),
-        ),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: RideOnNetworkImage(
-              imageUrl: menu.photoUrl,
-              width: 68,
-              height: 68,
-              fit: BoxFit.cover,
-            ),
+    return GestureDetector(
+      onTap: available ? onAddTap : null,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: available ? Colors.white : const Color(0xFFF1F0F6),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: available
+                ? const Color(0xFF6B48FC).withValues(alpha: 0.45)
+                : const Color(0xFFD6D3E3),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  menu.name,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF17152B),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                if (!available)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFD4D4),
-                      borderRadius: BorderRadius.circular(4),
+        ),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: RideOnNetworkImage(
+                imageUrl: menu.photoUrl,
+                width: 68,
+                height: 68,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    menu.name,
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF17152B),
                     ),
-                    child: Text(
-                      'HABIS HARI INI',
+                  ),
+                  const SizedBox(height: 2),
+                  if (!available)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFD4D4),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        'HABIS HARI INI',
+                        style: GoogleFonts.roboto(
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFFD61F1F),
+                        ),
+                      ),
+                    )
+                  else if (menu.description.isNotEmpty)
+                    Text(
+                      menu.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.roboto(
-                        fontSize: 8.5,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFFD61F1F),
+                        fontSize: 11,
+                        color: const Color(0xFF6B6680),
                       ),
                     ),
-                  )
-                else if (menu.description.isNotEmpty)
+                  const SizedBox(height: 4),
                   Text(
-                    menu.description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.roboto(
-                      fontSize: 11,
-                      color: const Color(0xFF6B6680),
+                    formattedPrice,
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF6B48FC),
                     ),
                   ),
-                const SizedBox(height: 4),
-                Text(
-                  formattedPrice,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF6B48FC),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          if (available)
-            GestureDetector(
-              onTap: onAddTap,
-              child: Container(
+            const SizedBox(width: 8),
+            if (available)
+              Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: const Color(0xFF6B48FC)),
                 ),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
                 child: Text(
                   '+Tambah',
                   style: GoogleFonts.roboto(
@@ -324,27 +328,29 @@ class RestaurantLiveMenuItemCard extends StatelessWidget {
                     color: const Color(0xFF6B48FC),
                   ),
                 ),
-              ),
-            )
-          else
-            Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFF817E91),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Text(
-                'Habis',
-                style: GoogleFonts.roboto(
-                  fontSize: 12,
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
+              )
+            else
+              Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF817E91),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                child: Text(
+                  'Habis',
+                  style: GoogleFonts.roboto(
+                    fontSize: 12,
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
-

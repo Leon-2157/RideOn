@@ -16,8 +16,14 @@ export 'food_section_logic.dart';
 class PilihanTerlarisSection extends StatefulWidget {
   final List<FoodItemModel>? items;
   final Function(FoodItemModel item)? onFoodTap;
+  final Function(FoodItemModel item)? onFoodImageTap;
 
-  const PilihanTerlarisSection({super.key, this.items, this.onFoodTap});
+  const PilihanTerlarisSection({
+    super.key,
+    this.items,
+    this.onFoodTap,
+    this.onFoodImageTap,
+  });
 
   @override
   State<PilihanTerlarisSection> createState() => _PilihanTerlarisSectionState();
@@ -111,7 +117,7 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
         menuId: m.id,
         storeId: m.storeId,
         title: m.name,
-        description: m.storeName.isNotEmpty ? m.storeName : m.description,
+        description: m.description,
         storeName: m.storeName,
         category: m.category,
         price: 'Rp $formatted',
@@ -323,6 +329,9 @@ class _PilihanTerlarisSectionState extends State<PilihanTerlarisSection> {
                   item: food,
                   onFavoriteTap: () => _toggleFavorite(index),
                   onTap: () => widget.onFoodTap?.call(food),
+                  onImageTap: widget.onFoodImageTap != null
+                      ? () => widget.onFoodImageTap!(food)
+                      : null,
                 );
               },
             ),

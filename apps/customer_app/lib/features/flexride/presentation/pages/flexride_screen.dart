@@ -90,6 +90,7 @@ class _FlexRideScreenState extends State<FlexRideScreen> with DriverSearchGuard<
   bool _completionDialogShown = false;
 
   String _paymentMethod = 'tunai';
+  String? _selectedBankCode;
   int? _motorEstimate;
   int? _carEstimate;
   double? _estimatedDistanceKm;
@@ -424,10 +425,17 @@ class _FlexRideScreenState extends State<FlexRideScreen> with DriverSearchGuard<
     final dLng = _dropoffLng ?? pLng;
 
     try {
+      final apiPayMethod = switch (_paymentMethod) {
+        'qris' => 'QRIS',
+        'bank_transfer' => 'BANK_TRANSFER',
+        'dompet' => 'WALLET',
+        _ => 'CASH',
+      };
       final order = await api.createOrder(
         serviceType: isCar ? 'RIDE_MOBIL' : 'RIDE_MOTOR',
         vehicleType: isCar ? 'MOBIL' : 'MOTOR',
-        paymentMethod: _paymentMethod == 'qris' ? 'QRIS' : 'CASH',
+        paymentMethod: apiPayMethod,
+        bankCode: apiPayMethod == 'BANK_TRANSFER' ? _selectedBankCode : null,
         pickupAddress: pickupText,
         dropoffAddress: destText,
         pickupLat: pLat,
@@ -446,7 +454,7 @@ class _FlexRideScreenState extends State<FlexRideScreen> with DriverSearchGuard<
         _selectedVehiclePrice = order.totalCustomerPay;
       }
 
-      if (_paymentMethod == 'qris' &&
+      if ((_paymentMethod == 'qris' || _paymentMethod == 'bank_transfer') &&
           order.paymentStatus.toUpperCase() != 'PAID') {
         final qris = order.qris;
         if (qris == null) {
@@ -893,6 +901,7 @@ class _FlexRideScreenState extends State<FlexRideScreen> with DriverSearchGuard<
               onRemovePromo: () =>
                   _prepareVehicleEstimatesAndRoute(overridePromoCode: ''),
               onSelectPaymentMethod: (m) => _paymentMethod = m,
+              onSelectBankCode: (b) => _selectedBankCode = b,
               onSelectVehicle: (vehicle, price) {
                 setState(() {
                   _selectedVehicle = vehicle;

@@ -237,6 +237,7 @@ class CustomerOrder {
 }
 
 class OrderEstimate {
+  final Map<String, int> storeDiscounts;
   final String serviceType;
   final String vehicleType;
   final double distanceKm;
@@ -253,6 +254,7 @@ class OrderEstimate {
   final String promoMessage;
 
   const OrderEstimate({
+    this.storeDiscounts = const {},
     required this.serviceType,
     required this.vehicleType,
     this.distanceKm = 0,
@@ -270,6 +272,7 @@ class OrderEstimate {
   });
 
   factory OrderEstimate.fromJson(Map<String, dynamic> j) => OrderEstimate(
+    storeDiscounts: Map<String, int>.from(j["store_discounts"] ?? {}),
         serviceType: (j['service_type'] ?? 'RIDE_MOTOR').toString(),
         vehicleType: (j['vehicle_type'] ?? 'MOTOR').toString(),
         distanceKm: (j['distance_km'] as num?)?.toDouble() ?? 0,
@@ -283,7 +286,7 @@ class OrderEstimate {
             (j['service_fee'] as num?)?.toInt() ??
             0,
         totalCustomerPay: (j['total_customer_pay'] as num?)?.toInt() ?? 0,
-        promoApplied: j['promo_applied'] == true ||
+        promoApplied: j['promo_applied'] as bool? ??
             ((j['discount_amount'] as num?)?.toInt() ?? 0) > 0,
         promoCode: (j['promo_code'] ?? '').toString(),
         promoMessage: (j['promo_message'] ?? '').toString(),
@@ -301,6 +304,13 @@ class QrisPaymentResult {
   final String qrisPayload;
   final String qrSvg;
   final String qrPngBase64;
+  final String paymentGateway;
+  final bool isSandbox;
+  final String snapToken;
+  final String snapRedirectUrl;
+  final String vaBank;
+  final String vaNumber;
+  final String billerCode;
   final String status;
   final String expiresAt;
 
@@ -315,9 +325,19 @@ class QrisPaymentResult {
     this.qrisPayload = '',
     this.qrSvg = '',
     this.qrPngBase64 = '',
+    this.paymentGateway = 'qris_static',
+    this.isSandbox = false,
+    this.snapToken = '',
+    this.snapRedirectUrl = '',
+    this.vaBank = '',
+    this.vaNumber = '',
+    this.billerCode = '',
     this.status = 'PENDING',
     this.expiresAt = '',
   });
+
+  bool get hasMidtransSnap => snapRedirectUrl.trim().isNotEmpty;
+  bool get hasVirtualAccount => vaNumber.trim().isNotEmpty;
 
   bool get isPaid {
     final up = status.toUpperCase();
@@ -339,6 +359,15 @@ class QrisPaymentResult {
         qrisPayload: (j['qris_payload'] ?? j['qris_string'] ?? '').toString(),
         qrSvg: (j['qr_svg'] ?? '').toString(),
         qrPngBase64: (j['qr_png_base64'] ?? '').toString(),
+        paymentGateway: (j['payment_gateway'] ?? 'qris_static').toString(),
+        isSandbox: j['is_sandbox'] == true ||
+            (j['payment_gateway'] ?? '').toString().toLowerCase() ==
+                'midtrans_sandbox',
+        snapToken: (j['snap_token'] ?? '').toString(),
+        snapRedirectUrl: (j['snap_redirect_url'] ?? '').toString(),
+        vaBank: (j['va_bank'] ?? '').toString(),
+        vaNumber: (j['va_number'] ?? '').toString(),
+        billerCode: (j['biller_code'] ?? '').toString(),
         status: (j['status'] ?? 'PENDING').toString(),
         expiresAt: (j['expires_at'] ?? '').toString(),
       );
@@ -385,4 +414,3 @@ class OrderChatMessage {
     );
   }
 }
-

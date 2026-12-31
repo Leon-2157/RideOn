@@ -171,9 +171,7 @@ class _FoodGridViewState extends State<FoodGridView> {
 
     final mappedStores = stores.map((s) {
       final hasStorePromo = activePromos.any((p) => p.storeId == s.id);
-      final profileLogo = s.logoUrl.isNotEmpty
-          ? s.logoUrl
-          : (s.avatarUrl.isNotEmpty ? s.avatarUrl : s.bannerUrl);
+      final profileLogo = s.profileLogo;
       return <String, dynamic>{
         'storeId': s.id,
         'name': s.storeName,

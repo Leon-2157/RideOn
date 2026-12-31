@@ -67,7 +67,7 @@ class _PromoVoucherBarState extends State<PromoVoucherBar> {
   }
 
   bool _promoMatchesService(PromotionItem p) {
-    if (!p.isActive) return false;
+    if (!p.isActive || (widget.serviceType=='FLEX_FOOD' && !p.inWindow)) return false;
     if (p.quota > 0 && p.usedCount >= p.quota) return false;
     if (p.endAt.trim().isNotEmpty) {
       final parsedEnd = DateTime.tryParse(p.endAt.trim());

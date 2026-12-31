@@ -1,6 +1,18 @@
 part of 'customer_api_service.dart';
 
 extension CustomerApiOrdersExt on CustomerApiService {
+  Future<List<Map<String, dynamic>>> storeVouchers(
+    String id, {
+    int subtotal = 0,
+  }) async {
+    if (id.trim().isEmpty) return [];
+    final data = await _requestJson(
+      'GET',
+      '/v1/store-vouchers?store_id=${Uri.encodeQueryComponent(id)}&subtotal=$subtotal',
+    );
+    return (data['vouchers'] as List).cast<Map<String, dynamic>>();
+  }
+
   Future<OrderEstimate> estimateOrder({
     required String serviceType,
     String vehicleType = 'MOTOR',
@@ -12,6 +24,8 @@ extension CustomerApiOrdersExt on CustomerApiService {
     int itemsSubtotal = 0,
     int talanganEstAmount = 0,
     int extraStops = 0,
+    List<String> storeVoucherIds = const [],
+    List<CustomerOrderItem> items = const [],
     String? promoCode,
   }) async {
     final body = <String, dynamic>{
@@ -22,6 +36,8 @@ extension CustomerApiOrdersExt on CustomerApiService {
       'dropoff_lat': dropoffLat,
       'dropoff_lng': dropoffLng,
       'items_subtotal': itemsSubtotal,
+      if (storeVoucherIds.isNotEmpty) 'store_voucher_ids': storeVoucherIds,
+      if (items.isNotEmpty) 'items': items.map((e) => e.toJson()).toList(),
       'talangan_est_amount': talanganEstAmount,
       if (storeId != null && storeId.isNotEmpty) 'store_id': storeId,
       if (extraStops > 0) 'extra_stops': extraStops,
@@ -37,6 +53,7 @@ extension CustomerApiOrdersExt on CustomerApiService {
     required String serviceType,
     String vehicleType = 'MOTOR',
     String paymentMethod = 'CASH',
+    String? bankCode,
     String? storeId,
     required String pickupAddress,
     required String dropoffAddress,
@@ -48,13 +65,16 @@ extension CustomerApiOrdersExt on CustomerApiService {
     int talanganEstAmount = 0,
     int extraStops = 0,
     List<CustomerOrderItem> items = const [],
+    List<String> storeVoucherIds = const [],
     String? promoCode,
+    int? expectedDiscount,
     String? notes,
   }) async {
     await getToken();
     final body = <String, dynamic>{
       'service_type': serviceType,
       'vehicle_type': vehicleType,
+      'expected_discount': ?expectedDiscount,
       'payment_method': paymentMethod,
       'pickup_address': pickupAddress,
       'dropoff_address': dropoffAddress,
@@ -63,6 +83,7 @@ extension CustomerApiOrdersExt on CustomerApiService {
       'dropoff_lat': dropoffLat,
       'dropoff_lng': dropoffLng,
       'items_subtotal': itemsSubtotal,
+      if (storeVoucherIds.isNotEmpty) 'store_voucher_ids': storeVoucherIds,
       'talangan_est_amount': talanganEstAmount,
       if (extraStops > 0) 'extra_stops': extraStops,
       'items': items.map((e) => e.toJson()).toList(),
@@ -71,6 +92,9 @@ extension CustomerApiOrdersExt on CustomerApiService {
     if (storeId != null && storeId.isNotEmpty) body['store_id'] = storeId;
     if (promoCode != null && promoCode.isNotEmpty) {
       body['promo_code'] = promoCode;
+    }
+    if (bankCode != null && bankCode.trim().isNotEmpty) {
+      body['bank_code'] = bankCode.trim().toLowerCase();
     }
     if (notes != null && notes.isNotEmpty) body['notes'] = notes;
 
@@ -187,10 +211,14 @@ extension CustomerApiOrdersExt on CustomerApiService {
     int? driverScore,
     int? storeScore,
     String comment = '',
+    String publicFoodReview = '',
   }) async {
     await getToken();
     final body = <String, dynamic>{'comment': comment};
     if (_userId != null && _userId!.isNotEmpty) body['customer_id'] = _userId;
+    if (publicFoodReview.trim().isNotEmpty) {
+      body['public_food_review'] = publicFoodReview.trim();
+    }
     if (driverScore != null) body['driver_score'] = driverScore;
     if (storeScore != null) body['store_score'] = storeScore;
     await _requestJson('POST', '/v1/orders/$orderId/rating', body: body);
@@ -199,17 +227,35 @@ extension CustomerApiOrdersExt on CustomerApiService {
   Future<QrisPaymentResult> generateOrderQris({
     required String orderId,
     required int baseAmount,
+    String channel = 'QRIS',
+    String? bankCode,
   }) async {
     await getToken();
     final body = <String, dynamic>{
       'purpose': 'ORDER_PAYMENT',
+      'channel': channel,
       'order_id': orderId,
       'base_amount': baseAmount,
       'amount': baseAmount,
     };
+    if (bankCode != null && bankCode.trim().isNotEmpty) {
+      body['bank_code'] = bankCode.trim().toLowerCase();
+    }
     if (_userId != null && _userId!.isNotEmpty) body['user_id'] = _userId;
     final data = await _requestJson('POST', '/pay/qris/generate', body: body);
     return QrisPaymentResult.fromJson(data);
+  }
+
+  Future<Map<String, dynamic>> payOrderWithWallet({
+    required String orderId,
+    required int amount,
+  }) async {
+    await getToken();
+    return _requestJson(
+      'POST',
+      '/v1/orders/$orderId/pay-wallet',
+      body: {'amount': amount},
+    );
   }
 
   Future<QrisPaymentResult> getQrisStatus(String referenceId) async {
@@ -228,13 +274,19 @@ extension CustomerApiOrdersExt on CustomerApiService {
 
   Future<QrisPaymentResult> generateCustomerTopUpQris({
     required int baseAmount,
+    String channel = 'QRIS',
+    String? bankCode,
   }) async {
     await getToken();
     final body = <String, dynamic>{
       'purpose': 'CUSTOMER_TOPUP',
+      'channel': channel,
       'base_amount': baseAmount,
       'amount': baseAmount,
     };
+    if (bankCode != null && bankCode.trim().isNotEmpty) {
+      body['bank_code'] = bankCode.trim().toLowerCase();
+    }
     if (_userId != null && _userId!.isNotEmpty) body['user_id'] = _userId;
     final data = await _requestJson('POST', '/pay/qris/generate', body: body);
     return QrisPaymentResult.fromJson(data);
@@ -297,4 +349,3 @@ extension CustomerApiOrdersExt on CustomerApiService {
     return _requestJson('POST', '/v1/support-tickets', body: body);
   }
 }
-

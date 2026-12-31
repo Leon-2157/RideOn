@@ -107,6 +107,8 @@ class AdminDashboardController extends Controller
             'points' => $points,
             'firebaseDbUrl' => config('services.firebase.database_url'),
             'firebaseProjectId' => config('services.firebase.project_id'),
+            'firebaseApiKey' => config('services.firebase.api_key'),
+            'firebaseAuthDomain' => config('services.firebase.auth_domain'),
         ]);
     }
 
@@ -122,21 +124,48 @@ class AdminDashboardController extends Controller
     {
         $points = [];
 
+        $activeOrders = Order::with('customer')
+            ->whereNotIn('status', ['COMPLETED', 'CANCELLED'])
+            ->latest('created_at')
+            ->limit(50)
+            ->get();
+
+        $activeOrderByDriver = [];
+        foreach ($activeOrders as $ao) {
+            if (!empty($ao->driver_id) && !isset($activeOrderByDriver[$ao->driver_id])) {
+                $activeOrderByDriver[$ao->driver_id] = $ao;
+            }
+        }
+
         $drivers = Driver::with('user')
             ->whereHas('user', fn ($q) => $q->where('status', 'ACTIVE'))
             ->get();
 
         foreach ($drivers as $d) {
+            $activeOrder = $activeOrderByDriver[$d->id] ?? null;
+            $hasValidCoords = $d->last_lat !== null && $d->last_lng !== null
+                && (float) $d->last_lat != 0.0 && (float) $d->last_lng != 0.0;
             $points[] = [
                 'id' => $d->id,
                 'name' => $d->user?->name ?? 'Driver RideOn',
                 'kind' => 'driver',
                 'vehicle_type' => $d->vehicle_type,
+                'vehicle_brand' => $d->vehicle_brand,
+                'vehicle_color' => $d->vehicle_color,
                 'vehicle_plate' => $d->vehicle_plate,
-                'status' => $d->is_online ? 'Online' : 'Offline',
+                'status' => $activeOrder
+                    ? 'Sedang Mengantar'
+                    : ($d->is_online ? 'Online / Standby' : 'Offline'),
                 'is_online' => (bool) $d->is_online,
-                'lat' => (float) ($d->last_lat ?? 5.2039),
-                'lng' => (float) ($d->last_lng ?? 97.0642),
+                'is_delivering' => $activeOrder !== null,
+                'active_order_code' => $activeOrder?->order_code,
+                'active_order_status' => $activeOrder?->status,
+                'active_service_type' => $activeOrder?->service_type,
+                'lat' => $hasValidCoords ? (float) $d->last_lat : null,
+                'lng' => $hasValidCoords ? (float) $d->last_lng : null,
+                'updated_at' => $d->location_updated_at
+                    ? \Illuminate\Support\Carbon::parse($d->location_updated_at)->toIso8601String()
+                    : null,
                 'rating' => (float) $d->rating_avg,
             ];
         }
@@ -146,33 +175,38 @@ class AdminDashboardController extends Controller
             ->get();
 
         foreach ($stores as $st) {
+            $hasValidCoords = $st->lat !== null && $st->lng !== null
+                && (float) $st->lat != 0.0 && (float) $st->lng != 0.0;
             $points[] = [
                 'id' => $st->id,
                 'name' => $st->store_name,
                 'kind' => 'store',
                 'category' => $st->category,
+                'address' => $st->address,
+                'open_time' => $st->open_time,
+                'close_time' => $st->close_time,
                 'status' => $st->is_open ? 'Buka' : 'Tutup',
                 'is_open' => (bool) $st->is_open,
-                'lat' => (float) $st->lat,
-                'lng' => (float) $st->lng,
+                'is_verified' => ($st->user?->status ?? '') === 'ACTIVE',
+                'lat' => $hasValidCoords ? (float) $st->lat : null,
+                'lng' => $hasValidCoords ? (float) $st->lng : null,
                 'rating' => (float) $st->rating_avg,
             ];
         }
 
-        $activeOrders = Order::with('customer')
-            ->whereNotIn('status', ['COMPLETED', 'CANCELLED'])
-            ->latest('created_at')
-            ->limit(25)
-            ->get();
-
-        foreach ($activeOrders as $o) {
+        foreach ($activeOrders->take(25) as $o) {
+            $hasValidCoords = $o->pickup_lat !== null && $o->pickup_lng !== null
+                && (float) $o->pickup_lat != 0.0 && (float) $o->pickup_lng != 0.0;
             $points[] = [
                 'id' => $o->id,
                 'name' => $o->order_code . ' (' . $o->service_type . ')',
+                'order_code' => $o->order_code,
+                'service_type' => $o->service_type,
+                'customer_name' => $o->customer?->name,
                 'kind' => 'order',
                 'status' => $o->status,
-                'lat' => (float) $o->pickup_lat,
-                'lng' => (float) $o->pickup_lng,
+                'lat' => $hasValidCoords ? (float) $o->pickup_lat : null,
+                'lng' => $hasValidCoords ? (float) $o->pickup_lng : null,
                 'address' => $o->pickup_address,
             ];
         }

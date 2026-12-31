@@ -31,8 +31,8 @@ class DriverLiveMap extends StatefulWidget {
     this.dropoffLat,
     this.dropoffLng,
     this.showRoute = true,
-    this.pickupIcon = Icons.person_pin_circle_rounded,
-    this.pickupColor = const Color(0xFF00B14F),
+    this.pickupIcon = Icons.location_on_rounded,
+    this.pickupColor = const Color(0xFF27AE60),
     this.focusPoint,
     this.focusTick = 0,
   });
@@ -46,6 +46,7 @@ class _DriverLiveMapState extends State<DriverLiveMap>
   final MapController _mapController = MapController();
   List<latlong.LatLng> _osrmRoutePoints = const [];
   String _lastRouteKey = '';
+  bool _hasInitialRouteFit = false;
 
   late final AnimationController _driverAnimController;
   latlong.LatLng? _animFromDriver;
@@ -63,6 +64,17 @@ class _DriverLiveMapState extends State<DriverLiveMap>
     if (diff > 180.0) diff -= 360.0;
     if (diff < -180.0) diff += 360.0;
     return diff;
+  }
+
+  double _bearingBetween(latlong.LatLng from, latlong.LatLng to) {
+    final lat1 = from.latitude * math.pi / 180.0;
+    final lat2 = to.latitude * math.pi / 180.0;
+    final dLng = (to.longitude - from.longitude) * math.pi / 180.0;
+    final y = math.sin(dLng) * math.cos(lat2);
+    final x = math.cos(lat1) * math.sin(lat2) -
+        math.sin(lat1) * math.cos(lat2) * math.cos(dLng);
+    final rad = math.atan2(y, x);
+    return _normalizeHeading(rad * 180.0 / math.pi);
   }
 
   latlong.LatLng? _interpolatedDriverPoint() {
@@ -85,11 +97,24 @@ class _DriverLiveMapState extends State<DriverLiveMap>
   void _syncDriverAnimation({bool animate = true}) {
     if (!_isValidCoord(widget.driverLat, widget.driverLng)) return;
     final target = latlong.LatLng(widget.driverLat!, widget.driverLng!);
-    final targetHeading = widget.driverHeading != null &&
-            widget.driverHeading!.isFinite &&
-            widget.driverHeading! >= 0
-        ? _normalizeHeading(widget.driverHeading!)
-        : _animToHeading;
+    final prevPoint = _animToDriver;
+
+    double targetHeading = _animToHeading;
+    if (widget.driverHeading != null &&
+        widget.driverHeading!.isFinite &&
+        widget.driverHeading! > 0) {
+      targetHeading = _normalizeHeading(widget.driverHeading!);
+    } else if (prevPoint != null) {
+      final movedMeters = Geolocator.distanceBetween(
+        prevPoint.latitude,
+        prevPoint.longitude,
+        target.latitude,
+        target.longitude,
+      );
+      if (movedMeters >= 2.0) {
+        targetHeading = _bearingBetween(prevPoint, target);
+      }
+    }
 
     if (!animate || _animToDriver == null) {
       _animFromDriver = target;
@@ -175,10 +200,30 @@ class _DriverLiveMapState extends State<DriverLiveMap>
               .toList();
           if (pts.length >= 2 && mounted && key == _lastRouteKey) {
             setState(() => _osrmRoutePoints = pts);
+            if (!_hasInitialRouteFit) {
+              _hasInitialRouteFit = true;
+              _fitRouteBounds(pts);
+            }
           }
         }
       }
     } catch (_) {}
+  }
+
+  void _fitRouteBounds(List<latlong.LatLng> pts) {
+    if (pts.length < 2) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        final bounds = LatLngBounds.fromPoints(pts);
+        _mapController.fitCamera(
+          CameraFit.bounds(
+            bounds: bounds,
+            padding: const EdgeInsets.fromLTRB(48, 120, 48, 300),
+          ),
+        );
+      } catch (_) {}
+    });
   }
 
   @override
@@ -187,6 +232,8 @@ class _DriverLiveMapState extends State<DriverLiveMap>
     final driverChanged = widget.driverLat != oldWidget.driverLat ||
         widget.driverLng != oldWidget.driverLng ||
         widget.driverHeading != oldWidget.driverHeading;
+    final hadDriver = _isValidCoord(oldWidget.driverLat, oldWidget.driverLng);
+    final hasDriver = _isValidCoord(widget.driverLat, widget.driverLng);
     final pickupChanged = widget.pickupLat != oldWidget.pickupLat ||
         widget.pickupLng != oldWidget.pickupLng;
     final dropoffChanged = widget.dropoffLat != oldWidget.dropoffLat ||
@@ -197,9 +244,10 @@ class _DriverLiveMapState extends State<DriverLiveMap>
     }
 
     if (driverChanged || pickupChanged || dropoffChanged) {
-      if (pickupChanged || dropoffChanged) {
+      if (pickupChanged || dropoffChanged || (!hadDriver && hasDriver)) {
         _lastRouteKey = '';
         _osrmRoutePoints = const [];
+        _hasInitialRouteFit = false;
       }
       _maybeFetchOsrmRoute();
     }
@@ -213,7 +261,8 @@ class _DriverLiveMapState extends State<DriverLiveMap>
           _mapController.move(fp, currentZoom < 16.0 ? 16.0 : currentZoom);
         } catch (_) {}
       });
-    } else if ((driverChanged || pickupChanged) &&
+    } else if ((!hadDriver && hasDriver) &&
+        !widget.showRoute &&
         _isValidCoord(widget.driverLat, widget.driverLng)) {
       final target = latlong.LatLng(widget.driverLat!, widget.driverLng!);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -311,36 +360,54 @@ class _DriverLiveMapState extends State<DriverLiveMap>
                     if (pickupPoint != null)
                       Marker(
                         point: pickupPoint,
-                        width: 40,
-                        height: 40,
-                        child: _buildPin(
-                          icon: widget.pickupIcon,
+                        width: 36,
+                        height: 36,
+                        child: Icon(
+                          widget.pickupIcon,
                           color: widget.pickupColor,
+                          size: 32,
                         ),
                       ),
                     if (dropoffPoint != null)
                       Marker(
                         point: dropoffPoint,
-                        width: 40,
-                        height: 40,
-                        child: _buildPin(
-                          icon: Icons.location_on_rounded,
-                          color: const Color(0xFF16A34A),
+                        width: 36,
+                        height: 36,
+                        child: const Icon(
+                          Icons.location_pin,
+                          color: Color(0xFFEB5757),
+                          size: 32,
                         ),
                       ),
                     if (animatedDriver != null)
                       Marker(
                         point: animatedDriver,
-                        width: 44,
-                        height: 44,
-                        child: _buildPin(
-                          icon: widget.driverHeading != null
-                              ? Icons.navigation_rounded
-                              : Icons.two_wheeler_rounded,
-                          color: const Color(0xFF6B48FC),
-                          angleRad: widget.driverHeading != null
-                              ? headingDeg * math.pi / 180.0
-                              : 0.0,
+                        width: 40,
+                        height: 40,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF17152B),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white,
+                              width: 2.2,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Colors.black26,
+                                blurRadius: 6,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: Transform.rotate(
+                            angle: headingDeg * math.pi / 180.0,
+                            child: const Icon(
+                              Icons.navigation_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
                         ),
                       ),
                   ],
@@ -377,31 +444,6 @@ class _DriverLiveMapState extends State<DriverLiveMap>
             ),
           ),
       ],
-    );
-  }
-
-  Widget _buildPin({
-    required IconData icon,
-    required Color color,
-    double angleRad = 0.0,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 2.5),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black26,
-            blurRadius: 6,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Transform.rotate(
-        angle: angleRad,
-        child: Icon(icon, color: Colors.white, size: 20),
-      ),
     );
   }
 }

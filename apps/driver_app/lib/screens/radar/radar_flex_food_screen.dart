@@ -7,6 +7,7 @@ import '../../services/location_service.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/driver_api_service.dart';
+import '../../services/driver_service.dart';
 import '../../services/driver_call_manager.dart';
 import '../../services/webrtc_call_service.dart';
 import '../../widgets/driver_avatar_image.dart';
@@ -128,6 +129,9 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
 
   String _pickupPin = '';
   bool _refreshing = false;
+  bool _isCompletingOrder = false;
+  bool _isDeliveringCardCollapsed = false;
+  double _deliveringDragDelta = 0.0;
   final _location = LocationService();
   Position? _position;
 
@@ -151,12 +155,47 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     if (mounted) setState(() => _position = widget.driverPosition?.value);
   }
 
+  final _driverService = DriverService();
+  DateTime? _lastLocationSync;
+
   Future<void> _trackFromActivity() async {
     final allowed = await _location.checkAndRequestPermission();
     if (!mounted || !allowed) return;
-    _location.startLocationUpdates(onLocationChanged: (p) {
-      if (mounted) setState(() => _position = p);
-    });
+    _location.startLocationUpdates(
+      distanceFilter: 3,
+      intervalSeconds: 3,
+      onLocationChanged: (p) {
+        if (!mounted) return;
+        if (DateTime.now().difference(p.timestamp).inSeconds > 60) return;
+        setState(() => _position = p);
+        // The main radar already publishes GPS when its notifier is active.
+        if (widget.driverPosition?.value != null ||
+            !_isOnline ||
+            (_orderState != FlexFoodOrderState.pickupPin &&
+                _orderState != FlexFoodOrderState.delivering)) {
+          return;
+        }
+        final api = DriverApiService();
+        final driverId = api.cachedDriverId;
+        if (!api.hasSession || driverId == null || driverId.isEmpty) return;
+        unawaited(_driverService.updateDriverLocation(
+          driverId: driverId,
+          latitude: p.latitude,
+          longitude: p.longitude,
+          heading: p.heading.isFinite ? p.heading : 0,
+          isOnline: true,
+          serviceType: 'FLEX_FOOD',
+        ));
+        final now = DateTime.now();
+        if (_lastLocationSync == null ||
+            now.difference(_lastLocationSync!).inSeconds >= 30) {
+          _lastLocationSync = now;
+          unawaited(api.updateDriverStatus(driverId,
+              lastLat: p.latitude, lastLng: p.longitude)
+              .then<void>((_) {}, onError: (_) {}));
+        }
+      },
+    );
   }
 
   String get _orderId {
@@ -174,7 +213,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     _pickupPin = widget.liveOrder?.pickupPin ?? '';
     _position = widget.driverPosition?.value;
     widget.driverPosition?.addListener(_syncLocation);
-    if (widget.driverPosition == null &&
+    if ((widget.driverPosition == null || _position == null) &&
         _oid.isNotEmpty &&
         DriverApiService().hasSession) {
       unawaited(_trackFromActivity());
@@ -401,18 +440,30 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
   }
 
   Future<void> _completeOrder() async {
-    if (widget.orderId != null && DriverApiService().hasSession) {
-      try {
-        await DriverApiService().updateOrderStatus(widget.orderId!, 'DELIVERED');
-      } catch (_) {}
-      try {
-        await DriverApiService().completeOrder(widget.orderId!);
-      } catch (_) {}
-      if (!mounted) return;
+    if (_isCompletingOrder) return;
+    setState(() => _isCompletingOrder = true);
+    try {
+      if (widget.orderId != null && DriverApiService().hasSession) {
+        try {
+          await DriverApiService()
+              .updateOrderStatus(widget.orderId!, 'DELIVERED')
+              .timeout(const Duration(seconds: 10));
+        } catch (_) {}
+        try {
+          await DriverApiService()
+              .completeOrder(widget.orderId!)
+              .timeout(const Duration(seconds: 10));
+        } catch (_) {}
+        if (!mounted) return;
+      }
+      setState(() {
+        _orderState = FlexFoodOrderState.completed;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isCompletingOrder = false);
+      }
     }
-    setState(() {
-      _orderState = FlexFoodOrderState.completed;
-    });
   }
 
   void _dismissCompletedOrder() {
@@ -554,15 +605,21 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     final delivery = _orderState == FlexFoodOrderState.delivering;
     final pickup = _orderState == FlexFoodOrderState.pickupPin ||
         _orderState == FlexFoodOrderState.incoming;
+    final hasDriverPos = _position != null &&
+        (_position!.latitude != 0.0 || _position!.longitude != 0.0);
     return Stack(
       fit: StackFit.expand,
       children: [
         DriverLiveMap(
-          key: ValueKey(delivery),
           driverLat: _position?.latitude,
           driverLng: _position?.longitude,
-          pickupLat: pickup ? widget.liveOrder?.pickupLat : null,
-          pickupLng: pickup ? widget.liveOrder?.pickupLng : null,
+          driverHeading: _position?.heading,
+          pickupLat: (pickup || (delivery && !hasDriverPos))
+              ? widget.liveOrder?.pickupLat
+              : null,
+          pickupLng: (pickup || (delivery && !hasDriverPos))
+              ? widget.liveOrder?.pickupLng
+              : null,
           dropoffLat: delivery ? widget.liveOrder?.dropoffLat : null,
           dropoffLng: delivery ? widget.liveOrder?.dropoffLng : null,
           showRoute: pickup || delivery,
@@ -1464,30 +1521,144 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     );
   }
 
-  /// State Delivering: Floating Card Lokasi Pengantaran (pengataran.png)
+  /// State Delivering: Floating Card Lokasi Pengantaran (Collapsible)
   Widget _buildDeliveringCard() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E1A34).withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.2),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.3),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(24),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.bottomCenter,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 12),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            6,
+            16,
+            _isDeliveringCardCollapsed ? 12 : 16,
           ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Card Putih: Lokasi Pengataran
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E1A34).withValues(alpha: 0.9),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.2),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.3),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Interactive Drag Handle (tap atau swipe turun/naik)
+              GestureDetector(
+                key: const Key('delivering_sheet_drag_handle'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(
+                  () =>
+                      _isDeliveringCardCollapsed = !_isDeliveringCardCollapsed,
+                ),
+                onVerticalDragStart: (_) => _deliveringDragDelta = 0.0,
+                onVerticalDragUpdate: (d) =>
+                    _deliveringDragDelta += d.delta.dy,
+                onVerticalDragEnd: (d) {
+                  final v = d.primaryVelocity ?? 0.0;
+                  if (v > 150 || _deliveringDragDelta > 24) {
+                    if (!_isDeliveringCardCollapsed) {
+                      setState(() => _isDeliveringCardCollapsed = true);
+                    }
+                  } else if (v < -150 || _deliveringDragDelta < -24) {
+                    if (_isDeliveringCardCollapsed) {
+                      setState(() => _isDeliveringCardCollapsed = false);
+                    }
+                  }
+                  _deliveringDragDelta = 0.0;
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  alignment: Alignment.center,
+                  child: Container(
+                    width: 44,
+                    height: 4.5,
+                    decoration: BoxDecoration(
+                      color: Colors.white54,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+              ),
+
+              if (_isDeliveringCardCollapsed)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.location_pin,
+                        color: Color(0xFFEB5757),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _customerAddress,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFF17152B),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: _isCompletingOrder ? null : _completeOrder,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF00C853),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          minimumSize: const Size(70, 34),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        child: _isCompletingOrder
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Selesai',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                )
+              else ...[
+          // Card Putih: Lokasi Pengantaran
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
@@ -1501,7 +1672,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Lokasi pengataran',
+                        'Lokasi pengantaran',
                         style: TextStyle(
                           color: Color(0xFF17152B),
                           fontWeight: FontWeight.w800,
@@ -1531,7 +1702,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
 
           // Teks Keterangan Pelanggan
           const Text(
-            'Setelah Customer mengkonfirmasi pesanan di terima otomatis bali ke radar.',
+            'Setelah Customer mengkonfirmasi pesanan diterima, otomatis kembali ke radar.',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.white,
@@ -1555,9 +1726,7 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
                       builder: (context) => CallScreen(
                         customerName: widget.liveOrder?.customerName.isNotEmpty == true
                             ? widget.liveOrder!.customerName
-                            : (widget.liveOrder?.customerName.isNotEmpty == true
-                                ? widget.liveOrder!.customerName
-                                : 'Pelanggan'),
+                            : 'Pelanggan',
                         avatarInitials: 'F',
                         orderId: widget.orderId,
                       ),
@@ -1614,30 +1783,45 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
           // Tombol Selesaikan Pengantaran
-          InkWell(
-            onTap: _completeOrder,
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Text(
-                'SELESAIKAN PENGANTARAN',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 11,
-                  letterSpacing: 0.5,
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: ElevatedButton(
+              onPressed: _isCompletingOrder ? null : _completeOrder,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00C853),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
+              child: _isCompletingOrder
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'SELESAIKAN PENGANTARAN',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
             ),
           ),
-        ],
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

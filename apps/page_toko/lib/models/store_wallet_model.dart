@@ -105,6 +105,10 @@ class QrisTopUpResult {
   final int baseAmount;
   final int uniqueCode;
   final int payableAmount;
+  final String paymentGateway;
+  final bool isSandbox;
+  final String snapToken;
+  final String snapRedirectUrl;
   final String status;
 
   const QrisTopUpResult({
@@ -114,8 +118,14 @@ class QrisTopUpResult {
     required this.baseAmount,
     required this.uniqueCode,
     required this.payableAmount,
+    this.paymentGateway = 'qris_static',
+    this.isSandbox = false,
+    this.snapToken = '',
+    this.snapRedirectUrl = '',
     required this.status,
   });
+
+  bool get hasMidtransSnap => snapRedirectUrl.trim().isNotEmpty;
 
   factory QrisTopUpResult.fromJson(Map<String, dynamic> j) => QrisTopUpResult(
         referenceId: (j['reference_id'] ?? '').toString(),
@@ -128,6 +138,12 @@ class QrisTopUpResult {
         payableAmount: (j['payable_amount'] as num?)?.toInt() ??
             (j['amount'] as num?)?.toInt() ??
             0,
+        paymentGateway: (j['payment_gateway'] ?? 'qris_static').toString(),
+        isSandbox: j['is_sandbox'] == true ||
+            (j['payment_gateway'] ?? '').toString().toLowerCase() ==
+                'midtrans_sandbox',
+        snapToken: (j['snap_token'] ?? '').toString(),
+        snapRedirectUrl: (j['snap_redirect_url'] ?? '').toString(),
         status: (j['status'] ?? 'PENDING').toString(),
       );
 }

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rideon/core/models/customer_models.dart';
+import 'package:rideon/core/widgets/bank_va_widgets.dart';
 import 'package:rideon/core/widgets/qris_matrix_image.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class ShoppingPaymentMethodSection extends StatelessWidget {
   final String? selectedPaymentMethod;
+  final String? selectedBankCode;
   final bool isQrScannedAndPaid;
   final bool isCheckingQris;
   final String? driverName;
@@ -13,12 +16,16 @@ class ShoppingPaymentMethodSection extends StatelessWidget {
   final int actualGrandTotal;
   final VoidCallback onSelectTunai;
   final VoidCallback onSelectQris;
+  final VoidCallback? onSelectBankTransfer;
+  final ValueChanged<String>? onSelectBank;
+  final VoidCallback? onSelectDompet;
   final VoidCallback onCheckLiveQris;
   final VoidCallback onCancelQrisToTunai;
 
   const ShoppingPaymentMethodSection({
     super.key,
     required this.selectedPaymentMethod,
+    this.selectedBankCode,
     required this.isQrScannedAndPaid,
     required this.isCheckingQris,
     required this.driverName,
@@ -27,6 +34,9 @@ class ShoppingPaymentMethodSection extends StatelessWidget {
     required this.actualGrandTotal,
     required this.onSelectTunai,
     required this.onSelectQris,
+    this.onSelectBankTransfer,
+    this.onSelectBank,
+    this.onSelectDompet,
     required this.onCheckLiveQris,
     required this.onCancelQrisToTunai,
   });
@@ -136,6 +146,76 @@ class ShoppingPaymentMethodSection extends StatelessWidget {
               ),
             ),
           ),
+          if (onSelectDompet != null) ...[
+            const SizedBox(height: 10),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: isQrScannedAndPaid ? null : onSelectDompet,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: selectedPaymentMethod == 'dompet'
+                      ? const Color(0xFFF2EFFF)
+                      : const Color(0xFFF9F8FF),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: selectedPaymentMethod == 'dompet'
+                        ? const Color(0xFF6B48FC)
+                        : const Color(0xFFE9E4FF),
+                    width: selectedPaymentMethod == 'dompet' ? 1.5 : 1,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.account_balance_wallet_rounded,
+                        size: 20,
+                        color: Color(0xFFF59E0B),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Dompet RideOn',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF17152B),
+                            ),
+                          ),
+                          Text(
+                            'Bayar langsung dari saldo Dompet RideOn',
+                            style: GoogleFonts.roboto(
+                              fontSize: 11,
+                              color: const Color(0xFF6B6680),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      selectedPaymentMethod == 'dompet'
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: selectedPaymentMethod == 'dompet'
+                          ? const Color(0xFF6B48FC)
+                          : const Color(0xFFC6BCFF),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -174,7 +254,7 @@ class ShoppingPaymentMethodSection extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'QRIS (Non-Tunai)',
+                          'QRIS (Midtrans)',
                           style: GoogleFonts.poppins(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -182,7 +262,7 @@ class ShoppingPaymentMethodSection extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'Scan barcode pembayaran ke driver',
+                          'Scan QRIS semua e-wallet & m-banking',
                           style: GoogleFonts.roboto(
                             fontSize: 11,
                             color: const Color(0xFF6B6680),
@@ -203,7 +283,87 @@ class ShoppingPaymentMethodSection extends StatelessWidget {
               ),
             ),
           ),
-          if (selectedPaymentMethod == 'qris') ...[
+          if (onSelectBankTransfer != null) ...[
+            const SizedBox(height: 10),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onSelectBankTransfer,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: selectedPaymentMethod == 'bank_transfer'
+                      ? const Color(0xFFF2EFFF)
+                      : const Color(0xFFF9F8FF),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: selectedPaymentMethod == 'bank_transfer'
+                        ? const Color(0xFF6B48FC)
+                        : const Color(0xFFE9E4FF),
+                    width: selectedPaymentMethod == 'bank_transfer' ? 1.5 : 1,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.account_balance_rounded,
+                        size: 20,
+                        color: Color(0xFF2563EB),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Transfer Bank (Virtual Account)',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF17152B),
+                            ),
+                          ),
+                          Text(
+                            'Pilih bank: BCA, BNI, BRI, Mandiri, Permata',
+                            style: GoogleFonts.roboto(
+                              fontSize: 11,
+                              color: const Color(0xFF6B6680),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      selectedPaymentMethod == 'bank_transfer'
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: selectedPaymentMethod == 'bank_transfer'
+                          ? const Color(0xFF6B48FC)
+                          : const Color(0xFFC6BCFF),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (selectedPaymentMethod == 'bank_transfer' &&
+              onSelectBank != null) ...[
+            const SizedBox(height: 12),
+            VaBankSelector(
+              selectedBankCode: selectedBankCode,
+              disabled: isQrScannedAndPaid,
+              onSelectBank: onSelectBank!,
+            ),
+          ],
+          if (selectedPaymentMethod == 'qris' ||
+              selectedPaymentMethod == 'bank_transfer') ...[
             const SizedBox(height: 16),
             _buildQrisPanel(context),
           ],
@@ -213,6 +373,15 @@ class ShoppingPaymentMethodSection extends StatelessWidget {
   }
 
   Widget _buildQrisPanel(BuildContext context) {
+    final bool isBankTransfer = selectedPaymentMethod == 'bank_transfer';
+    final bool hasBankSelected =
+        (selectedBankCode ?? '').trim().isNotEmpty;
+    final bool hasVa = qrisPayment?.hasVirtualAccount ?? false;
+    final bool showSnapButton = qrisPayment != null &&
+        qrisPayment!.hasMidtransSnap &&
+        !hasVa &&
+        !isQrScannedAndPaid;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -224,9 +393,11 @@ class ShoppingPaymentMethodSection extends StatelessWidget {
       child: Column(
         children: [
           Text(
-            (driverName ?? '').isNotEmpty
-                ? 'Scan QRIS Pembayaran ($driverName)'
-                : 'Scan QRIS Pembayaran FlexSend',
+            isBankTransfer
+                ? 'Pembayaran Virtual Account FlexSend'
+                : ((driverName ?? '').isNotEmpty
+                    ? 'Scan QRIS Pembayaran ($driverName)'
+                    : 'Scan QRIS Pembayaran FlexSend'),
             style: GoogleFonts.poppins(
               fontSize: 12.5,
               fontWeight: FontWeight.w700,
@@ -242,7 +413,41 @@ class ShoppingPaymentMethodSection extends StatelessWidget {
               color: const Color(0xFF6B48FC),
             ),
           ),
-          if (qrisPayment != null) ...[
+          if (showSnapButton) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const ValueKey('btn_open_midtrans_flexsend'),
+                onPressed: () async {
+                  final uri = Uri.tryParse(qrisPayment!.snapRedirectUrl);
+                  if (uri == null) return;
+                  final opened = await launchUrl(
+                    uri,
+                    mode: LaunchMode.inAppBrowserView,
+                  );
+                  if (!opened) {
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  }
+                },
+                icon: const Icon(Icons.payment_rounded, size: 16),
+                label: Text(
+                  qrisPayment!.isSandbox
+                      ? 'Bayar via Midtrans (Sandbox)'
+                      : 'Bayar via Midtrans',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF6B48FC),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+          ],
+          if (qrisPayment != null && qrisPayment!.uniqueCode > 0) ...[
             const SizedBox(height: 6),
             Text(
               'Base: Rp ${_formatRupiah(qrisPayment!.baseAmount)} + Kode Unik: ${qrisPayment!.uniqueCode}',
@@ -294,7 +499,26 @@ class ShoppingPaymentMethodSection extends StatelessWidget {
                 ],
               ),
             )
-          else
+          else if (isBankTransfer && !hasBankSelected)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                'Pilih salah satu bank di atas untuk menampilkan nomor Virtual Account.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  color: const Color(0xFF6B6680),
+                ),
+              ),
+            )
+          else if (isBankTransfer && hasVa)
+            VaPaymentDetailBox(
+              payment: qrisPayment!,
+              selectedBankCode: selectedBankCode,
+            )
+          else if (isBankTransfer)
+            const SizedBox.shrink()
+          else if (qrisError == null || qrisPayment != null)
             QrisMatrixImage(
               qrPngBase64: qrisPayment?.qrPngBase64 ?? '',
               qrSvg: qrisPayment?.qrSvg ?? '',

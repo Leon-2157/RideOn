@@ -1,3 +1,4 @@
+import 'package:rideon/core/widgets/food_vouchers.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -404,6 +405,7 @@ class _RestaurantViewState extends State<RestaurantView> {
           onToggleStoreFavorite: _toggleStoreFavorite,
         ),
         const SizedBox(height: 16),
+        if ((_resolvedStoreId??'').isNotEmpty) RestaurantVouchers(_resolvedStoreId!),
         if (_isLoadingLive)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 36),
@@ -460,6 +462,7 @@ class _RestaurantViewState extends State<RestaurantView> {
                       : (_resolvedStoreId ?? ''),
                   'title': menu.name,
                   'desc': menu.description,
+                  'rating': menu.ratingAvg,
                   'price': _formatRupiah(menu.price),
                   'priceInt': menu.price,
                   'image': menu.photoUrl,

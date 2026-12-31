@@ -704,11 +704,39 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         ? const Color(0xFF7C5CEE)
         : const Color(0xFF1E1A34);
 
+    final isAttachment =
+        _media != null && msg.id != null && AttachmentBubble.matches(msg.text);
+    final isPhotoBubble = isAttachment && AttachmentBubble.isPhoto(msg.text);
+    final metaFooter = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          msg.time,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: isPhotoBubble ? 0.95 : 0.7),
+            fontSize: 11,
+          ),
+        ),
+        if (isDriver) ...[
+          const SizedBox(width: 4),
+          Icon(
+            msg.isRead ? Icons.done_all_rounded : Icons.done_rounded,
+            size: 14,
+            color: msg.isRead
+                ? const Color(0xFF7DD3FC)
+                : Colors.white.withValues(alpha: isPhotoBubble ? 0.9 : 0.7),
+          ),
+        ],
+      ],
+    );
+
     return Align(
       alignment: alignment,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: isPhotoBubble
+            ? const EdgeInsets.all(4)
+            : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         constraints: BoxConstraints(
           maxWidth: MediaQuery.of(context).size.width * 0.76,
         ),
@@ -728,51 +756,40 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
             ),
           ],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (_media != null && msg.id != null && AttachmentBubble.matches(msg.text))
-              AttachmentBubble(
+        child: isPhotoBubble
+            ? AttachmentBubble(
                 key: ValueKey(msg.id),
                 chat: _media!,
                 messageId: msg.id!,
                 text: msg.text,
                 color: Colors.white,
+                footer: metaFooter,
               )
-            else Text(
-              msg.text,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                height: 1.3,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  msg.time,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.7),
-                    fontSize: 11,
-                  ),
-                ),
-                if (isDriver) ...[
-                  const SizedBox(width: 4),
-                  Icon(
-                    msg.isRead ? Icons.done_all_rounded : Icons.done_rounded,
-                    size: 14,
-                    color: msg.isRead
-                        ? const Color(0xFF7DD3FC)
-                        : Colors.white.withValues(alpha: 0.7),
-                  ),
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (isAttachment)
+                    AttachmentBubble(
+                      key: ValueKey(msg.id),
+                      chat: _media!,
+                      messageId: msg.id!,
+                      text: msg.text,
+                      color: Colors.white,
+                    )
+                  else
+                    Text(
+                      msg.text,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        height: 1.3,
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  metaFooter,
                 ],
-              ],
-            ),
-          ],
-        ),
+              ),
       ),
     );
   }
