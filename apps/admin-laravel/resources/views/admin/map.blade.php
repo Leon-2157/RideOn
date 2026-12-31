@@ -145,6 +145,10 @@
     .rideon-marker-wrap {
         background: transparent;
         border: none;
+        overflow: visible;
+    }
+    .rideon-marker-wrap:hover {
+        z-index: 9999 !important;
     }
     .rideon-pin {
         position: relative;
@@ -156,8 +160,40 @@
         filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.34));
         transition: transform 0.16s ease;
     }
-    .rideon-pin:hover {
+    .rideon-marker-wrap:hover .rideon-pin {
         transform: translateY(-2px) scale(1.06);
+    }
+    .rideon-pin-label {
+        position: absolute;
+        bottom: 100%;
+        left: 50%;
+        transform: translateX(-50%);
+        margin-bottom: 3px;
+        max-width: 120px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.2;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.95);
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+        pointer-events: auto;
+        cursor: pointer;
+    }
+    .rideon-pin-label.is-driver {
+        border: 1px solid #059669;
+        color: #065F46;
+    }
+    .rideon-pin-label.is-store {
+        border: 1px solid #6B48FC;
+        color: #5432E0;
+    }
+    .rideon-marker-wrap:hover .rideon-pin-label {
+        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.22);
     }
     .rideon-pin svg.pin-svg {
         width: 38px;
@@ -474,7 +510,9 @@
     }
 
     function getIconKey(pt) {
-        return pt.kind + '|' + (pt.is_active ? '1' : '0') + '|' + (pt.is_delivering ? '1' : '0');
+        const showLabel = (pt.kind === 'driver' || pt.kind === 'store') && Boolean(pt.is_active);
+        const labelKey = showLabel ? String(pt.name || '') : '';
+        return pt.kind + '|' + (pt.is_active ? '1' : '0') + '|' + (pt.is_delivering ? '1' : '0') + '|' + labelKey;
     }
 
     function createPinIcon(pt) {
@@ -483,16 +521,27 @@
         let isOffline = !pt.is_active;
         let showPulse = false;
         let showBusyDot = false;
+        let labelHtml = '';
 
         if (pt.kind === 'driver') {
             if (pt.is_active) {
                 pinColor = '#10B981'; // Emerald
                 showPulse = true;
                 showBusyDot = Boolean(pt.is_delivering);
+                const driverName = pt.name ? String(pt.name).trim() : '';
+                if (driverName) {
+                    const safeName = escapeHtml(driverName);
+                    labelHtml = '<span class="rideon-pin-label is-driver" title="' + safeName + '">' + safeName + '</span>';
+                }
             }
         } else if (pt.kind === 'store') {
             if (pt.is_active) {
                 pinColor = '#6B48FC'; // RideOn Purple
+                const storeName = pt.name ? String(pt.name).trim() : '';
+                if (storeName) {
+                    const safeName = escapeHtml(storeName);
+                    labelHtml = '<span class="rideon-pin-label is-store" title="' + safeName + '">' + safeName + '</span>';
+                }
             }
         } else {
             pinColor = '#F59E0B'; // Amber
@@ -501,6 +550,7 @@
 
         const html =
             '<div class="rideon-pin' + (isOffline ? ' is-offline' : '') + '">' +
+                labelHtml +
                 (showPulse ? '<span class="rideon-pulse-ring"></span>' : '') +
                 (showBusyDot ? '<span class="rideon-pin-dot" title="Sedang Mengantar"></span>' : '') +
                 '<svg class="pin-svg" viewBox="0 0 38 46" xmlns="http://www.w3.org/2000/svg">' +
@@ -514,7 +564,7 @@
             html: html,
             iconSize: [38, 46],
             iconAnchor: [19, 44],
-            popupAnchor: [0, -40]
+            popupAnchor: [0, labelHtml ? -64 : -40]
         });
     }
 
