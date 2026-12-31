@@ -429,7 +429,11 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
           if (checkout) _currentState = FlexFoodState.checkout;
         });
         _refreshLiveEstimate();
-        if (checkout) return;
+        if (checkout) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          return;
+        }
+        if (_currentState == FlexFoodState.checkout) return;
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
@@ -456,6 +460,7 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
   }
 
   void _openCartSheet() {
+    ScaffoldMessenger.of(context).clearSnackBars();
     showFlexFoodCartSheet(
       context: context,
       cart: _cart,
@@ -467,6 +472,7 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
       },
       onGoToCheckout: () {
         if (_cart.isEmpty) return;
+        ScaffoldMessenger.of(context).clearSnackBars();
         setState(() {
           _previousState = _currentState;
           _currentState = FlexFoodState.checkout;

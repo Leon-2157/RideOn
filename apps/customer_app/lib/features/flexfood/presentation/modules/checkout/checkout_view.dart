@@ -131,6 +131,16 @@ class _CheckoutViewState extends State<CheckoutView> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).clearSnackBars();
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _qrVerificationTimer?.cancel();
     _qrisPollTimer?.cancel();

@@ -122,19 +122,24 @@ class VaBankSelector extends StatelessWidget {
                     child: Row(
                       children: [
                         Container(
-                          width: 44,
+                          width: 60,
                           height: 26,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: bank.badgeColor.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          child: Text(
-                            bank.code.toUpperCase(),
-                            style: GoogleFonts.poppins(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w800,
-                              color: bank.badgeColor,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              bank.code.toUpperCase(),
+                              maxLines: 1,
+                              style: GoogleFonts.poppins(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                color: bank.badgeColor,
+                              ),
                             ),
                           ),
                         ),
