@@ -48,10 +48,12 @@ class StoreOrderModel {
   final String paymentStatus;
   final String customerName;
   final String customerPhone;
+  final Map<String, dynamic>? driverLocation;
   final String driverId;
   final String driverUserId;
   final String driverName;
   final String driverVehiclePlate;
+  final double? dropoffLat, dropoffLng;
   final String dropoffAddress;
   final int itemsSubtotal;
   final int deliveryFee;
@@ -71,10 +73,13 @@ class StoreOrderModel {
     required this.paymentStatus,
     required this.customerName,
     required this.customerPhone,
+    this.driverLocation,
     this.driverId = '',
     this.driverUserId = '',
     required this.driverName,
     this.driverVehiclePlate = '',
+    this.dropoffLat,
+    this.dropoffLng,
     required this.dropoffAddress,
     required this.itemsSubtotal,
     required this.deliveryFee,
@@ -111,10 +116,13 @@ class StoreOrderModel {
       paymentStatus: (json['payment_status'] ?? 'UNPAID').toString(),
       customerName: (json['customer_name'] ?? 'Pelanggan RideOn').toString(),
       customerPhone: (json['customer_phone'] ?? '').toString(),
+      driverLocation: json['driver_location'] as Map<String, dynamic>?,
       driverId: (json['driver_id'] ?? '').toString(),
       driverUserId: (json['driver_user_id'] ?? '').toString(),
       driverName: (json['driver_name'] ?? '').toString(),
       driverVehiclePlate: (json['driver_vehicle_plate'] ?? '').toString(),
+      dropoffLat: (json['dropoff_lat'] as num?)?.toDouble(),
+      dropoffLng: (json['dropoff_lng'] as num?)?.toDouble(),
       dropoffAddress: (json['dropoff_address'] ?? '').toString(),
       itemsSubtotal: ((json['store_items_subtotal'] as num?)?.toInt() ?? 0) > 0
           ? (json['store_items_subtotal'] as num).toInt()
@@ -141,10 +149,13 @@ class StoreOrderModel {
         'payment_status': paymentStatus,
         'customer_name': customerName,
         'customer_phone': customerPhone,
+        if (driverLocation != null) 'driver_location': driverLocation,
         'driver_id': driverId,
         'driver_user_id': driverUserId,
         'driver_name': driverName,
         'driver_vehicle_plate': driverVehiclePlate,
+        'dropoff_lat': dropoffLat,
+        'dropoff_lng': dropoffLng,
         'dropoff_address': dropoffAddress,
         'items_subtotal': itemsSubtotal,
         'delivery_fee': deliveryFee,
@@ -181,7 +192,11 @@ class StoreOrderModel {
 
     if (tab == 'diproses') {
       final upper = status.toUpperCase();
-      if (upper == 'IN_TRANSIT') {
+      if (upper == 'DRIVER_ASSIGNED') {
+        statusLabel = 'Kurir Menuju Toko';
+      } else if (upper == 'DRIVER_AT_PICKUP') {
+        statusLabel = 'Kurir di Toko';
+      } else if (upper == 'IN_TRANSIT') {
         statusLabel = 'Dalam Pengantaran';
       } else if (upper == 'SEARCHING_DRIVER') {
         statusLabel = driverName.isNotEmpty ? 'Kurir Menuju Toko' : 'Mencari Kurir';
@@ -217,6 +232,11 @@ class StoreOrderModel {
     final map = <String, dynamic>{
       'id': orderCode.isNotEmpty ? orderCode : id,
       'apiId': id,
+      'serviceType': serviceType,
+      'trackingCheckedAt': DateTime.now().millisecondsSinceEpoch,
+      'dropoffLat': dropoffLat,
+      'dropoffLng': dropoffLng,
+      if (driverLocation != null) 'driverLocation': driverLocation,
       'rawStatus': status,
       'tab': tab,
       'status': statusLabel,

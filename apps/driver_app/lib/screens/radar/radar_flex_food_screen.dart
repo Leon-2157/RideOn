@@ -7,6 +7,7 @@ import '../../services/location_service.dart';
 import '../../constants/app_colors.dart';
 import '../../models/order_model.dart';
 import '../../services/driver_api_service.dart';
+import '../../services/driver_service.dart';
 import '../../services/driver_call_manager.dart';
 import '../../services/webrtc_call_service.dart';
 import '../../widgets/driver_avatar_image.dart';
@@ -154,12 +155,47 @@ class _RadarFlexFoodScreenState extends State<RadarFlexFoodScreen>
     if (mounted) setState(() => _position = widget.driverPosition?.value);
   }
 
+  final _driverService = DriverService();
+  DateTime? _lastLocationSync;
+
   Future<void> _trackFromActivity() async {
     final allowed = await _location.checkAndRequestPermission();
     if (!mounted || !allowed) return;
-    _location.startLocationUpdates(onLocationChanged: (p) {
-      if (mounted) setState(() => _position = p);
-    });
+    _location.startLocationUpdates(
+      distanceFilter: 3,
+      intervalSeconds: 3,
+      onLocationChanged: (p) {
+        if (!mounted) return;
+        if (DateTime.now().difference(p.timestamp).inSeconds > 60) return;
+        setState(() => _position = p);
+        // The main radar already publishes GPS when its notifier is active.
+        if (widget.driverPosition?.value != null ||
+            !_isOnline ||
+            (_orderState != FlexFoodOrderState.pickupPin &&
+                _orderState != FlexFoodOrderState.delivering)) {
+          return;
+        }
+        final api = DriverApiService();
+        final driverId = api.cachedDriverId;
+        if (!api.hasSession || driverId == null || driverId.isEmpty) return;
+        unawaited(_driverService.updateDriverLocation(
+          driverId: driverId,
+          latitude: p.latitude,
+          longitude: p.longitude,
+          heading: p.heading.isFinite ? p.heading : 0,
+          isOnline: true,
+          serviceType: 'FLEX_FOOD',
+        ));
+        final now = DateTime.now();
+        if (_lastLocationSync == null ||
+            now.difference(_lastLocationSync!).inSeconds >= 30) {
+          _lastLocationSync = now;
+          unawaited(api.updateDriverStatus(driverId,
+              lastLat: p.latitude, lastLng: p.longitude)
+              .then<void>((_) {}, onError: (_) {}));
+        }
+      },
+    );
   }
 
   String get _orderId {

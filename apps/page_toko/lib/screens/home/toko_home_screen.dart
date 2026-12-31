@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../data/toko_state.dart';
+import '../orders/store_driver_tracking.dart';
 import '../../services/toko_api_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_image.dart';
@@ -216,6 +217,7 @@ class _TokoHomeScreenState extends State<TokoHomeScreen> {
           builder: (context, _) {
             final isPending = TokoState.userStatus.value != 'ACTIVE';
             final isStoreOpen = !isPending && TokoState.isStoreOpen.value;
+            final tracked = TokoState.orders.value.where(canTrackDriver).toList();
             final newOrders = TokoState.orders.value.where((o) => o['tab'] == 'baru').toList();
             final doneOrders = TokoState.orders.value.where((o) => o['tab'] == 'selesai').toList();
             final addedRevenue = doneOrders.fold<int>(
@@ -242,6 +244,14 @@ class _TokoHomeScreenState extends State<TokoHomeScreen> {
                   const SizedBox(height: 18),
                   _buildRevenueCard(totalRevenue, totalCompleted),
                   const SizedBox(height: 22),
+                  if (tracked.isNotEmpty) ...[
+                    Text('Pantau driver (${tracked.length})', style: const TextStyle(
+                      color: AppColors.textPrimary, fontSize: 16, fontWeight: FontWeight.bold,
+                    )),
+                    for (final order in tracked)
+                      DriverTrackingButton(order: order, showOrder: true),
+                    const SizedBox(height: 20),
+                  ],
                   _buildOrdersSection(newOrders),
                 ],
               ),
