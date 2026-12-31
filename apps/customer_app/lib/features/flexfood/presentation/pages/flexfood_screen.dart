@@ -80,6 +80,9 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
   int _estimatedServiceFee = 2000;
   int _discountAmount = 0;
   double _estimatedDistanceKm = 0;
+  List<String> _voucherIds = const [];
+  Map<String, int> _storeDiscounts = const {};
+  int _estimateVersion = 0;
   String _appliedPromoCode = '';
   String? _promoFeedbackMessage;
   bool _isEstimating = false;
@@ -244,9 +247,13 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
     return gross < 0 ? 0 : gross;
   }
 
-  Future<void> _refreshLiveEstimate({String? overridePromoCode}) async {
+  Future<void> _refreshLiveEstimate({String? overridePromoCode,
+    List<String>? vouchers,
+  }) async {
     if (CustomerApiService.enableLocalFallback) return;
     final api = CustomerApiService();
+    final version = ++_estimateVersion;
+    final ids = vouchers ?? _voucherIds;
     final promoToUse = overridePromoCode ?? _appliedPromoCode;
     if (mounted) {
       setState(() {
@@ -276,43 +283,49 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
         dropoffLat: _dropoffLat,
         dropoffLng: _dropoffLng,
         itemsSubtotal: _subtotalPrice,
+        storeVoucherIds: ids,
+        items: ids.isEmpty && promoToUse.trim().isEmpty
+            ? const []
+            : _cart.items
+                  .map(
+                    (e) => CustomerOrderItem(
+                      menuId: e.menuId,
+                      storeId: e.storeId,
+                      itemName: e.title,
+                      unitPrice: e.unitPrice,
+                      qty: e.qty,
+                    ),
+                  )
+                  .toList(),
         promoCode: promoToUse.trim().isNotEmpty ? promoToUse.trim() : null,
       );
-      if (!mounted) return;
+      if (!mounted || version != _estimateVersion) return;
       setState(() {
         _estimatedDeliveryFee = est.deliveryFee;
         _estimatedServiceFee = est.appServiceFee;
         _estimatedDistanceKm = est.distanceKm;
-        if (promoToUse.trim().isNotEmpty) {
-          if (est.promoApplied || est.discountAmount > 0) {
-            _appliedPromoCode = est.promoCode.isNotEmpty
-                ? est.promoCode
-                : promoToUse.trim().toUpperCase();
-            _discountAmount = est.discountAmount;
-            _promoFeedbackMessage = null;
-          } else {
-            _appliedPromoCode = promoToUse.trim().toUpperCase();
-            _discountAmount = 0;
-            _promoFeedbackMessage = est.promoMessage.isNotEmpty
-                ? est.promoMessage
-                : 'Kode promo tidak berlaku untuk pesanan ini.';
-          }
-        } else {
-          _appliedPromoCode = '';
-          _discountAmount = 0;
-          _promoFeedbackMessage = null;
-        }
+        _voucherIds = ids;
+        _storeDiscounts = est.storeDiscounts;
+        _discountAmount = est.discountAmount;
+        _appliedPromoCode = est.promoApplied
+            ? promoToUse.trim().toUpperCase()
+            : '';
+        _promoFeedbackMessage = promoToUse.isNotEmpty && !est.promoApplied
+            ? 'Voucher aplikasi tidak memenuhi syarat setelah diskon toko.'
+            : null;
         _isEstimating = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || version != _estimateVersion) return;
       setState(() {
         _isEstimating = false;
-        if (promoToUse.trim().isNotEmpty) {
-          _discountAmount = 0;
-          _promoFeedbackMessage =
-              'Gagal memvalidasi kode promo. Periksa koneksi server.';
-        }
+        _voucherIds = const [];
+        _storeDiscounts = const {};
+        _appliedPromoCode = '';
+        _discountAmount = 0;
+          _promoFeedbackMessage = ids.isNotEmpty
+            ? 'Voucher tidak tersedia. Periksa kembali total dan pilih ulang voucher.'
+            : 'Gagal memuat estimasi. Periksa koneksi.';
       });
     }
   }
@@ -592,6 +605,12 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
           deliveryFee: _deliveryFee,
           serviceFee: _serviceFee,
           discountAmount: _discountAmount,
+          storeVoucherIds: _voucherIds,
+          storeDiscounts: _storeDiscounts,
+          onSelectVouchers: (selection) => _refreshLiveEstimate(
+            overridePromoCode: selection.code,
+            vouchers: selection.ids,
+          ),
           promoCode: _appliedPromoCode,
           promoFeedbackMessage: _promoFeedbackMessage,
           isEstimatingPromo: _isEstimating,

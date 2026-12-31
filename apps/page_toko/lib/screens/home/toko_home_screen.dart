@@ -1,3 +1,4 @@
+import 'store_vouchers.dart';
 import 'package:flutter/material.dart';
 import '../../data/toko_state.dart';
 import '../../services/toko_api_service.dart';
@@ -241,6 +242,8 @@ class _TokoHomeScreenState extends State<TokoHomeScreen> {
                   _buildStoreStatusCard(isStoreOpen, isPending),
                   const SizedBox(height: 18),
                   _buildRevenueCard(totalRevenue, totalCompleted),
+                  const SizedBox(height: 18),
+                  const StoreVoucherCard(),
                   const SizedBox(height: 22),
                   _buildOrdersSection(newOrders),
                 ],

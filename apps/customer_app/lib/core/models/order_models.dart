@@ -237,6 +237,7 @@ class CustomerOrder {
 }
 
 class OrderEstimate {
+  final Map<String, int> storeDiscounts;
   final String serviceType;
   final String vehicleType;
   final double distanceKm;
@@ -253,6 +254,7 @@ class OrderEstimate {
   final String promoMessage;
 
   const OrderEstimate({
+    this.storeDiscounts = const {},
     required this.serviceType,
     required this.vehicleType,
     this.distanceKm = 0,
@@ -270,6 +272,7 @@ class OrderEstimate {
   });
 
   factory OrderEstimate.fromJson(Map<String, dynamic> j) => OrderEstimate(
+    storeDiscounts: Map<String, int>.from(j["store_discounts"] ?? {}),
         serviceType: (j['service_type'] ?? 'RIDE_MOTOR').toString(),
         vehicleType: (j['vehicle_type'] ?? 'MOTOR').toString(),
         distanceKm: (j['distance_km'] as num?)?.toDouble() ?? 0,
@@ -283,7 +286,7 @@ class OrderEstimate {
             (j['service_fee'] as num?)?.toInt() ??
             0,
         totalCustomerPay: (j['total_customer_pay'] as num?)?.toInt() ?? 0,
-        promoApplied: j['promo_applied'] == true ||
+        promoApplied: j['promo_applied'] as bool? ??
             ((j['discount_amount'] as num?)?.toInt() ?? 0) > 0,
         promoCode: (j['promo_code'] ?? '').toString(),
         promoMessage: (j['promo_message'] ?? '').toString(),
@@ -385,4 +388,3 @@ class OrderChatMessage {
     );
   }
 }
-

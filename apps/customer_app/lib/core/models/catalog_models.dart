@@ -304,6 +304,7 @@ class PublicStore {
 }
 
 class PromotionItem {
+  final bool inWindow;
   final String id;
   final String code;
   final String title;
@@ -323,6 +324,7 @@ class PromotionItem {
   final String endAt;
 
   const PromotionItem({
+    this.inWindow = true,
     required this.id,
     required this.code,
     required this.title,
@@ -345,6 +347,7 @@ class PromotionItem {
   bool get hasStoreTarget => storeId.trim().isNotEmpty;
 
   factory PromotionItem.fromJson(Map<String, dynamic> j) => PromotionItem(
+    inWindow: j["in_window"] != false,
         id: (j['id'] ?? '').toString(),
         code: (j['code'] ?? '').toString(),
         title: (j['title'] ?? '').toString(),
@@ -380,6 +383,7 @@ class PromotionItem {
         'quota': quota,
         'used_count': usedCount,
         'is_active': isActive,
+    'in_window': inWindow,
         'start_at': startAt,
         'end_at': endAt,
       };
@@ -468,4 +472,3 @@ class UserFavorite {
         createdAt: (j['created_at'] ?? '').toString(),
       );
 }
-

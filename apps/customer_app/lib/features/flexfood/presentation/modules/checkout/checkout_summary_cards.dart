@@ -391,6 +391,7 @@ class CheckoutPriceBreakdownCard extends StatelessWidget {
   final int extraStoreFee;
   final int serviceFee;
   final int discountAmount;
+  final Map<String, int> storeDiscounts;
   final String promoCode;
   final int totalPrice;
 
@@ -403,6 +404,7 @@ class CheckoutPriceBreakdownCard extends StatelessWidget {
     this.extraStoreFee = 0,
     required this.serviceFee,
     required this.discountAmount,
+    this.storeDiscounts = const {},
     required this.promoCode,
     required this.totalPrice,
   });
@@ -447,6 +449,10 @@ class CheckoutPriceBreakdownCard extends StatelessWidget {
           ],
           const SizedBox(height: 6),
           _buildPriceRow('Biaya Layanan Aplikasi', _formatRupiah(serviceFee)),
+          for (final entry in storeDiscounts.entries) ...[
+            const SizedBox(height: 6),
+            _buildPriceRow('Voucher Toko', '-${_formatRupiah(entry.value)}'),
+          ],
           if (discountAmount > 0) ...[
             const SizedBox(height: 6),
             _buildPriceRow(
@@ -519,4 +525,3 @@ class CheckoutPriceBreakdownCard extends StatelessWidget {
     );
   }
 }
-

@@ -53,6 +53,7 @@ class StoreOrderModel {
   final String driverName;
   final String driverVehiclePlate;
   final String dropoffAddress;
+  final int storeDiscount;
   final int itemsSubtotal;
   final int deliveryFee;
   final int totalCustomerPay;
@@ -76,6 +77,7 @@ class StoreOrderModel {
     required this.driverName,
     this.driverVehiclePlate = '',
     required this.dropoffAddress,
+    this.storeDiscount=0,
     required this.itemsSubtotal,
     required this.deliveryFee,
     required this.totalCustomerPay,
@@ -116,6 +118,7 @@ class StoreOrderModel {
       driverName: (json['driver_name'] ?? '').toString(),
       driverVehiclePlate: (json['driver_vehicle_plate'] ?? '').toString(),
       dropoffAddress: (json['dropoff_address'] ?? '').toString(),
+      storeDiscount:(json["store_discount"] as num?)?.toInt()??0,
       itemsSubtotal: ((json['store_items_subtotal'] as num?)?.toInt() ?? 0) > 0
           ? (json['store_items_subtotal'] as num).toInt()
           : (json['items_subtotal'] as num?)?.toInt() ?? 0,
@@ -146,6 +149,7 @@ class StoreOrderModel {
         'driver_name': driverName,
         'driver_vehicle_plate': driverVehiclePlate,
         'dropoff_address': dropoffAddress,
+        'store_discount':storeDiscount,
         'items_subtotal': itemsSubtotal,
         'delivery_fee': deliveryFee,
         'total_customer_pay': totalCustomerPay,
@@ -213,7 +217,7 @@ class StoreOrderModel {
       }
     }
 
-    final displayAmount = itemsSubtotal > 0 ? itemsSubtotal : totalCustomerPay;
+    final displayAmount = itemsSubtotal > 0 ? itemsSubtotal-storeDiscount : totalCustomerPay;
     final map = <String, dynamic>{
       'id': orderCode.isNotEmpty ? orderCode : id,
       'apiId': id,

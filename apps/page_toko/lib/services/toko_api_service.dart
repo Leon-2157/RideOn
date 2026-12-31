@@ -171,6 +171,16 @@ class TokoApiService {
     return data;
   }
 
+  Future<List<Map<String,dynamic>>> storeVouchers({Map<String,dynamic>? data, bool update=false}) async {
+ final response=await _requestWithFallback((base,headers) {
+ final url=Uri.parse('$base/v1/store-vouchers');
+ if(data==null)return _client.get(url,headers:headers);
+ if(update)return _client.patch(url,headers:headers,body:jsonEncode(data));
+ return _client.post(url,headers:headers,body:jsonEncode(data));
+ });
+ return (_decodeOrThrow(response)['vouchers'] as List? ?? []).cast<Map<String,dynamic>>();
+  }
+
   Future<StoreUser> login(String identifier, String password) async {
     final res = await _requestWithFallback(
       (base, headers) => _client.post(
