@@ -207,6 +207,7 @@ class _MainScreenState extends State<MainScreen> {
         index: _currentIndex,
         children: [
           BerandaScreen(
+            active: _currentIndex == 0,
             isLoggedIn: _isLoggedIn,
             userName: _userName,
             photoUrl: _photoUrl,
