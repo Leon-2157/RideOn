@@ -862,6 +862,8 @@ class _RadarScreenState extends State<RadarScreen>
         setState(() {
           _driverPosition.value = position;
         });
+        // A cached GPS fix may be old. Never publish it as a current position.
+        if (DateTime.now().difference(position.timestamp).inSeconds > 60) return;
         _driverService.updateDriverLocation(
           driverId: _effectiveDriverId,
           latitude: position.latitude,

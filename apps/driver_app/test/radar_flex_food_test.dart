@@ -113,13 +113,11 @@ void main() {
       }));
       addTearDown(() => api.resetForTest());
       await api.restoreSession();
-      final opened = <String>[];
       await tester.pumpWidget(MaterialApp(
         home: RadarFlexFoodScreen(
           liveOrder: OrderModel.fromJson(data),
           enableRadarAnimation: false,
           initialOrderState: FlexFoodOrderState.pickupPin,
-          onOpenMaps: (target) async => opened.add(target),
         ),
       ));
       await tester.pump();
@@ -128,8 +126,9 @@ void main() {
       expect(map().dropoffLat, isNull);
       expect(find.text('4958'), findsOneWidget);
       expect(find.byKey(const Key('btn_maps_delivering')), findsNothing);
-      await tester.tap(find.byKey(const Key('btn_maps_resto')));
-      expect(opened, ['5.1,97.1']);
+      expect(map().pickupLng, 97.1);
+      expect(map().dropoffLng, isNull);
+      expect(map().showRoute, isTrue);
       offline = true;
       await tester.pump(const Duration(seconds: 5));
       expect(map().dropoffLat, isNull);
@@ -137,11 +136,12 @@ void main() {
       data['status'] = 'IN_TRANSIT';
       await tester.pump(const Duration(seconds: 5));
       await tester.pump();
-      expect(map().pickupLat, isNull);
+      // Without a GPS fix the route starts at the restaurant.
+      expect(map().pickupLat, 5.1);
       expect(map().dropoffLat, 5.2);
       expect(find.text('4958'), findsNothing);
-      await tester.tap(find.byKey(const Key('btn_maps_delivering')));
-      expect(opened, ['5.1,97.1','5.2,97.2']);
+      expect(map().dropoffLng, 97.2);
+      expect(map().showRoute, isTrue);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -232,7 +232,7 @@ void main() {
       expect(find.text('Jl. Dumai, ARUN No. 101 (Fikri)'), findsOneWidget);
       expect(
         find.text(
-            'Setelah Customer mengkonfirmasi pesanan di terima otomatis bali ke radar.'),
+            'Setelah Customer mengkonfirmasi pesanan diterima, otomatis kembali ke radar.'),
         findsOneWidget,
       );
       expect(find.byIcon(Icons.phone), findsOneWidget);
@@ -262,56 +262,37 @@ void main() {
       expect(find.text('Radar'), findsOneWidget);
     });
 
-    testWidgets('Tapping Klik Maps on incoming and delivering state triggers onOpenMaps',
+    testWidgets('FlexFood shows route and switches destination inside RideOn',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(400, 900);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
-
-      final List<String> openedMaps = [];
-
-      // 1. Test incoming order Klik Maps
-      await tester.pumpWidget(
-        MaterialApp(
-          home: RadarFlexFoodScreen(
-            liveOrder: foodOrder,
-            key: const Key('screen_incoming'),
-            enableRadarAnimation: false,
-            initialOrderState: FlexFoodOrderState.incoming,
-            onOpenMaps: (address) async {
-              openedMaps.add(address);
-            },
-          ),
-        ),
-      );
-
-      expect(find.byKey(const Key('btn_maps_resto')), findsOneWidget);
-      expect(find.byKey(const Key('btn_maps_destination')), findsNothing);
-
-      await tester.tap(find.byKey(const Key('btn_maps_resto')));
-      await tester.pumpAndSettle();
-      expect(openedMaps, contains('Waroeng Bamboe'));
-
-      // 2. Test delivering state Klik Maps (sesuai screenshot user)
-      openedMaps.clear();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: RadarFlexFoodScreen(
-            liveOrder: foodOrder,
-            key: const Key('screen_delivering'),
-            enableRadarAnimation: false,
-            initialOrderState: FlexFoodOrderState.delivering,
-            onOpenMaps: (address) async {
-              openedMaps.add(address);
-            },
-          ),
-        ),
-      );
-
-      expect(find.byKey(const Key('btn_maps_delivering')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('btn_maps_delivering')));
-      await tester.pumpAndSettle();
-      expect(openedMaps, contains('Jl. Dumai, ARUN No. 101'));
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final order = OrderModel.fromJson({
+        'id':'food-1', 'order_code':'ORD-1', 'service_type':'FLEX_FOOD',
+        'store_name':'Tanyoe Corner', 'pickup_lat':5.1, 'pickup_lng':97.1,
+        'dropoff_lat':5.2, 'dropoff_lng':97.2,
+      });
+      for (final state in [FlexFoodOrderState.incoming, FlexFoodOrderState.delivering]) {
+        await tester.pumpWidget(MaterialApp(home: RadarFlexFoodScreen(
+          key: ValueKey(state),
+          liveOrder: order,
+          enableRadarAnimation: false,
+          initialOrderState: state,
+          onOpenMaps: (_) async => fail('Should not open external maps'),
+        )));
+        final map = tester.widget<DriverLiveMap>(find.byType(DriverLiveMap));
+        expect(map.showRoute, isTrue);
+        expect(find.text('Klik Maps'), findsNothing);
+        if (state == FlexFoodOrderState.incoming) {
+          expect(map.pickupLat, 5.1);
+          expect(map.dropoffLat, isNull);
+        } else {
+          expect(map.dropoffLat, 5.2);
+          expect(map.dropoffLng, 97.2);
+        }
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 }

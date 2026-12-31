@@ -561,6 +561,9 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	rows.Close()
+	if callerRole == "STORE" && storeID != "" && storeID != "__none__" {
+		s.attachStoreDriverLocations(r.Context(), storeID, list)
+	}
 	itemsByOrder := s.fetchOrderItemsMap(r.Context(), orderIDs)
 	stopsByOrder := s.fetchOrderStopsMap(r.Context(), orderIDs)
 	for _, ord := range list {
