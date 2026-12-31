@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rideon/core/constants/app_colors.dart';
+import 'package:rideon/core/models/customer_models.dart';
+import 'package:rideon/features/flexfood/presentation/pages/flexfood_screen.dart';
+import 'package:rideon/features/flexride/presentation/pages/flexride_screen.dart';
+import 'package:rideon/features/flexsend/presentation/pages/flexsend_screen.dart';
+import '../modules/active_order_tracker/active_order_tracker_section.dart';
 import '../modules/header_banner/header_banner_view.dart';
 import '../modules/services_header/services_header_section.dart';
 import '../modules/pilihan_terlaris/food_section_view.dart';
@@ -10,6 +15,7 @@ import 'global_search_screen.dart';
 import 'promo_detail_screen.dart';
 import 'wisata_detail_screen.dart';
 
+export '../modules/active_order_tracker/active_order_tracker_section.dart';
 export '../modules/header_banner/header_banner_view.dart';
 export '../modules/header_banner/search_bar_widget.dart';
 export '../modules/header_banner/header_banner_logic.dart';
@@ -39,6 +45,12 @@ class BerandaScreen extends StatefulWidget {
   final String? userName;
   final String? photoUrl;
   final int? activeServiceIndex;
+  final int refreshTick;
+  final ValueChanged<CustomerOrder>? onActiveOrderTap;
+  final List<CustomerOrder>? initialActiveOrders;
+  final Future<List<CustomerOrder>> Function()? activeOrdersLoader;
+  final Map<String, DriverLiveCoordinate>? initialDriverCoordinates;
+  final bool? useLiveOsmForActiveOrders;
 
   const BerandaScreen({
     super.key,
@@ -51,6 +63,12 @@ class BerandaScreen extends StatefulWidget {
     this.userName,
     this.photoUrl,
     this.activeServiceIndex,
+    this.refreshTick = 0,
+    this.onActiveOrderTap,
+    this.initialActiveOrders,
+    this.activeOrdersLoader,
+    this.initialDriverCoordinates,
+    this.useLiveOsmForActiveOrders,
   });
 
   @override
@@ -59,6 +77,25 @@ class BerandaScreen extends StatefulWidget {
 
 class _BerandaScreenState extends State<BerandaScreen> {
   double _statusBarOpacity = 0.0;
+  int _localOrderRefreshTick = 0;
+
+  Future<void> _openDefaultOrderTracking(CustomerOrder order) async {
+    final svc = order.serviceType.trim().toUpperCase();
+    Widget target;
+    if (svc == 'FLEX_FOOD') {
+      target = FlexFoodScreen(initialActiveOrder: order);
+    } else if (svc == 'FLEX_SEND') {
+      target = FlexSendScreen(initialActiveOrder: order);
+    } else {
+      target = FlexRideScreen(initialActiveOrder: order);
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => target),
+    );
+    if (mounted) {
+      setState(() => _localOrderRefreshTick++);
+    }
+  }
 
   bool _onScroll(ScrollNotification n) {
     if (n.metrics.axis != Axis.vertical) return false;
@@ -104,6 +141,23 @@ class _BerandaScreenState extends State<BerandaScreen> {
                         },
                     activeServiceIndex: widget.activeServiceIndex,
                     onServiceTap: widget.onServiceTap,
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: ActiveOrderTrackerSection(
+                    isLoggedIn: widget.isLoggedIn,
+                    refreshTick: widget.refreshTick + _localOrderRefreshTick,
+                    initialActiveOrders: widget.initialActiveOrders,
+                    ordersLoader: widget.activeOrdersLoader,
+                    initialDriverCoordinates: widget.initialDriverCoordinates,
+                    useLiveOsmOverride: widget.useLiveOsmForActiveOrders,
+                    onOrderTap: (order) {
+                      if (widget.onActiveOrderTap != null) {
+                        widget.onActiveOrderTap!(order);
+                      } else {
+                        _openDefaultOrderTracking(order);
+                      }
+                    },
                   ),
                 ),
                 SliverToBoxAdapter(

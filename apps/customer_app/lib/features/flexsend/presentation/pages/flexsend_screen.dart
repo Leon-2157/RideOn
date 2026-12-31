@@ -23,6 +23,7 @@ export '../modules/tracking/flexsend_state_views.dart' show FlexSendState;
 class FlexSendScreen extends StatefulWidget {
   final bool initialEmpty;
   final String? initialPromoCode;
+  final CustomerOrder? initialActiveOrder;
   final OsmNominatimService? nominatimService;
   final Future<LatLng?> Function()? userPositionLoader;
   final Future<String?> Function(double lat, double lng)? reverseGeocoder;
@@ -31,6 +32,7 @@ class FlexSendScreen extends StatefulWidget {
     super.key,
     this.initialEmpty = true,
     this.initialPromoCode,
+    this.initialActiveOrder,
     this.nominatimService,
     this.userPositionLoader,
     this.reverseGeocoder,
@@ -106,6 +108,68 @@ class _FlexSendScreenState extends State<FlexSendScreen>
 
     if (CustomerApiService.enableLocalFallback) {
       _dropoffAddress = 'Alamat Pengantaran';
+    }
+
+    if (widget.initialActiveOrder != null) {
+      final ord = widget.initialActiveOrder!;
+      _activeOrderId = ord.id;
+      _orderCode = ord.orderCode.isNotEmpty ? ord.orderCode : ord.id;
+      _orderStatus = ord.status;
+      _dropoffAddress = ord.dropoffAddress;
+      _dropoffLat = ord.dropoffLat;
+      _dropoffLng = ord.dropoffLng;
+      _dropoffManuallySelected = ord.dropoffAddress.trim().isNotEmpty;
+      if (ord.pickupLat != 0 || ord.pickupLng != 0) {
+        _pickupLat = ord.pickupLat;
+        _pickupLng = ord.pickupLng;
+      }
+      _driverId = ord.driverId;
+      _driverName = ord.driverName;
+      _driverPlate = ord.driverPlate;
+      _driverVehicleBrand = ord.driverVehicleBrand;
+      _driverAvatarUrl = ord.driverAvatarUrl;
+      if (ord.driverRating > 0) {
+        _driverRating = ord.driverRating.toStringAsFixed(1);
+      }
+      if (ord.talanganActualAmount > 0) {
+        _talanganActualAmount = ord.talanganActualAmount;
+      }
+      _parkingFee = ord.parkingFee;
+      _liveDeliveryFee = ord.deliveryFee;
+      _liveAppServiceFee = ord.appServiceFee;
+      _discountAmount = ord.discountAmount;
+      if (ord.items.isNotEmpty) {
+        _locations.add(
+          FlexSendLocation(
+            name: ord.pickupAddress.isNotEmpty
+                ? ord.pickupAddress
+                : 'Lokasi Belanja',
+            address: ord.pickupAddress,
+            lat: ord.pickupLat != 0 ? ord.pickupLat : null,
+            lng: ord.pickupLng != 0 ? ord.pickupLng : null,
+            items: ord.items
+                .map(
+                  (it) => FlexSendItem(
+                    name: it.itemName,
+                    qty: it.qty,
+                    price: it.unitPrice,
+                    notes: it.notes,
+                  ),
+                )
+                .toList(),
+          ),
+        );
+      }
+      _currentState = FlexSendState.searching;
+      _applyFlexSendStatus(ord.status);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _subscribeFlexSendOrder(ord.id);
+        if (ord.driverId.isNotEmpty) {
+          _subscribeDriverLocation(ord.driverId);
+        }
+      });
+      return;
     }
 
     if (CustomerApiService.enableLocalFallback && !widget.initialEmpty) {
@@ -752,7 +816,13 @@ class _FlexSendScreenState extends State<FlexSendScreen>
       onStopAndBackToForm: () {
         _stopLiveSubscriptions();
         _radarController.stop();
-        setState(() => _currentState = FlexSendState.form);
+        if (widget.initialActiveOrder != null ||
+            (!CustomerApiService.enableLocalFallback &&
+                _activeOrderId != null)) {
+          Navigator.of(context).maybePop();
+        } else {
+          setState(() => _currentState = FlexSendState.form);
+        }
       },
       onTransitionState: (next) {
         _searchTimer?.cancel();

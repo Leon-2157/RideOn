@@ -6,6 +6,7 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import 'package:rideon/core/models/customer_models.dart';
 import 'package:rideon/core/services/customer_api_service.dart';
 import 'package:rideon/core/services/osm_nominatim_service.dart';
 import 'package:rideon/core/services/webrtc_call_service.dart';
@@ -35,6 +36,7 @@ class FlexRideScreen extends StatefulWidget {
   final double? initialDropoffLat;
   final double? initialDropoffLng;
   final String? initialPromoCode;
+  final CustomerOrder? initialActiveOrder;
 
   const FlexRideScreen({
     super.key,
@@ -49,6 +51,7 @@ class FlexRideScreen extends StatefulWidget {
     this.initialDropoffLat,
     this.initialDropoffLng,
     this.initialPromoCode,
+    this.initialActiveOrder,
   });
 
   @override
@@ -155,6 +158,62 @@ class _FlexRideScreenState extends State<FlexRideScreen> with DriverSearchGuard<
     }
     if (widget.initialNote != null) {
       _pickupNoteController.text = widget.initialNote!;
+    }
+    if (widget.initialActiveOrder != null) {
+      final ord = widget.initialActiveOrder!;
+      _activeOrderId = ord.id;
+      _orderCode = ord.orderCode.isNotEmpty ? ord.orderCode : ord.id;
+      _orderStatus = ord.status;
+      if (ord.pickupAddress.isNotEmpty) {
+        _pickupController.text = ord.pickupAddress;
+      }
+      if (ord.dropoffAddress.isNotEmpty) {
+        _destinationController.text = ord.dropoffAddress;
+      }
+      if (ord.notes.isNotEmpty) {
+        _pickupNoteController.text = ord.notes;
+      }
+      if (ord.pickupLat != 0 || ord.pickupLng != 0) {
+        _pickupLat = ord.pickupLat;
+        _pickupLng = ord.pickupLng;
+      }
+      if (ord.dropoffLat != 0 || ord.dropoffLng != 0) {
+        _dropoffLat = ord.dropoffLat;
+        _dropoffLng = ord.dropoffLng;
+      }
+      _selectedVehicle = ord.vehicleType.toUpperCase().contains('MOBIL') ||
+              ord.serviceType.toUpperCase().contains('MOBIL')
+          ? 'Flex Mobil'
+          : 'Flex Motor';
+      if (ord.totalCustomerPay > 0) {
+        _selectedVehiclePrice = ord.totalCustomerPay;
+      }
+      _driverId = ord.driverId;
+      _driverName = ord.driverName;
+      _driverPlate = ord.driverPlate;
+      _driverVehicleBrand = ord.driverVehicleBrand;
+      _driverAvatarUrl = ord.driverAvatarUrl;
+      if (ord.driverRating > 0) {
+        _driverRating = ord.driverRating.toStringAsFixed(1);
+      }
+      final up = ord.status.toUpperCase();
+      if (up == 'DRIVER_ASSIGNED') {
+        _currentState = FlexRideState.driverFound;
+      } else if (up == 'DRIVER_AT_PICKUP' || up == 'ARRIVED_AT_PICKUP') {
+        _currentState = FlexRideState.driverArrived;
+      } else if (up == 'IN_TRANSIT' || up == 'ON_THE_WAY' || up == 'PICKED_UP') {
+        _currentState = FlexRideState.tripStarted;
+      } else {
+        _currentState = FlexRideState.searchingDriver;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _subscribeOrderUpdates(ord.id);
+        if (ord.driverId.isNotEmpty) {
+          _subscribeDriverLocation(ord.driverId);
+        }
+      });
+      return;
     }
     if (_currentState == FlexRideState.vehicleSelect &&
         !CustomerApiService.enableLocalFallback) {
@@ -677,6 +736,17 @@ class _FlexRideScreenState extends State<FlexRideScreen> with DriverSearchGuard<
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
+    if (widget.initialActiveOrder != null ||
+        (_isLiveMode &&
+            _activeOrderId != null &&
+            const {
+              FlexRideState.driverFound,
+              FlexRideState.driverArrived,
+              FlexRideState.tripStarted,
+            }.contains(_currentState))) {
+      Navigator.of(context).maybePop();
+      return;
+    }
     if (_currentState != FlexRideState.inputLocation) {
       setState(() => _currentState = FlexRideState.inputLocation);
     } else {

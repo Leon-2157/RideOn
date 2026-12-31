@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../aktivitas/presentation/pages/aktivitas_screen.dart';
+import '../../../../core/models/customer_models.dart';
 import '../../../../core/services/app_update_service.dart';
 import '../../../../core/services/customer_api_service.dart';
 import '../../../auth/presentation/pages/login_screen.dart';
@@ -40,6 +41,7 @@ class _MainScreenState extends State<MainScreen> {
   late int _currentIndex;
   String? _userName;
   String? _photoUrl;
+  int _berandaRefreshTick = 0;
   int _favoritRefreshTick = 0;
   int _dompetRefreshTick = 0;
   int _aktivitasRefreshTick = 0;
@@ -166,28 +168,49 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  void _onServiceTap(int serviceIndex) {
+  Future<void> _onServiceTap(int serviceIndex) async {
     if (serviceIndex == 0) {
       // FlexRide
-      Navigator.of(context).push(
+      await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (context) => const FlexRideScreen(),
         ),
       );
     } else if (serviceIndex == 1) {
       // FlexFood
-      Navigator.of(context).push(
+      await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (context) => const FlexFoodScreen(),
         ),
       );
     } else if (serviceIndex == 2) {
       // FlexSend
-      Navigator.of(context).push(
+      await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (context) => const FlexSendScreen(),
         ),
       );
+    }
+    if (mounted) {
+      setState(() => _berandaRefreshTick++);
+    }
+  }
+
+  Future<void> _openActiveOrderTracking(CustomerOrder order) async {
+    final svc = order.serviceType.trim().toUpperCase();
+    Widget screen;
+    if (svc == 'FLEX_FOOD') {
+      screen = FlexFoodScreen(initialActiveOrder: order);
+    } else if (svc == 'FLEX_SEND') {
+      screen = FlexSendScreen(initialActiveOrder: order);
+    } else {
+      screen = FlexRideScreen(initialActiveOrder: order);
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => screen),
+    );
+    if (mounted) {
+      setState(() => _berandaRefreshTick++);
     }
   }
 
@@ -210,12 +233,14 @@ class _MainScreenState extends State<MainScreen> {
             isLoggedIn: _isLoggedIn,
             userName: _userName,
             photoUrl: _photoUrl,
+            refreshTick: _berandaRefreshTick,
             onLoginTap: _navigateToLogin,
             onProfileTap: _navigateToPengaturan,
             onSearchTap: _openGlobalSearch,
             onServiceTap: _onServiceTap,
-            onFoodTap: (food) {
-              Navigator.of(context).push(
+            onActiveOrderTap: _openActiveOrderTracking,
+            onFoodTap: (food) async {
+              await Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (context) => FlexFoodScreen(
                     initialState: FlexFoodState.grid,
@@ -240,6 +265,9 @@ class _MainScreenState extends State<MainScreen> {
                   ),
                 ),
               );
+              if (mounted) {
+                setState(() => _berandaRefreshTick++);
+              }
             },
           ),
           FavoritScreen(
@@ -279,6 +307,7 @@ class _MainScreenState extends State<MainScreen> {
           FocusManager.instance.primaryFocus?.unfocus();
           setState(() {
             _currentIndex = index;
+            if (index == 0) _berandaRefreshTick++;
             if (index == 1) _favoritRefreshTick++;
             if (index == 2) _dompetRefreshTick++;
             if (index == 3) _aktivitasRefreshTick++;

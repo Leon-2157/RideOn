@@ -18,6 +18,7 @@ class FlexFoodScreen extends StatefulWidget {
   final String? initialRestaurantName;
   final String? initialStoreId;
   final String? initialPromoCode;
+  final CustomerOrder? initialActiveOrder;
 
   const FlexFoodScreen({
     super.key,
@@ -26,6 +27,7 @@ class FlexFoodScreen extends StatefulWidget {
     this.initialRestaurantName,
     this.initialStoreId,
     this.initialPromoCode,
+    this.initialActiveOrder,
   });
 
   @override
@@ -62,6 +64,7 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
   String? _selectedStoreId;
   String? _selectedMenuId;
   String? _activeOrderId;
+  int? _activeOrderTotalOverride;
   int _itemPrice = 10000;
 
   // Delivery Address & Estimate State
@@ -114,7 +117,32 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
       _deliveryLabel = 'Alamat Anda';
       _deliveryAddress = 'Belum diatur (tap Ubah untuk pilih lokasi)';
       _deliveryNotes = '-';
-      _loadUserDeliveryAddress();
+      if (widget.initialActiveOrder == null) {
+        _loadUserDeliveryAddress();
+      }
+    }
+
+    if (widget.initialActiveOrder != null) {
+      final ord = widget.initialActiveOrder!;
+      _currentState = FlexFoodState.tracking;
+      _activeOrderId = ord.id;
+      _currentRestaurantName =
+          ord.storeName.isNotEmpty ? ord.storeName : 'Restoran Mitra';
+      _currentFoodTitle = ord.items.isNotEmpty
+          ? ord.items.map((i) => '${i.qty}x ${i.itemName}').join(', ')
+          : 'Pesanan FlexFood';
+      final totalQty = ord.items.fold<int>(0, (sum, item) => sum + item.qty);
+      _cartQuantity = totalQty > 0 ? totalQty : 1;
+      _activeOrderTotalOverride = ord.totalCustomerPay;
+      _deliveryLabel = 'Tujuan Pengantaran';
+      if (ord.dropoffAddress.trim().isNotEmpty) {
+        _deliveryAddress = ord.dropoffAddress.trim();
+      }
+      _storeLat = ord.pickupLat;
+      _storeLng = ord.pickupLng;
+      _dropoffLat = ord.dropoffLat;
+      _dropoffLng = ord.dropoffLng;
+      return;
     }
 
     if (widget.initialFood != null) {
@@ -587,14 +615,26 @@ class _FlexFoodScreenState extends State<FlexFoodScreen> {
       case FlexFoodState.tracking:
         return FoodTrackingView(
           orderId: _activeOrderId,
-          onBack: () => setState(() => _currentState = FlexFoodState.checkout),
+          onBack: () {
+            if (widget.initialActiveOrder != null ||
+                (!CustomerApiService.enableLocalFallback &&
+                    _activeOrderId != null)) {
+              Navigator.of(context).maybePop();
+            } else {
+              setState(() => _currentState = FlexFoodState.checkout);
+            }
+          },
           restaurantName: _currentRestaurantName,
           foodTitle: _currentFoodTitle,
           cartQuantity: _cartQuantity,
-          totalPrice: _totalPrice,
+          totalPrice: _activeOrderTotalOverride ?? _totalPrice,
           deliveryLabel: _deliveryLabel,
           deliveryAddress: _deliveryAddress,
           onFinish: () {
+            if (widget.initialActiveOrder != null) {
+              Navigator.of(context).maybePop();
+              return;
+            }
             setState(() {
               _cart.clear();
               _cartQuantity = 0;
