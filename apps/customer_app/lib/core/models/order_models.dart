@@ -304,6 +304,10 @@ class QrisPaymentResult {
   final String qrisPayload;
   final String qrSvg;
   final String qrPngBase64;
+  final String paymentGateway;
+  final bool isSandbox;
+  final String snapToken;
+  final String snapRedirectUrl;
   final String status;
   final String expiresAt;
 
@@ -318,9 +322,15 @@ class QrisPaymentResult {
     this.qrisPayload = '',
     this.qrSvg = '',
     this.qrPngBase64 = '',
+    this.paymentGateway = 'qris_static',
+    this.isSandbox = false,
+    this.snapToken = '',
+    this.snapRedirectUrl = '',
     this.status = 'PENDING',
     this.expiresAt = '',
   });
+
+  bool get hasMidtransSnap => snapRedirectUrl.trim().isNotEmpty;
 
   bool get isPaid {
     final up = status.toUpperCase();
@@ -342,6 +352,12 @@ class QrisPaymentResult {
         qrisPayload: (j['qris_payload'] ?? j['qris_string'] ?? '').toString(),
         qrSvg: (j['qr_svg'] ?? '').toString(),
         qrPngBase64: (j['qr_png_base64'] ?? '').toString(),
+        paymentGateway: (j['payment_gateway'] ?? 'qris_static').toString(),
+        isSandbox: j['is_sandbox'] == true ||
+            (j['payment_gateway'] ?? '').toString().toLowerCase() ==
+                'midtrans_sandbox',
+        snapToken: (j['snap_token'] ?? '').toString(),
+        snapRedirectUrl: (j['snap_redirect_url'] ?? '').toString(),
         status: (j['status'] ?? 'PENDING').toString(),
         expiresAt: (j['expires_at'] ?? '').toString(),
       );

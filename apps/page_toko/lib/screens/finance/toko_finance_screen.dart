@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../data/toko_state.dart';
 import '../../models/store_wallet_model.dart';
 import '../../services/toko_api_service.dart';
@@ -251,6 +252,7 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
   void _showTopUpQrisDialog() {
     final presets = [10000, 20000, 50000, 100000, 200000];
     int selectedAmount = 50000;
+    String selectedChannel = 'QRIS';
     final customController = TextEditingController();
     bool creating = false;
 
@@ -281,7 +283,7 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
                     children: [
                       const Expanded(
                         child: Text(
-                          'Top Up Saldo via QRIS',
+                          'Top Up Saldo Toko',
                           style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.bold,
@@ -343,6 +345,68 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
                       }
                     },
                   ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Metode Pembayaran (Midtrans)',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          avatar: Icon(
+                            Icons.qr_code_2_rounded,
+                            size: 16,
+                            color: selectedChannel == 'QRIS'
+                                ? Colors.white
+                                : AppColors.primary,
+                          ),
+                          label: const Text('QRIS'),
+                          selected: selectedChannel == 'QRIS',
+                          selectedColor: AppColors.primary,
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: selectedChannel == 'QRIS'
+                                ? Colors.white
+                                : AppColors.textPrimary,
+                          ),
+                          onSelected: (_) =>
+                              setSheetState(() => selectedChannel = 'QRIS'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ChoiceChip(
+                          avatar: Icon(
+                            Icons.account_balance_rounded,
+                            size: 16,
+                            color: selectedChannel == 'BANK_TRANSFER'
+                                ? Colors.white
+                                : const Color(0xFF2563EB),
+                          ),
+                          label: const Text('Transfer Bank'),
+                          selected: selectedChannel == 'BANK_TRANSFER',
+                          selectedColor: AppColors.primary,
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: selectedChannel == 'BANK_TRANSFER'
+                                ? Colors.white
+                                : AppColors.textPrimary,
+                          ),
+                          onSelected: (_) => setSheetState(
+                            () => selectedChannel = 'BANK_TRANSFER',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 18),
                   SizedBox(
                     width: double.infinity,
@@ -365,6 +429,7 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
                                 final qris = await TokoApiService()
                                     .generateTopUpQris(
                                   baseAmount: selectedAmount,
+                                  channel: selectedChannel,
                                 );
                                 if (!sheetCtx.mounted || !mounted) return;
                                 Navigator.pop(sheetCtx);
@@ -374,7 +439,7 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
                                 setSheetState(() => creating = false);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('Gagal membuat QRIS Top Up: $e'),
+                                    content: Text('Gagal membuat Top Up: $e'),
                                     backgroundColor: AppColors.danger,
                                   ),
                                 );
@@ -389,9 +454,17 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
                                 color: Colors.white,
                               ),
                             )
-                          : const Icon(Icons.qr_code_2_rounded),
+                          : Icon(
+                              selectedChannel == 'BANK_TRANSFER'
+                                  ? Icons.account_balance_rounded
+                                  : Icons.qr_code_2_rounded,
+                            ),
                       label: Text(
-                        creating ? 'Membuat QRIS...' : 'Buat Kode QRIS',
+                        creating
+                            ? 'Menyiapkan Pembayaran...'
+                            : (selectedChannel == 'BANK_TRANSFER'
+                                ? 'Lanjut Transfer Bank (VA)'
+                                : 'Lanjut Bayar QRIS'),
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       style: ElevatedButton.styleFrom(
@@ -425,9 +498,13 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
             ),
-            title: const Text(
-              'Top Up QRIS Dinamis',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            title: Text(
+              currentQris.hasMidtransSnap
+                  ? (currentQris.isSandbox
+                      ? 'Top Up Midtrans (Sandbox)'
+                      : 'Top Up Midtrans')
+                  : 'Top Up QRIS Dinamis',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
             ),
             content: SingleChildScrollView(
               child: Column(
@@ -435,10 +512,11 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Nominal Dasar: Rp ${_formatRp(currentQris.baseAmount)}'),
-                  Text('Kode Unik: +${currentQris.uniqueCode}'),
+                  if (currentQris.uniqueCode > 0)
+                    Text('Kode Unik: +${currentQris.uniqueCode}'),
                   const SizedBox(height: 6),
                   Text(
-                    'Total Transfer Tepat: Rp ${_formatRp(currentQris.payableAmount)}',
+                    'Total Pembayaran: Rp ${_formatRp(currentQris.payableAmount)}',
                     style: const TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 15,
@@ -447,6 +525,38 @@ class _TokoFinanceScreenState extends State<TokoFinanceScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text('Status: ${currentQris.status}'),
+                  if (currentQris.hasMidtransSnap) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          final uri = Uri.tryParse(currentQris.snapRedirectUrl);
+                          if (uri == null) return;
+                          final opened = await launchUrl(
+                            uri,
+                            mode: LaunchMode.inAppBrowserView,
+                          );
+                          if (!opened) {
+                            await launchUrl(
+                              uri,
+                              mode: LaunchMode.externalApplication,
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.payment_rounded, size: 18),
+                        label: Text(
+                          currentQris.isSandbox
+                              ? 'Bayar via Midtrans (Sandbox)'
+                              : 'Bayar via Midtrans',
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Center(
                     child: TokoQrisMatrixImage(

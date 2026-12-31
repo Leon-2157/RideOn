@@ -702,6 +702,46 @@ class DriverApiService {
     return updateDriverStatus(driverId, isOnline: isOnline);
   }
 
+  Future<DriverInfo> updateVehicleInfo({
+    String? driverId,
+    required String vehicleBrand,
+    required String vehicleModel,
+    required String vehiclePlate,
+    required String vehicleColor,
+    required String vehicleYear,
+    String? vehiclePhotoUrl,
+  }) async {
+    final targetId = (driverId != null && driverId.trim().isNotEmpty)
+        ? driverId.trim()
+        : (_driverId?.isNotEmpty == true ? _driverId! : (_userId ?? ''));
+    if (targetId.isEmpty) {
+      throw ApiException('ID driver tidak ditemukan. Silakan login ulang.');
+    }
+    final data = await _requestJson(
+      'PATCH',
+      '/v1/drivers/$targetId/vehicle',
+      body: {
+        'vehicle_brand': vehicleBrand.trim(),
+        'vehicle_model': vehicleModel.trim(),
+        'vehicle_plate': vehiclePlate.trim().toUpperCase(),
+        'vehicle_color': vehicleColor.trim(),
+        'vehicle_year': vehicleYear.trim(),
+        if (vehiclePhotoUrl != null && vehiclePhotoUrl.trim().isNotEmpty)
+          'vehicle_photo_url': vehiclePhotoUrl.trim(),
+      },
+    );
+    final driverMap = data['driver'] as Map<String, dynamic>? ?? data;
+    final info = DriverInfo.fromJson(driverMap);
+    _vehiclePlate = info.vehiclePlate;
+    _vehicleType = info.vehicleType.isNotEmpty ? info.vehicleType : _vehicleType;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kVehiclePlate, info.vehiclePlate);
+    } catch (_) {}
+    profileRevision.value++;
+    return info;
+  }
+
   // --- Orders & Trips ---
 
   Future<List<OrderModel>> getOrders({
@@ -733,6 +773,9 @@ class DriverApiService {
     bool hasActiveOrder,
     String? activeOrderId,
     bool isVerified,
+    bool cashBlocked,
+    int? walletBalance,
+    int? negativeBalanceLimit,
   })> getAvailableOrdersDetailed({String? vehicleType}) async {
     final params = <String, String>{
       'status': 'SEARCHING_DRIVER',
@@ -753,6 +796,9 @@ class DriverApiService {
       hasActiveOrder: data['has_active_order'] == true,
       activeOrderId: data['active_order_id']?.toString(),
       isVerified: data['is_verified'] != false,
+      cashBlocked: data['cash_blocked'] == true,
+      walletBalance: (data['wallet_balance'] as num?)?.toInt(),
+      negativeBalanceLimit: (data['negative_balance_limit'] as num?)?.toInt(),
     );
   }
 
@@ -869,6 +915,7 @@ class DriverApiService {
   Future<QrisTopUpResult> generateTopUpQris({
     required int baseAmount,
     String? userId,
+    String channel = 'QRIS',
   }) async {
     final uid = userId ?? await getSavedUserId() ?? '';
     final data = await _requestJson(
@@ -876,6 +923,7 @@ class DriverApiService {
       '/pay/qris/generate',
       body: {
         'purpose': 'DRIVER_TOPUP',
+        'channel': channel,
         'user_id': uid,
         'base_amount': baseAmount,
         'amount': baseAmount,

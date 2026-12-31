@@ -203,6 +203,7 @@ func main() {
 	mux.HandleFunc("/v1/admin/tourism", srv.requireAdmin(srv.handleAdminTourism))
 	mux.HandleFunc("/v1/admin/tourism/", srv.requireAdmin(srv.handleAdminTourismByID))
 
+	srv.ensurePaymentMethodSchema()
 	srv.startOrderDispatchWorker()
 
 	log.Printf("[RIDEON-API] listening on 0.0.0.0:%s", port)

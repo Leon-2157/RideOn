@@ -6,6 +6,7 @@ import '../modules/services_header/services_header_section.dart';
 import '../modules/pilihan_terlaris/food_section_view.dart';
 import '../modules/cek_promo/promo_section_view.dart';
 import '../modules/rekomendasi_wisata/wisata_section_view.dart';
+import '../modules/map/home_map.dart';
 import 'global_search_screen.dart';
 import 'promo_detail_screen.dart';
 import 'wisata_detail_screen.dart';
@@ -23,9 +24,10 @@ export '../modules/rekomendasi_wisata/wisata_section_view.dart';
 /// File ini hanya bertindak sebagai orchestrator modular:
 ///   1. [HeaderBannerView]        — Banner atas, search bar, login / user avatar
 ///   2. [ServicesHeaderSection]    — Baris layanan FlexRide / FlexFood / FlexSend
-///   3. [PilihanTerlarisSection]   — Kartu makanan horizontal ungu
-///   4. [CekPromoSection]          — Carousel promo diskon horizontal
-///   5. [RekomendasiWisataSection] — Kartu wisata vertikal dengan badge Bestseller
+///   3. [HomeMap] - Peta toko dan driver pesanan aktif
+///   4. [PilihanTerlarisSection]   — Kartu makanan horizontal ungu
+///   5. [CekPromoSection]          — Carousel promo diskon horizontal
+///   6. [RekomendasiWisataSection] — Kartu wisata vertikal dengan badge Bestseller
 ///
 /// Logika, data layer, dan widget tampilan detail masing-masing terisolasi rapi
 /// dalam folder `presentation/modules/` masing-masing fitur.
@@ -37,6 +39,7 @@ class BerandaScreen extends StatefulWidget {
   final Function(FoodItemModel)? onFoodImageTap;
   final VoidCallback? onSearchTap;
   final bool isLoggedIn;
+  final bool active;
   final String? userName;
   final String? photoUrl;
   final int? activeServiceIndex;
@@ -50,6 +53,7 @@ class BerandaScreen extends StatefulWidget {
     this.onFoodImageTap,
     this.onSearchTap,
     this.isLoggedIn = true,
+    this.active = true,
     this.userName,
     this.photoUrl,
     this.activeServiceIndex,
@@ -107,6 +111,9 @@ class _BerandaScreenState extends State<BerandaScreen> {
                     activeServiceIndex: widget.activeServiceIndex,
                     onServiceTap: widget.onServiceTap,
                   ),
+                ),
+                SliverToBoxAdapter(
+                  child: HomeMap(active: widget.active, loggedIn: widget.isLoggedIn),
                 ),
                 SliverToBoxAdapter(
                   child: PilihanTerlarisSection(

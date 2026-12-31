@@ -3,6 +3,7 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../data/toko_state.dart';
+import 'store_driver_tracking.dart';
 import '../../services/toko_api_service.dart';
 import '../../services/webrtc_call_service.dart';
 import '../../theme/app_colors.dart';
@@ -314,6 +315,7 @@ class _TokoOrdersScreenState extends State<TokoOrdersScreen> {
               ),
             ],
           ),
+          if (canTrackDriver(order)) DriverTrackingButton(order: order),
         ],
       ),
     );
@@ -499,6 +501,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   _buildCourierCallCard(liveOrder),
                 ],
                 const SizedBox(height: 20),
+                if (canTrackDriver(liveOrder)) ...[
+                  DriverTrackingButton(order: liveOrder),
+                  const SizedBox(height: 16),
+                ],
                 _buildActionButtons(liveOrder),
               ],
             ),
