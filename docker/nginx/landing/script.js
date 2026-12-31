@@ -501,9 +501,9 @@
   let downloadTimer = null;
 
   const apkDownloadMap = {
-    'RideOn Customer': '/downloads/rideon-customer-arm64.apk',
-    'RideOn Driver': '/downloads/rideon-driver-arm64.apk',
-    'RideOn Toko': '/downloads/rideon-toko-arm64.apk'
+    'RideOn Customer': '/downloads/rideon-customer-arm64.apk?v=12',
+    'RideOn Driver': '/downloads/rideon-driver-arm64.apk?v=12',
+    'RideOn Toko': '/downloads/rideon-toko-arm64.apk?v=11'
   };
 
   function triggerRealApkDownload(url, filename) {
@@ -520,8 +520,8 @@
     if (!downloadModal) return;
     if (downloadTimer) window.clearInterval(downloadTimer);
 
-    const downloadUrl = apkDownloadMap[app] || '/downloads/rideon-customer-arm64.apk';
-    const filename = downloadUrl.split('/').pop() || 'rideon.apk';
+    const downloadUrl = apkDownloadMap[app] || '/downloads/rideon-customer-arm64.apk?v=12';
+    const filename = (downloadUrl.split('?')[0].split('/').pop()) || 'rideon.apk';
 
     downloadModalVersion.textContent = `${version} · Android APK`;
     downloadModalTitle.textContent = `Mengunduh ${app}`;
