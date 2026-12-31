@@ -1,3 +1,5 @@
+import 'package:rideon/core/widgets/food_vouchers.dart';
+
 import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -37,6 +39,10 @@ class CheckoutView extends StatefulWidget {
   final int deliveryFee;
   final int serviceFee;
   final int discountAmount;
+  final List<String> storeVoucherIds;
+  final Map<String, int> storeDiscounts;
+  final ValueChanged<VoucherSelection>? onSelectVouchers;
+  int get storeDiscount => storeDiscounts.values.fold(0, (a, b) => a + b);
   final String promoCode;
   final String? promoFeedbackMessage;
   final bool isEstimatingPromo;
@@ -77,6 +83,9 @@ class CheckoutView extends StatefulWidget {
     required this.deliveryFee,
     required this.serviceFee,
     this.discountAmount = 0,
+    this.storeVoucherIds = const [],
+    this.storeDiscounts = const {},
+    this.onSelectVouchers,
     this.promoCode = '',
     this.promoFeedbackMessage,
     this.isEstimatingPromo = false,
@@ -153,7 +162,8 @@ class _CheckoutViewState extends State<CheckoutView> {
   void didUpdateWidget(covariant CheckoutView oldWidget) {
     super.didUpdateWidget(oldWidget);
     final totalChanged = widget.totalPrice != oldWidget.totalPrice ||
-        widget.promoCode != oldWidget.promoCode;
+        widget.promoCode != oldWidget.promoCode ||
+        widget.storeVoucherIds.join(',') != oldWidget.storeVoucherIds.join(',');
     if (totalChanged &&
         (_selectedPaymentMethod == 'qris' ||
             _selectedPaymentMethod == 'bank_transfer') &&
@@ -303,6 +313,8 @@ class _CheckoutViewState extends State<CheckoutView> {
       dropoffLat: widget.dropoffLat,
       dropoffLng: widget.dropoffLng,
       itemsSubtotal: widget.subtotalPrice,
+      storeVoucherIds: widget.storeVoucherIds,
+      expectedDiscount: widget.storeVoucherIds.isNotEmpty||widget.promoCode.isNotEmpty ? widget.discountAmount : null,
       promoCode: widget.promoCode.trim().isNotEmpty
           ? widget.promoCode.trim().toUpperCase()
           : null,
@@ -315,6 +327,7 @@ class _CheckoutViewState extends State<CheckoutView> {
   }
 
   Future<void> _prepareLiveQrisOrder() async {
+    if (widget.isEstimatingPromo || _isPreparingQris) return;
     final ready = await ensureAccountReadyForOrder(context);
     if (!ready || !mounted) {
       setState(() => _selectedPaymentMethod = 'tunai');
@@ -443,7 +456,7 @@ class _CheckoutViewState extends State<CheckoutView> {
   }
 
   Future<void> _handlePlaceOrderPressed() async {
-    if (_isSubmittingOrder) return;
+    if (_isSubmittingOrder || widget.isEstimatingPromo) return;
     if (!CustomerApiService.enableLocalFallback) {
       final ready = await ensureAccountReadyForOrder(context);
       if (!ready || !mounted) return;
@@ -552,15 +565,54 @@ class _CheckoutViewState extends State<CheckoutView> {
                   ),
                   const SizedBox(height: 14),
                   if (widget.onApplyPromo != null) ...[
-                    PromoVoucherBar(
+                    if (widget.onSelectVouchers != null &&
+                        widget.cartItems.isNotEmpty &&
+                        !CustomerApiService.enableLocalFallback)
+                      IgnorePointer(
+                        ignoring:
+                            widget.isEstimatingPromo ||
+                            _isPreparingQris ||
+                            _isQrScannedAndPaid ||
+                            _isSubmittingOrder,
+                        child: FoodVouchers(
+                          cart: {
+                            for (final item in widget.cartItems)
+                              if (item.storeId.isNotEmpty)
+                                item.storeId: (
+                                  name: item.storeName,
+                                  subtotal: widget.cartItems
+                                      .where((e) => e.storeId == item.storeId)
+                                      .fold<int>(
+                                        0,
+                                        (sum, e) => sum + e.lineTotal,
+                                      ),
+                                ),
+                          },
+                          selected: (
+                            ids: widget.storeVoucherIds,
+                            code: widget.promoCode,
+                          ),
+                          apply: widget.onSelectVouchers!,
+                        ),
+                      ),
+                    IgnorePointer(
+                      ignoring:
+                          _isPreparingQris ||
+                          _isQrScannedAndPaid ||
+                          _isSubmittingOrder,
+                      child: PromoVoucherBar(
                       serviceType: 'FLEX_FOOD',
                       storeId: widget.storeId,
                       appliedCode: widget.promoCode,
-                      discountAmount: widget.discountAmount,
+                      discountAmount: widget.discountAmount - widget.storeDiscount,
                       feedbackMessage: widget.promoFeedbackMessage,
-                      isLoading: widget.isEstimatingPromo,
+                      isLoading: widget.isEstimatingPromo ||
+                            _isPreparingQris ||
+                            _isQrScannedAndPaid ||
+                            _isSubmittingOrder,
                       onApplyCode: widget.onApplyPromo!,
                       onRemoveCode: widget.onRemovePromo ?? () {},
+                      ),
                     ),
                     const SizedBox(height: 14),
                   ],
@@ -571,13 +623,15 @@ class _CheckoutViewState extends State<CheckoutView> {
                     extraStoreCount: widget.extraStoreCount,
                     extraStoreFee: widget.extraStoreFee,
                     serviceFee: widget.serviceFee,
-                    discountAmount: widget.discountAmount,
+                    discountAmount: widget.discountAmount - widget.storeDiscount,
+                    storeDiscounts: widget.storeDiscounts,
                     promoCode: widget.promoCode,
                     totalPrice: widget.totalPrice,
                   ),
                   const SizedBox(height: 24),
                   ElevatedButton(
-                    onPressed: (canOrder && !_isSubmittingOrder)
+                    onPressed: (canOrder && !_isSubmittingOrder &&
+                            !widget.isEstimatingPromo)
                         ? _handlePlaceOrderPressed
                         : null,
                     style: ElevatedButton.styleFrom(

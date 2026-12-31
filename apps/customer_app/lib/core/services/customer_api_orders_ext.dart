@@ -1,6 +1,18 @@
 part of 'customer_api_service.dart';
 
 extension CustomerApiOrdersExt on CustomerApiService {
+  Future<List<Map<String, dynamic>>> storeVouchers(
+    String id, {
+    int subtotal = 0,
+  }) async {
+    if (id.trim().isEmpty) return [];
+    final data = await _requestJson(
+      'GET',
+      '/v1/store-vouchers?store_id=${Uri.encodeQueryComponent(id)}&subtotal=$subtotal',
+    );
+    return (data['vouchers'] as List).cast<Map<String, dynamic>>();
+  }
+
   Future<OrderEstimate> estimateOrder({
     required String serviceType,
     String vehicleType = 'MOTOR',
@@ -12,6 +24,8 @@ extension CustomerApiOrdersExt on CustomerApiService {
     int itemsSubtotal = 0,
     int talanganEstAmount = 0,
     int extraStops = 0,
+    List<String> storeVoucherIds = const [],
+    List<CustomerOrderItem> items = const [],
     String? promoCode,
   }) async {
     final body = <String, dynamic>{
@@ -22,6 +36,8 @@ extension CustomerApiOrdersExt on CustomerApiService {
       'dropoff_lat': dropoffLat,
       'dropoff_lng': dropoffLng,
       'items_subtotal': itemsSubtotal,
+      if (storeVoucherIds.isNotEmpty) 'store_voucher_ids': storeVoucherIds,
+      if (items.isNotEmpty) 'items': items.map((e) => e.toJson()).toList(),
       'talangan_est_amount': talanganEstAmount,
       if (storeId != null && storeId.isNotEmpty) 'store_id': storeId,
       if (extraStops > 0) 'extra_stops': extraStops,
@@ -49,13 +65,16 @@ extension CustomerApiOrdersExt on CustomerApiService {
     int talanganEstAmount = 0,
     int extraStops = 0,
     List<CustomerOrderItem> items = const [],
+    List<String> storeVoucherIds = const [],
     String? promoCode,
+    int? expectedDiscount,
     String? notes,
   }) async {
     await getToken();
     final body = <String, dynamic>{
       'service_type': serviceType,
       'vehicle_type': vehicleType,
+      'expected_discount': ?expectedDiscount,
       'payment_method': paymentMethod,
       'pickup_address': pickupAddress,
       'dropoff_address': dropoffAddress,
@@ -64,6 +83,7 @@ extension CustomerApiOrdersExt on CustomerApiService {
       'dropoff_lat': dropoffLat,
       'dropoff_lng': dropoffLng,
       'items_subtotal': itemsSubtotal,
+      if (storeVoucherIds.isNotEmpty) 'store_voucher_ids': storeVoucherIds,
       'talangan_est_amount': talanganEstAmount,
       if (extraStops > 0) 'extra_stops': extraStops,
       'items': items.map((e) => e.toJson()).toList(),
@@ -329,4 +349,3 @@ extension CustomerApiOrdersExt on CustomerApiService {
     return _requestJson('POST', '/v1/support-tickets', body: body);
   }
 }
-

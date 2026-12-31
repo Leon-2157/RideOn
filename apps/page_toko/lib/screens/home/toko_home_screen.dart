@@ -1,3 +1,4 @@
+import 'store_vouchers.dart';
 import 'package:flutter/material.dart';
 import '../../data/toko_state.dart';
 import '../orders/store_driver_tracking.dart';
@@ -243,6 +244,8 @@ class _TokoHomeScreenState extends State<TokoHomeScreen> {
                   _buildStoreStatusCard(isStoreOpen, isPending),
                   const SizedBox(height: 18),
                   _buildRevenueCard(totalRevenue, totalCompleted),
+                  const SizedBox(height: 18),
+                  const StoreVoucherCard(),
                   const SizedBox(height: 22),
                   if (tracked.isNotEmpty) ...[
                     Text('Pantau driver (${tracked.length})', style: const TextStyle(

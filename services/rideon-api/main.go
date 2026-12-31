@@ -71,6 +71,9 @@ func main() {
 	db.SetConnMaxLifetime(5 * time.Minute)
 	ensureRideOnSchema(db)
 	ensureSchemaMigrations(db)
+	if err := ensureStoreVouchers(db); err != nil {
+		log.Fatal(err)
+	}
 
 	uploadsDir := getEnv("UPLOADS_DIR", "/app/uploads")
 	_ = os.MkdirAll(uploadsDir, 0755)
@@ -153,6 +156,7 @@ func main() {
 	mux.HandleFunc("/v1/stores/", srv.handleStoreSubtree)
 	mux.HandleFunc("/v1/menus", srv.handlePublicMenus)
 	mux.HandleFunc("/v1/menus/reviews", srv.handleMenuReviews)
+	mux.HandleFunc("/v1/store-vouchers", srv.handleStoreVouchers)
 	mux.HandleFunc("/v1/promotions", srv.handlePromotions)
 	mux.HandleFunc("/v1/promotions/", srv.handlePromotionByID)
 	mux.HandleFunc("/v1/favorites", srv.handleFavorites)
@@ -711,4 +715,3 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
 }
-
